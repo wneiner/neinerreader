@@ -6,7 +6,8 @@ Usage: chat.py CASE_DIR [--llm]
 Reads CASE_DIR/input/chat.* (WhatsApp .txt export, Telegram result.json, or plain
 "YYYY-MM-DD HH:MM Name: text" lines) and writes results/chat.json with:
   - which hours the other person is active, in your time and in their claimed time zone
-  - scam-pattern hits (money, investment, emergencies, off-platform, no video, secrecy)
+  - keyword matches for common scam moves (money, investment, emergencies, no video...)
+  - links, wallets, emails and phone numbers they wrote in the chat
   - their most distinctive sentences, as exact-phrase searches for reused scripts
   - with --llm, a review by Claude (sends the whole conversation to the Anthropic API)
 
@@ -21,6 +22,8 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote_plus
 
+from common import fold, name_tokens
+
 try:
     from zoneinfo import ZoneInfo
 except ImportError:  # Python < 3.9
@@ -28,75 +31,97 @@ except ImportError:  # Python < 3.9
 
 LLM_MODEL = "claude-opus-5-5"
 LLM_MAX_CHARS = 1_500_000  # roughly 400K tokens; larger chats are not sent rather than cut
+MIN_FOR_HOURS = 40         # their messages needed before reading a sleep pattern
 
+MONEY = r"(money|cash|funds|\$\s?\d|\d[\d,.]*\s?(usd|dollars?|euros?|pounds|bucks|k\b)|usd|dollars|euros|pounds)"
+# (key, level, label, regex). Matched against the other person's messages only.
 PATTERNS = [
     ("money", "bad", "Asks for money or payment details",
-     r"\b(send|wire|transfer|lend|loan|borrow|pay)\b.{0,40}(money|\$|usd|dollars|euros?|pounds|funds|cash|fee)"
-     r"|western union|money ?gram|bank (details|account)|routing number|gift ?cards?|itunes card|steam card|google play card"
-     r"|\bzelle\b|cash ?app|paypal|venmo|\bbtc\b|bitcoin|\busdt\b|wallet address|i need \$?\d"),
+     rf"\b(send|wire|transfer|lend|loan|borrow)\b.{{0,40}}\b{MONEY}"
+     rf"|\b(help|assist) me (out )?with\b.{{0,25}}{MONEY}|\bi need\b.{{0,25}}(\$\s?\d|\d[\d,.]*\s?(usd|dollars?|euros?|pounds))"
+     r"|western union|money ?gram|\bbank (details|account number)\b|\brouting number\b|\bsort code\b|\biban\b"
+     r"|\b(buy|get|send|purchase)\b.{0,25}\b(gift ?cards?|itunes cards?|steam cards?|google play cards?|razer gold|apple cards?)\b"
+     r"|\b(scratch|code on the back).{0,30}\bcard\b|\bwallet address\b|\b(send|deposit|transfer)\b.{0,20}\b(btc|bitcoin|usdt|usdc|eth|crypto)\b"
+     r"|\b(clearance|customs|release|processing|activation|transfer|legal|lawyer'?s?) fees?\b"),
     ("investment", "bad", "Pushes an investment or trading platform",
-     r"\binvest(ing|ment)?\b|trading platform|\bforex\b|crypto ?(trading|mining)|guaranteed (profit|return)|passive income"
-     r"|my (uncle|aunt|mentor|teacher).{0,40}(analyst|insider|signals?)|withdraw(al)?.{0,30}(fee|tax)|liquidity pool|\bnode\b.{0,20}mining"),
+     r"\b(trading|investment|mining|staking) (platform|site|app|account|pool)\b|\bforex\b|\bcrypto ?(trading|mining|arbitrage)\b"
+     r"|\bguaranteed (profits?|returns?)\b|\b\d{1,3}\s?% (profit|returns?|a (day|week|month)|daily|weekly)\b|\bpassive income\b"
+     r"|\bmy (uncle|aunt|mentor|teacher|cousin)\b.{0,40}\b(insider|signals?|tips? on (crypto|trading))\b"
+     r"|\bwithdraw(al)?\b.{0,30}\b(fee|tax|deposit)\b|\bliquidity pool\b|\binvest(ing)?\b.{0,30}\b(with me|together|in (crypto|bitcoin|usdt|gold|forex)|on (this|the|my) (platform|site|app))\b"
+     r"|\bi (can|will) (teach|show) you (how )?to (trade|invest)\b"),
     ("emergency", "warn", "Emergencies, fees and blocked funds",
-     r"\bemergency\b|hospital|accident|surgery|stranded|stuck (here|at|in)|customs|detained|arrested|lawyer.{0,10}fees?"
-     r"|clearance fee|frozen|inheritance|\bparcel\b|package.{0,30}(held|fee|customs)|courier|consignment|leave (form|request|fee)"),
+     r"\b(an|medical|family|urgent) emergency\b|\b(in|at|to) (the )?hospital\b.{0,60}\b(bill|pay|money|surgery|urgent)\b|\bneeds? (urgent )?surgery\b"
+     r"|\bstranded\b|\bdetained\b|\barrested\b|\bcustoms (office|officer|duty|is holding|held|seized)\b|\b(account|funds|card) (is|was|got|are) (frozen|blocked)\b"
+     r"|\binheritance\b|\b(parcel|package|consignment|box)\b.{0,40}\b(held|holding|fee|customs|release)\b|\bleave (form|request|fee|application)\b"),
     ("offplatform", "warn", "Moves the chat off the app",
-     r"whats ?app|telegram|hangouts|google chat|\bsignal\b|\bkik\b|wechat|\bviber\b|text me (on|at)|my (number|email) is"),
+     r"\b(let'?s|can we|we should|add me|text me|message me|talk|chat|move|continue)\b.{0,30}\b(on|to|via|at)\b.{0,12}\b(whats ?app|telegram|hangouts|google chat|signal|kik|wechat|viber|line)\b"
+     r"|\bmy (whats ?app|telegram|hangouts|kik|wechat|viber)( number| id| username)? is\b|\b(this|the) app is(n'?t| not) (safe|secure|good)\b"),
     ("novideo", "warn", "Avoids video or calls",
-     r"camera.{0,15}(broken|not working|bad|damaged)|can'?t (do )?(video|call|facetime)|no video|(bad|poor|weak) (network|connection|signal|internet)"
-     r"|not allowed.{0,20}(call|video|phone)|security reasons|classified|restricted.{0,15}(phone|internet)"),
+     r"\b(camera|webcam|phone camera)\b.{0,15}\b(broken|not working|doesn'?t work|bad|damaged|faulty)\b"
+     r"|\bcan'?t (do |make |have )?(a )?(video|video ?call|facetime|call)\b|\bno video ?calls?\b"
+     r"|\bnot allowed\b.{0,20}\b(calls?|video|phones?)\b|\bfor security reasons\b|\bclassified\b|\b(phones?|internet|calls?) (is|are) restricted\b"),
     ("secrecy", "warn", "Asks for secrecy",
-     r"don'?t tell (anyone|your|them)|keep (it|this) (a )?(secret|between us|private)|our (little )?secret|delete (this|the|our) (chat|message)"),
-    ("persona", "info", "Common scam personas",
-     r"oil rig|offshore|deployed|peacekeep|military base|un doctor|united nations|on (a|the) (ship|vessel)|contract (abroad|overseas)"
-     r"|widow(er|ed)?|orphan|only child|my late (wife|husband)"),
+     r"\bdon'?t tell (anyone|anybody|your (family|friends|kids|children|bank)|them)\b|\bkeep (it|this) (a )?(secret|between us|private)\b"
+     r"|\bour (little )?secret\b|\bdelete (this|the|our|these) (chat|messages?|conversation)\b|\b(if|when) the bank asks\b"),
+    ("persona", "info", "Jobs and stories scammers often use",
+     r"\boil rig\b|\boffshore (rig|platform|engineer|contract)\b|\bdeployed (to|in|overseas)\b|\bpeacekeep|\bmilitary base\b|\bun doctor\b"
+     r"|\bunited nations\b|\bon (a|the) (cargo )?(ship|vessel)\b|\bcontract (abroad|overseas)\b|\bwidow(er|ed)?\b|\bmy late (wife|husband)\b"),
     ("lovebomb", "info", "Fast, intense affection",
-     r"soul ?mate|my (queen|king|angel|wife|husband)|god (sent|brought)|destiny|never felt this way|i love you|marry (me|you)"
-     r"|spend (the rest of )?my life|meant to be|you complete me"),
+     r"\bsoul ?mate\b|\bmy (queen|king|angel)\b|\bgod (sent|brought) you\b|\bnever felt this way\b|\bi love you\b(?! (r|re)\b)|\b(will you )?marry (me|you)\b"
+     r"|\bspend (the rest of )?my life with you\b|\bwe (are|were) meant to be\b(?! (a|an|the|funny|joking))|\byou complete me\b|\bfell in love with you\b"),
 ]
 
-OFFSET_REGIONS = [
-    (-10, -9, "Hawaii / Alaska"), (-8, -7, "US West Coast / Mountain"), (-6, -5, "US Central / East, Mexico, Colombia"),
-    (-4, -3, "Atlantic Canada, Brazil, Argentina"), (-1, 0, "UK, Ireland, Portugal, Ghana, Ivory Coast"),
-    (1, 1, "Nigeria, Benin, Cameroon, Western Europe"), (2, 2, "South Africa, Egypt, Eastern Europe"),
-    (3, 3, "Kenya, Türkiye, Russia (Moscow), Gulf states"), (4, 5, "UAE, Pakistan"), (5.5, 5.5, "India"),
-    (6, 7, "Bangladesh, Thailand, Vietnam, Cambodia, Myanmar"), (8, 8, "Philippines, China, Malaysia, Singapore"),
-    (9, 11, "Japan, Korea, Eastern Australia"),
-]
+# Things written in the chat that the other checks can use.
+FOUND = {
+    "links": r"\bhttps?://[^\s<>\"')\]]+|\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|co|app|xyz|top|vip|site|online|live|pro|info|club|shop|me|ly|link|cc)\b(?:/[^\s<>\"')\]]*)?",
+    "wallets": r"\b(?:bc1[a-z0-9]{20,80}|[13][a-km-zA-HJ-NP-Z1-9]{25,34}|0x[0-9a-fA-F]{40}|T[1-9A-HJ-NP-Za-km-z]{33})\b",
+    "emails": r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b",
+    "phones": r"(?<![\w/])\+?\d[\d ().-]{8,16}\d(?!\w)",
+    "ibans": r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b",
+}
 
 
 # ---------------------------------------------------------------- parsing
 
-WA_IOS = re.compile(r"^‎?\[(\d{1,4})[/.\-](\d{1,2})[/.\-](\d{1,4}),? (\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?\s?([APap]\.?[Mm]\.?)?\] ([^:]{1,60}): (.*)$")
-WA_AND = re.compile(r"^(\d{1,4})[/.\-](\d{1,2})[/.\-](\d{1,4}),? (\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?\s?([APap]\.?[Mm]\.?)? - ([^:]{1,60}): (.*)$")
+AMPM = r"([APap]\.?\s?[Mm]\.?)?"
+STAMP = r"(\d{1,4})([/.\-])(\d{1,2})[/.\-](\d{1,4}),? (\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?\s?" + AMPM
+WA_IOS = re.compile(r"^\[" + STAMP + r"\] ([^:]{1,60}): (.*)$")
+WA_AND = re.compile(r"^" + STAMP + r" - ([^:]{1,60}): (.*)$")
+WA_SYSTEM = re.compile(r"^\[?" + STAMP + r"(\]| -) ")   # date-stamped line with no "Name:"
 GENERIC = re.compile(r"^\[?(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?\]? ([^:]{1,60}): (.*)$")
 
 
 def parse_text(text):
-    rows = []  # (a, b, c, hh, mm, ampm, sender, body, iso)
-    for line in text.replace(" ", " ").replace("\xa0", " ").splitlines():
+    rows = []  # (a, sep, b, c, hh, mm, ampm, sender, body, iso)
+    for line in text.replace(" ", " ").replace("\xa0", " ").replace("‎", "").replace("‏", "").splitlines():
         m = GENERIC.match(line)
         if m:
-            rows.append((m.group(1), m.group(2), m.group(3), m.group(4), m.group(5), "", m.group(7), m.group(8), True))
+            rows.append((m.group(1), "-", m.group(2), m.group(3), m.group(4), m.group(5), "", m.group(7), m.group(8), True))
             continue
         m = WA_IOS.match(line) or WA_AND.match(line)
         if m:
-            rows.append((m.group(1), m.group(2), m.group(3), m.group(4), m.group(5), m.group(7) or "", m.group(8), m.group(9), False))
-        elif rows:  # continuation of a multi-line message
+            rows.append((m.group(1), m.group(2), m.group(3), m.group(4), m.group(5), m.group(6), m.group(8) or "",
+                         m.group(9), m.group(10), False))
+        elif WA_SYSTEM.match(line):
+            continue  # "Messages are end-to-end encrypted", "X changed the subject", ...
+        elif rows:    # continuation of a multi-line message
             r = rows[-1]
-            rows[-1] = r[:7] + (r[7] + "\n" + line,) + r[8:]
+            rows[-1] = r[:8] + (r[8] + "\n" + line,) + r[9:]
     if not rows:
         return []
-    # Decide day/month order once for the whole export.
-    firsts = [int(r[0]) for r in rows if not r[8]]
-    seconds = [int(r[1]) for r in rows if not r[8]]
-    day_first = any(x > 12 for x in firsts) or not any(x > 12 for x in seconds) and len(set(firsts)) > len(set(seconds))
+    # Decide day/month order once for the whole export. Dotted dates are day-first everywhere.
+    plain = [r for r in rows if not r[9] and len(r[0]) != 4]
+    firsts, seconds = [int(r[0]) for r in plain], [int(r[2]) for r in plain]
+    if any(r[1] == "." for r in plain) or any(x > 12 for x in firsts):
+        day_first = True
+    elif any(x > 12 for x in seconds):
+        day_first = False
+    else:  # ambiguous: the day changes more often than the month
+        day_first = len(set(firsts)) > len(set(seconds))
     out = []
-    for a, b, c, hh, mm, ampm, sender, body, iso in rows:
+    for a, _sep, b, c, hh, mm, ampm, sender, body, iso in rows:
         try:
-            if iso:
-                y, mo, d = int(a), int(b), int(c)
-            elif len(a) == 4:
+            if iso or len(a) == 4:
                 y, mo, d = int(a), int(b), int(c)
             else:
                 d, mo = (int(a), int(b)) if day_first else (int(b), int(a))
@@ -104,7 +129,7 @@ def parse_text(text):
             h = int(hh)
             if ampm:
                 h = h % 12 + (12 if ampm.lower().startswith("p") else 0)
-            out.append({"at": datetime(y, mo, d, h, int(mm)), "sender": sender.strip("‎ ~"), "text": body.strip()})
+            out.append({"at": datetime(y, mo, d, h, int(mm)), "sender": sender.strip(" ~"), "text": body.strip()})
         except ValueError:
             continue
     return out
@@ -113,13 +138,13 @@ def parse_text(text):
 def parse_telegram(data):
     out = []
     for m in data.get("messages", []):
-        if m.get("type") != "message" or not m.get("from"):
+        if m.get("type") != "message":
             continue
         text = m.get("text", "")
         if isinstance(text, list):
             text = "".join(t if isinstance(t, str) else t.get("text", "") for t in text)
         try:
-            out.append({"at": datetime.fromisoformat(m["date"]), "sender": m["from"], "text": text})
+            out.append({"at": datetime.fromisoformat(m["date"]), "sender": m.get("from") or "Deleted Account", "text": text})
         except (KeyError, ValueError):
             continue
     return out
@@ -140,38 +165,34 @@ def load_chat(case_dir):
     return path, parse_text(raw)
 
 
-# ---------------------------------------------------------------- analysis
+# ---------------------------------------------------------------- who is "them"
 
 def pick_them(messages, case):
-    """Best guess at which sender is the person being checked."""
+    """Which sender is the person being checked. Returns (name, how) or (None, reason):
+    analysing the wrong person would pin the user's own words on their contact, so we never guess."""
     senders = Counter(m["sender"] for m in messages)
-    wanted = (case.get("chat_them") or "").lower()
+    if len(senders) < 2:
+        return None, "Only one person's messages are in this export, so there is nothing to compare."
+    wanted, me = fold(case.get("chat_them")), fold(case.get("chat_me"))
     if wanted:
-        for s in senders:
-            if wanted in s.lower():
-                return s, "set with --chat-them"
-    claimed = {t for t in re.findall(r"[a-z]+", (case.get("name") or "").lower()) if len(t) > 2}
-    for s in senders:
-        if claimed & set(re.findall(r"[a-z]+", s.lower())):
-            return s, "matches the claimed name"
-    for s in senders:
-        if s.lower() not in ("you", "me", "i"):
-            others = s
-            break
-    else:
-        others = next(iter(senders))
-    if len(senders) == 2:  # fall back to whoever uses more money / romance language
-        rx = re.compile("|".join(p[3] for p in PATTERNS if p[0] in ("money", "investment", "lovebomb", "emergency")), re.I)
-        score = Counter()
-        for m in messages:
-            if rx.search(m["text"]):
-                score[m["sender"]] += 1
-        if score:
-            return score.most_common(1)[0][0], "guessed from the language used (override with --chat-them)"
-    return others, "guessed (override with --chat-them)"
+        hits = [s for s in senders if wanted in fold(s)]
+        if len(hits) == 1:
+            return hits[0], "you told us"
+        return None, f"--chat-them \"{case.get('chat_them')}\" matches {len(hits)} people in this chat."
+    if me:
+        others = [s for s in senders if me not in fold(s)]
+        if len(others) == 1:
+            return others[0], "everyone except you"
+    claimed = name_tokens(case.get("name"))
+    hits = [s for s in senders if claimed & name_tokens(s)]
+    if len(hits) == 1 and len(senders) == 2:
+        return hits[0], "matches the name they gave"
+    return None, "We can't tell which person in this chat is them."
 
 
-def local_zone(name):
+# ---------------------------------------------------------------- time zones
+
+def zone(name):
     if name and ZoneInfo:
         try:
             return ZoneInfo(name)
@@ -180,96 +201,153 @@ def local_zone(name):
     return None
 
 
-def quiet_window(hist, width=6):
-    """Start hour of the quietest `width`-hour stretch, wrapping midnight."""
-    return min(range(24), key=lambda s: sum(hist[(s + i) % 24] for i in range(width)))
+def system_zone():
+    """The computer's real zone (with daylight-saving rules), not just today's offset."""
+    name = os.environ.get("TZ", "").lstrip(":")
+    if not name:
+        try:
+            with open("/etc/timezone", encoding="utf-8") as f:
+                name = f.read().strip()
+        except OSError:
+            link = os.path.realpath("/etc/localtime")
+            name = link.split("zoneinfo/", 1)[1] if "zoneinfo/" in link else ""
+    return (zone(name), name) if zone(name) else (datetime.now().astimezone().tzinfo, datetime.now().astimezone().tzname() or "local")
 
 
-def analyse(messages, case, phone_tz):
+def infer_offset(half_hours_utc, width=12):
+    """UTC offset (to the half hour) from the quietest 6-hour stretch, assumed centred on 03:30 local.
+    When several stretches tie, the middle one is used."""
+    totals = [sum(half_hours_utc[(s + i) % 48] for i in range(width)) for s in range(48)]
+    low = min(totals)
+    starts = [s for s in range(48) if totals[s] == low]
+    # walk the longest circular run of tied starts and take its middle
+    best, run = [], []
+    for s in starts + [x + 48 for x in starts]:
+        run = run + [s] if run and s == run[-1] + 1 else [s]
+        if len(run) > len(best):
+            best = run[:]
+    start = best[(len(best) - 1) // 2] % 48 if len(best) < 48 else 0
+    centre_utc = (start + width / 2) / 2            # hours
+    return round(((3.5 - centre_utc + 12) % 24 - 12) * 2) / 2
+
+
+def fmt_offset(h):
+    sign = "+" if h >= 0 else "−"
+    whole, half = int(abs(h)), abs(h) % 1
+    return f"UTC{sign}{whole}" + (":30" if half else "")
+
+
+# ---------------------------------------------------------------- analysis
+
+def analyse(messages, case, phone_tz=""):
     them, how = pick_them(messages, case)
-    theirs = [m for m in messages if m["sender"] == them]
-    out = {
-        "them": them, "them_how": how, "senders": dict(Counter(m["sender"] for m in messages)),
-        "count": len(messages), "their_count": len(theirs),
-        "first": messages[0]["at"].isoformat(timespec="minutes"), "last": messages[-1]["at"].isoformat(timespec="minutes"),
-        "days": max(1, (messages[-1]["at"] - messages[0]["at"]).days + 1),
-        "signals": [], "patterns": [], "scripts": [],
-    }
+    senders = dict(Counter(m["sender"] for m in messages))
+    base = {"senders": senders, "count": len(messages),
+            "first": messages[0]["at"].isoformat(timespec="minutes"), "last": messages[-1]["at"].isoformat(timespec="minutes"),
+            "days": max(1, (messages[-1]["at"].date() - messages[0]["at"].date()).days + 1)}
+    if not them:
+        return dict(base, needs_them=how, them="", signals=[], patterns=[], scripts=[], found={}), []
+    theirs = [(i, m) for i, m in enumerate(messages) if m["sender"] == them]
+    out = dict(base, them=them, them_how=how, their_count=len(theirs), signals=[], patterns=[], scripts=[])
     start = messages[0]["at"]
 
-    # --- activity by hour
-    mine = datetime.now().astimezone().tzinfo
-    my_tz = local_zone(case.get("my_timezone")) or mine
+    # --- activity by hour. Export times are in the exporter's zone.
+    my_tz, my_name = (zone(case.get("my_timezone")), case.get("my_timezone")) if zone(case.get("my_timezone")) else system_zone()
     their_name = case.get("their_timezone") or phone_tz
-    their_tz = local_zone(their_name)
-    hist_me, hist_them, hist_utc = [0] * 24, [0] * 24, [0] * 24
-    for m in theirs:
+    their_tz = zone(their_name)
+    hist_me, hist_them, half_utc, offsets = [0] * 24, [0] * 24, [0] * 48, []
+    for _, m in theirs:
         aware = m["at"].replace(tzinfo=my_tz)
+        utc = aware.astimezone(timezone.utc)
         hist_me[m["at"].hour] += 1
-        hist_utc[aware.astimezone(timezone.utc).hour] += 1
+        half_utc[utc.hour * 2 + utc.minute // 30] += 1
         if their_tz:
-            hist_them[aware.astimezone(their_tz).hour] += 1
-    out["hours"] = {"mine": hist_me, "theirs": hist_them if their_tz else None, "their_zone": their_name if their_tz else "",
-                    "my_zone": str(case.get("my_timezone") or datetime.now().astimezone().tzname())}
-    if len(theirs) >= 40:
-        q = quiet_window(hist_utc)
-        # Assume the quiet stretch is centred on about 03:30 local time.
-        offset = round(((3.5 - (q + 3)) + 12) % 24 - 12)
-        regions = next((r for lo, hi, r in OFFSET_REGIONS if lo <= offset <= hi), "")
-        out["hours"]["inferred_offset"] = offset
-        out["hours"]["inferred_regions"] = regions
+            local = aware.astimezone(their_tz)
+            hist_them[local.hour] += 1
+            offsets.append(local.utcoffset().total_seconds() / 3600)
+    out["hours"] = {"mine": hist_me, "theirs": hist_them if their_tz else None,
+                    "their_zone": their_name if their_tz else "", "my_zone": str(my_name)}
+    assume = f"This assumes the chat was exported on a device set to {my_name} time"
+    if len(theirs) >= MIN_FOR_HOURS:
+        inferred = infer_offset(half_utc)
+        out["hours"]["inferred_offset"] = inferred
+        out["hours"]["inferred_label"] = fmt_offset(inferred)
         if their_tz:
-            night = sum(hist_them[1:5])
-            share = night / len(theirs)
-            claimed_off = datetime.now(their_tz).utcoffset().total_seconds() / 3600
-            out["hours"]["night_share"] = round(share, 3)
-            gap = abs(((offset - claimed_off) + 12) % 24 - 12)
+            claimed = sorted(offsets)[len(offsets) // 2]  # their offset on the dates of the chat
+            share = sum(hist_them[1:5]) / len(theirs)
+            gap = abs(((inferred - claimed) + 12) % 24 - 12)
+            out["hours"].update(night_share=round(share, 3), claimed_offset=claimed, gap=gap)
             if share >= 0.15 and gap >= 4:
-                out["signals"].append({"level": "warn", "text":
-                    f"{round(share * 100)}% of their messages were sent between 1am and 5am {their_name} time. Their sleep pattern "
-                    f"fits UTC{offset:+d}" + (f" ({regions})" if regions else "") + ". Shift workers and night owls can look like this too"})
+                out["signals"].append({"level": "warn", "tag": "hours", "text":
+                    f"{round(share * 100)}% of their messages were sent between 1am and 5am {their_name} time. Their quiet hours suggest "
+                    f"a clock around {fmt_offset(inferred)} (give or take 2 hours), not {fmt_offset(claimed)}. Night-shift workers "
+                    f"and people who are travelling can look like this too. {assume}"})
             elif gap <= 2:
-                out["signals"].append({"level": "info", "text": f"Their active hours fit the claimed time zone ({their_name})"})
+                out["signals"].append({"level": "info", "text": f"Their active hours fit the time zone they gave ({their_name})"})
+            else:
+                out["signals"].append({"level": "info", "text": f"Their quiet hours suggest a clock around {fmt_offset(inferred)} "
+                                       f"(give or take 2 hours). That is not far enough from {their_name} to mean much"})
         else:
-            out["signals"].append({"level": "info", "text": f"Their quiet hours suggest a clock around UTC{offset:+d}"
-                                   + (f" ({regions})" if regions else "") + ". Add --their-timezone to compare with where they say they live"})
+            out["signals"].append({"level": "info", "text": f"Their quiet hours suggest a clock around {fmt_offset(inferred)} "
+                                   f"(give or take 2 hours). Add --their-timezone to compare with where they say they live. {assume}"})
     else:
-        out["signals"].append({"level": "info", "text": f"Only {len(theirs)} messages from them: too few to read a sleep pattern"})
+        out["signals"].append({"level": "info", "text": f"Only {len(theirs)} messages from them, too few to read a sleep pattern "
+                                                        f"(needs {MIN_FOR_HOURS})"})
 
-    # --- scam patterns
+    # --- keyword matches
     for key, level, label, rx in PATTERNS:
         cre = re.compile(rx, re.I)
-        hits = [m for m in theirs if cre.search(m["text"])]
+        hits = [(i, m) for i, m in theirs if cre.search(m["text"])]
         if not hits:
             continue
         ex = []
-        for m in hits[:3]:
+        for i, m in hits[:3]:
             mt = cre.search(m["text"])
             lo = max(0, mt.start() - 70)
             snippet = ("…" if lo else "") + m["text"][lo:mt.end() + 90].replace("\n", " ") + ("…" if mt.end() + 90 < len(m["text"]) else "")
-            ex.append({"at": m["at"].isoformat(timespec="minutes"), "text": snippet})
-        day = (hits[0]["at"] - start).days + 1
+            ex.append({"at": m["at"].isoformat(timespec="minutes"), "text": snippet, "n": i + 1})
+        day = (hits[0][1]["at"].date() - start.date()).days + 1
         out["patterns"].append({"key": key, "level": level, "label": label, "count": len(hits), "first_day": day, "examples": ex})
+        n = len(hits)
         if key == "money":
-            out["signals"].append({"level": "bad", "text": f"Money or payment came up {len(hits)} time(s), first on day {day} of the chat"})
+            out["signals"].append({"level": "bad", "tag": "money", "text": f"{n} message{'s' if n != 1 else ''} from them match money or "
+                                   f"payment requests, the first on day {day}. Read the quotes below to check"})
         if key == "investment":
-            out["signals"].append({"level": "bad", "text": f"Investment or trading talk {len(hits)} time(s), first on day {day}"})
+            out["signals"].append({"level": "bad", "tag": "money", "text": f"{n} message{'s' if n != 1 else ''} from them match "
+                                   f"investment or trading pitches, the first on day {day}. Read the quotes below to check"})
         if key == "lovebomb" and day <= 7:
-            out["signals"].append({"level": "warn", "text": f"Strong declarations of love by day {day}"})
+            out["signals"].append({"level": "warn", "text": f"Declarations of love by day {day} of the chat"})
 
-    # --- distinctive sentences: scam scripts get reused word for word
+    # --- things they wrote that other checks can use
+    found = {}
+    for kind, rx in FOUND.items():
+        cre = re.compile(rx, re.I if kind in ("links", "emails") else 0)
+        seen = {}
+        for i, m in theirs:
+            for hit in cre.findall(m["text"]):
+                hit = hit.rstrip(".,;:!?")
+                if kind == "phones" and len(re.sub(r"\D", "", hit)) < 9:
+                    continue
+                if kind == "links" and "@" in m["text"][max(0, m["text"].find(hit) - 1):m["text"].find(hit)]:
+                    continue  # the domain part of an email address
+                seen.setdefault(hit, {"value": hit, "at": m["at"].isoformat(timespec="minutes"), "n": i + 1})
+        if seen:
+            found[kind] = list(seen.values())[:20]
+    out["found"] = found
+
+    # --- distinctive sentences: scripts get reused word for word
     seen, cands = set(), []
-    for m in theirs:
+    for _, m in theirs:
         for s in re.split(r"(?<=[.!?])\s+|\n+", m["text"]):
             words = s.split()
             key = s.lower().strip()
-            if 9 <= len(words) <= 28 and key not in seen and not re.search(r"https?://|\d{5,}", s):
+            if 9 <= len(words) <= 28 and key not in seen and not re.search(r"https?://|\d{5,}|[13T0][A-Za-z0-9]{25,}", s):
                 seen.add(key)
                 cands.append((sum(len(w) for w in words) / len(words) * min(len(words), 20), s.strip()))
     for _, s in sorted(cands, reverse=True)[:5]:
         phrase = " ".join(s.strip(" .!?\"'").split()[:14])
         out["scripts"].append({"text": s[:220], "url": "https://www.google.com/search?q=" + quote_plus(f'"{phrase}"')})
-    return out, theirs
+    return out, [m for _, m in theirs]
 
 
 # ---------------------------------------------------------------- Claude review (opt-in)
@@ -290,16 +368,18 @@ REVIEW_SCHEMA = {
 
 REVIEW_SYSTEM = """You review a private chat for someone who wants to know whether the person they met online is running a romance or investment scam.
 
-You are given the full conversation and what the other person claims about themselves. The reader is the potential victim. They may be emotionally invested, so be direct and kind, and ground every point in the text.
+You are given the full conversation, what the other person claims about themselves, and findings from automated checks on their photos, phone, email, links and documents. The reader is the potential victim. They may be emotionally invested, so be direct and kind, and ground every point in the text.
 
-Look for: requests for money, gift cards, crypto or account details; investment or trading pitches; invented emergencies and fees; pressure to leave the dating app; excuses to avoid video calls or meeting; requests for secrecy; affection that escalates faster than the relationship; scripted or copy-pasted language; details that contradict each other or the claimed name, job, location or time zone.
+Look for: requests for money, gift cards, crypto or account details; investment or trading pitches; invented emergencies and fees; pressure to leave the dating app; excuses to avoid video calls or meeting; requests for secrecy; affection that escalates faster than the relationship; scripted or copy-pasted language; details that contradict each other, the claimed name, job, location or time zone, or the automated findings.
+
+The automated findings are leads, not facts: keyword matches can be innocent and name lookups can find the wrong person. Use them where the chat supports them.
 
 Also say what counts in the other person's favour. Many real people are awkward, busy or far away, and a false accusation hurts. If the chat is ordinary, say so plainly.
 
-In `tactics`, quote the other person's exact words, short enough to locate in the chat. In `next_steps`, give concrete actions the reader can take this week, such as a specific verification request. Write `summary` as three or four plain sentences."""
+In `tactics`, quote the other person's exact words, short enough to locate in the chat. In `next_steps`, give concrete actions the reader can take this week, such as a specific verification request. Never suggest confronting or accusing the person, or contacting anyone whose name appeared in a lookup. Write `summary` as three or four plain sentences."""
 
 
-def llm_review(messages, them, case):
+def llm_review(messages, them, case, findings=None):
     import anthropic
 
     transcript = "\n".join(f"[{m['at']:%Y-%m-%d %H:%M}] {m['sender']}: {m['text']}" for m in messages)
@@ -308,7 +388,8 @@ def llm_review(messages, them, case):
                          "Export a shorter date range (for example the last three months) and run --llm again."}
     claims = {k: case.get(k) for k in ("name", "location", "occupation", "employer", "platform", "their_timezone") if case.get(k)}
     user = (f"The person being checked appears in the chat as: {them}\n"
-            f"What they claim: {json.dumps(claims, ensure_ascii=False)}\n\n<conversation>\n{transcript}\n</conversation>")
+            f"What they claim: {json.dumps(claims, ensure_ascii=False)}\n"
+            f"Automated findings: {json.dumps(findings or [], ensure_ascii=False)}\n\n<conversation>\n{transcript}\n</conversation>")
     client = anthropic.Anthropic()
     request = dict(
         model=LLM_MODEL, max_tokens=16000,
@@ -340,6 +421,29 @@ def llm_review(messages, them, case):
     return review
 
 
+def enrich_findings(case_dir):
+    """Warnings from the other checks, as short strings for the review prompt."""
+    try:
+        with open(os.path.join(case_dir, "results", "enrich.json"), encoding="utf-8") as f:
+            e = json.load(f)
+    except (OSError, ValueError):
+        return []
+    out = []
+
+    def walk(node):
+        if isinstance(node, dict):
+            for s in node.get("signals") or []:
+                if isinstance(s, dict) and s.get("level") in ("warn", "bad"):
+                    out.append(s.get("text", ""))
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+    walk(e)
+    return out[:40]
+
+
 # ---------------------------------------------------------------- main
 
 def main():
@@ -353,6 +457,7 @@ def main():
     out_path = os.path.join(case_dir, "results", "chat.json")
     if not path:
         return
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
     if not messages:
         with open(out_path, "w", encoding="utf-8") as f:
             json.dump({"error": "Could not read any messages from the chat file. Supported: WhatsApp \"Export chat\" .txt, "
@@ -377,16 +482,21 @@ def main():
             previous = json.load(f)
     except (OSError, ValueError):
         pass
-    if "--llm" in sys.argv:
+    if out.get("needs_them"):
+        names = ", ".join(f'"{s}" ({n})' for s, n in out["senders"].items())
+        print(f"  ! {out['needs_them']} People in this chat: {names}")
+        print('    Run again with  --chat-them "THEIR NAME"  (as it appears above).')
+    elif "--llm" in sys.argv:
         try:
-            out["review"] = llm_review(messages, out["them"], case)
+            out["review"] = llm_review(messages, out["them"], case, enrich_findings(case_dir))
         except ImportError:
             out["review"] = {"error": "The anthropic package is not installed. Run setup again."}
-    elif previous.get("review") and previous.get("count") == out["count"]:
+    elif previous.get("review") and previous.get("count") == out["count"] and previous.get("them") == out["them"]:
         out["review"] = previous["review"]  # keep a paid review when nothing changed
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(out, f, indent=1)
-    print(f"  {out['count']} messages, {out['their_count']} from {out['them']} ({out['them_how']})")
+    if out.get("them"):
+        print(f"  {out['count']} messages, {out['their_count']} from {out['them']} ({out['them_how']})")
 
 
 if __name__ == "__main__":

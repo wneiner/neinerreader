@@ -36,6 +36,7 @@ ROUTES = {
     "https://raw.githubusercontent.com/disposable-email-domains": (200, "mailinator.com\n10minutemail.com\n", {}),
     "https://dns.google/resolve?name=quantum-fx-pro.com&type=A": (200, {"Answer": [{"data": "203.0.113.9"}]}, {}),
     "https://dns.google/resolve?name=rigmail-services.com&type=MX": (200, {"Answer": [{"data": "10 mx.rigmail-services.com."}]}, {}),
+    "https://dns.google/resolve?name=some-company.co.th&type=MX": (200, {"Answer": [{"data": "10 mx.some-company.co.th."}]}, {}),
     "https://dns.google/resolve": (200, {"Status": 3}, {}),
     "https://rdap.org/domain/rigmail-services.com": (200, {"events": [
         {"eventAction": "registration", "eventDate": time.strftime("%Y-%m-%dT00:00:00Z", time.gmtime(NOW - 21 * 86400))}],
@@ -43,6 +44,7 @@ ROUTES = {
     "https://rdap.org/domain/quantum-fx-pro.com": (200, {"events": [
         {"eventAction": "registration", "eventDate": time.strftime("%Y-%m-%dT00:00:00Z", time.gmtime(NOW - 40 * 86400))}]}, {}),
     "https://rdap.org/domain/": (404, {}, {}),
+    "https://dns.google/resolve?name=some-company.co.th&type=MX": (200, {"Answer": [{"data": "10 mx.some-company.co.th."}]}, {}),
     "https://api.stopforumspam.org/": (200, {"success": 1, "email": {"appears": 1, "frequency": 12, "lastseen": "2026-10-02 11:20:11"}}, {}),
     "https://api.github.com/users/mark.w.drilling": (404, {"message": "Not Found"}, {}),
     "https://api.github.com/users/": (200, {"html_url": "https://github.com/markw_rig99", "name": "Emeka Obi", "location": "Lagos, Nigeria",

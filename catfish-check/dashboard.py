@@ -23,11 +23,18 @@ import sys
 from datetime import datetime, timezone
 from urllib.parse import quote, quote_plus
 
+from common import (MAJOR_SITES, country_name, country_of, looks_like_name, name_tokens, names_match, plural, us_state)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATE = os.path.join(HERE, "dashboard_template.html")
 OVERVIEW_TEMPLATE = os.path.join(HERE, "overview_template.html")
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".heic"}
-DHASH_MATCH = 28  # max differing bits (of 256) to call two photos the same picture
+DHASH_MATCH = 12   # max differing bits (of 256) to call two photos visually the same
+DHASH_FLAT = 40    # hashes with fewer set (or unset) bits come from near-blank images and match anything
+THUMB = (480, 600)
+THIRD_PARTY = "This may be an unrelated person, or someone whose details were stolen. Don't contact them"
+SHORTENERS = {"bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "is.gd", "buff.ly", "rebrand.ly", "cutt.ly",
+              "shorturl.at", "rb.gy", "t.ly", "tiny.cc", "lnkd.in", "s.id", "v.gd", "bitly.com", "tr.ee", "linktr.ee"}
 
 try:
     from PIL import Image, ImageOps
@@ -83,15 +90,23 @@ def sha256(path):
     return h.hexdigest()
 
 
+
+_WIN_BASE = {}
+
+
 def win_path(path):
-    """Windows-visible path (\\\\wsl.localhost\\...) so it can be pasted into upload dialogs."""
-    if not shutil.which("wslpath"):
-        return ""
-    try:
-        return subprocess.run(["wslpath", "-w", path], capture_output=True, text=True,
-                              timeout=5).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return ""
+    """Windows-visible path (\\wsl.localhost\...) so it can be pasted into upload dialogs.
+    wslpath is called once per folder; the rest is string work."""
+    folder, name = os.path.split(path)
+    if folder not in _WIN_BASE:
+        base = ""
+        if shutil.which("wslpath"):
+            try:
+                base = subprocess.run(["wslpath", "-w", folder], capture_output=True, text=True, timeout=5).stdout.strip()
+            except (OSError, subprocess.SubprocessError):
+                base = ""
+        _WIN_BASE[folder] = base
+    return _WIN_BASE[folder] + "\\" + name if _WIN_BASE[folder] else ""
 
 
 def google(q):
@@ -107,51 +122,73 @@ def case_usernames(case):
 
 # ---------------------------------------------------------------- images
 
-def dhash(im, n=16):
-    """256-bit difference hash: survives resizing, recompression and small edits.
-    (A 64-bit hash confuses different head-and-shoulders portraits too easily.)"""
+
+def dhash_pair(im, n=16):
+    """256-bit difference hashes of an image and of its mirror image. Survives resizing and re-saving.
+    The mirror is taken from the shrunken copy, which gives the same bits as mirroring the original."""
     g = im.convert("L").resize((n + 1, n), Image.LANCZOS)
-    px = g.tobytes()
-    bits = 0
-    for row in range(n):
-        for col in range(n):
-            bits = (bits << 1) | (px[row * (n + 1) + col] > px[row * (n + 1) + col + 1])
-    return f"{bits:0{n * n // 4}x}"
+
+    def bits(img):
+        px = img.tobytes()
+        v = 0
+        for row in range(n):
+            for col in range(n):
+                v = (v << 1) | (px[row * (n + 1) + col] > px[row * (n + 1) + col + 1])
+        return f"{v:0{n * n // 4}x}"
+    return bits(g), bits(ImageOps.mirror(g))
 
 
 def hamming(a, b):
     return bin(int(a, 16) ^ int(b, 16)).count("1")
 
 
-def ai_signals(path, size, png_info, model):
-    """Signs that a photo was generated. Positive markers are strong; their absence proves nothing."""
-    sig = []
+def usable_hash(h):
+    """False for hashes of near-blank or flat images, which sit close to every other flat image."""
+    if not h:
+        return False
+    ones = bin(int(h, 16)).count("1")
+    return DHASH_FLAT <= ones <= len(h) * 4 - DHASH_FLAT
+
+
+
+def scan_markers(path):
+    """Byte-level markers in a file. Cached per image, since it reads the whole file."""
     try:
         with open(path, "rb") as f:
             raw = f.read(40 << 20)
     except OSError:
         raw = b""
+    return {
+        "composite": b"compositeWithTrainedAlgorithmicMedia" in raw,
+        "trained": b"trainedAlgorithmicMedia" in raw,
+        "c2pa": b"c2pa" in raw or b"jumb" in raw,
+        "generators": sorted({label for marker, label in AI_GENERATOR_MARKERS if marker in raw}),
+    }
 
-    if b"compositeWithTrainedAlgorithmicMedia" in raw:
-        sig.append({"level": "warn", "text": "IPTC tag: edited with generative AI (composite)"})
-    elif b"trainedAlgorithmicMedia" in raw:
-        sig.append({"level": "bad", "text": "IPTC tag: AI-generated image (trainedAlgorithmicMedia)"})
 
-    found = sorted({label for marker, label in AI_GENERATOR_MARKERS if marker in raw})
-    if found:
-        sig.append({"level": "bad", "text": "Generator name in file: " + ", ".join(found)})
-    if b"c2pa" in raw or b"jumb" in raw:
-        sig.append({"level": "warn" if found else "info",
-                    "text": "Has Content Credentials (C2PA). Inspect at contentcredentials.org/verify"})
+def ai_signals(markers, size, png_keys, software, model):
+    """Signs that a photo was generated. Positive markers are strong; their absence proves nothing."""
+    sig = []
+    if markers.get("composite"):
+        sig.append({"level": "warn", "text": "A label in the file says it was edited with generative AI"})
+    elif markers.get("trained"):
+        sig.append({"level": "bad", "text": "A label in the file says the image is AI-generated"})
 
-    keys = [k for k in SD_PNG_KEYS if k in (png_info or {})]
-    if keys:
-        sig.append({"level": "bad", "text": "Contains AI generation settings (" + ", ".join(keys) + ")"})
+    names = markers.get("generators") or []
+    in_software = [g for g in names if g.lower() in (software or "").lower()]
+    if names and (markers.get("c2pa") or in_software or png_keys):
+        sig.append({"level": "bad", "text": "The file names an AI image tool: " + ", ".join(names)})
+    elif names:
+        sig.append({"level": "info", "text": "The file's text mentions " + ", ".join(names) + ". That could be a caption or a file name"})
+    if markers.get("c2pa"):
+        sig.append({"level": "info", "text": "Has Content Credentials, a record of how the image was made. Inspect it at contentcredentials.org/verify"})
+    if png_keys:
+        sig.append({"level": "bad", "text": "Contains AI image generation settings (" + ", ".join(png_keys) + ")"})
 
-    if size == (1024, 1024):
-        sig.append({"level": "warn", "text": "Exactly 1024×1024: the StyleGAN / thispersondoesnotexist face size"})
-    elif size in GENERATOR_SIZES:
-        sig.append({"level": "info", "text": f"{size[0]}×{size[1]} is a common AI generator output size"})
+    if size and tuple(size) == (1024, 1024):
+        sig.append({"level": "info", "text": "1024×1024 square. AI face generators default to this size, and so do many ordinary crops"})
+    elif size and tuple(size) in GENERATOR_SIZES:
+        sig.append({"level": "info", "text": f"{size[0]}×{size[1]} is a size AI generators often output. Ordinary photos can be this size too"})
 
     if model:
         p = model.get("ai_probability")
@@ -159,7 +196,7 @@ def ai_signals(path, size, png_info, model):
             sig.append({"level": "info", "text": "Detector model failed on this file"})
         elif p is not None:
             pct = round(p * 100)
-            level = "bad" if p >= 0.85 else "warn" if p >= 0.6 else "info"
+            level = "warn" if p >= 0.6 else "info"   # a detector score alone is never treated as proof
             sig.append({"level": level, "text": f"Detector model: {pct}% likely AI", "model_pct": pct})
 
     if not any(s["level"] != "info" for s in sig):
@@ -168,14 +205,19 @@ def ai_signals(path, size, png_info, model):
     return sig, level
 
 
+
 def build_images(case_dir, case):
     img_dir = os.path.join(case_dir, "images")
     flip_dir = os.path.join(img_dir, "flipped")
+    thumb_dir = os.path.join(img_dir, "thumbs")
     results = os.path.join(case_dir, "results")
     exif = {os.path.basename(e.get("SourceFile", "")): e
             for e in (load_json(os.path.join(results, "exif.json"), []) or [])}
     model_out = load_json(os.path.join(results, "ai_model.json"), {}) or {}
     model_results = model_out.get("results", {})
+    cache_path = os.path.join(results, "imgcache.json")
+    cache = load_json(cache_path, {}) or {}
+    fresh = {}
 
     images = []
     files = sorted(f for f in os.listdir(img_dir)
@@ -183,62 +225,85 @@ def build_images(case_dir, case):
                    and os.path.splitext(f)[1].lower() in IMAGE_EXT) if os.path.isdir(img_dir) else []
     for name in files:
         path = os.path.join(img_dir, name)
+        st = os.stat(path)
+        key = [st.st_size, st.st_mtime_ns]
+        thumb_name = os.path.splitext(name)[0] + ".jpg"
+        flip_path, thumb_path = os.path.join(flip_dir, name), os.path.join(thumb_dir, thumb_name)
+        c = cache.get(name)
+        readable = os.path.splitext(name)[1].lower() != ".heic" and Image is not None
+        hit = bool(c and c.get("key") == key and (not readable or not c.get("ok") or (os.path.exists(flip_path) and os.path.exists(thumb_path))))
+        if not hit:  # decode once: hashes, mirrored copy and thumbnail
+            c = {"key": key, "sha256": sha256(path), "markers": scan_markers(path), "size": None, "png_keys": [], "ok": False}
+            if readable:
+                try:
+                    with Image.open(path) as im:
+                        c["size"] = list(im.size)
+                        c["png_keys"] = [k for k in SD_PNG_KEYS if k in (im.info or {})]
+                        upright = ImageOps.exif_transpose(im)
+                        c["dhash"], c["dhash_mirror"] = dhash_pair(upright)
+                        os.makedirs(flip_dir, exist_ok=True)
+                        os.makedirs(thumb_dir, exist_ok=True)
+                        if not os.path.exists(flip_path):
+                            mirrored = ImageOps.mirror(upright)
+                            (mirrored.convert("RGB") if flip_path.lower().endswith((".jpg", ".jpeg")) else mirrored).save(flip_path)
+                        small = upright.convert("RGB")
+                        small.thumbnail(THUMB)
+                        small.save(thumb_path, quality=82)
+                        c["ok"] = True
+                except Exception as exc:  # unreadable or unsupported format
+                    print(f"  ! could not process {name}: {exc}", file=sys.stderr)
+        fresh[name] = c
+
         meta = exif.get(name, {})
-        fields = [{"label": label, "value": str(meta[key])}
-                  for key, label in EXIF_FIELDS if meta.get(key) not in (None, "")]
+        fields = [{"label": label, "value": str(meta[key_])}
+                  for key_, label in EXIF_FIELDS if meta.get(key_) not in (None, "")]
         flags = []
         if not any(meta.get(k) for k in ("Make", "Model", "DateTimeOriginal", "GPSPosition")):
-            flags.append({"level": "info", "text": "No camera metadata (normal for app or social downloads)"})
+            flags.append({"level": "info", "text": "No camera details in the file. Normal for photos saved from apps or social media"})
         if meta.get("GPSPosition"):
-            flags.append({"level": "warn", "text": "Contains GPS location"})
-        software = str(meta.get("Software", "")).lower()
-        if any(e in software for e in EDITORS):
-            flags.append({"level": "warn", "text": "Edited or generated with " + str(meta.get("Software"))})
-
-        size, png_info, hashes, flipped = None, {}, {}, ""
-        if Image is not None and os.path.splitext(name)[1].lower() != ".heic":
-            try:
-                with Image.open(path) as im:
-                    size, png_info = im.size, dict(im.info or {})
-                    upright = ImageOps.exif_transpose(im)
-                    mirrored = ImageOps.mirror(upright)
-                    hashes = {"dhash": dhash(upright), "dhash_mirror": dhash(mirrored)}
-                    os.makedirs(flip_dir, exist_ok=True)
-                    out = os.path.join(flip_dir, name)
-                    if not os.path.exists(out):
-                        (mirrored.convert("RGB") if out.lower().endswith((".jpg", ".jpeg")) else mirrored).save(out)
-                    flipped = name
-            except Exception as exc:  # unreadable or unsupported format
-                print(f"  ! could not process {name}: {exc}", file=sys.stderr)
-
-        ai, ai_level = ai_signals(path, size, png_info, model_results.get(name))
+            flags.append({"level": "info", "text": "The file contains the GPS location where it was taken. Compare it with where they say they are"})
+        software = str(meta.get("Software", ""))
+        if any(e in software.lower() for e in EDITORS):
+            flags.append({"level": "warn", "text": "Edited with " + software + ". Filters and retouching are common on dating photos", "tag": "edited"})
         origin = "found" if name.startswith("found-") else "video" if name.startswith("video-") else "provided"
         if origin == "found":
-            flags.insert(0, {"level": "info", "text": "Profile picture found online by the tool, not one they sent you"})
+            flags.insert(0, {"level": "info", "text": "Profile picture found online by the tool, not one they sent you. " + THIRD_PARTY})
         elif origin == "video":
-            flags.insert(0, {"level": "info", "text": "Frame extracted from a video they sent"})
+            flags.insert(0, {"level": "info", "text": "Frame taken from a video they sent"})
+
+        ai, ai_level = ai_signals(c.get("markers") or {}, c.get("size"), c.get("png_keys"), software, model_results.get(name))
+        ok = c.get("ok")
         images.append({
-            "file": name,
-            "origin": origin,
+            "file": name, "origin": origin,
             "src": "images/" + quote(name),
-            "flipped": "images/flipped/" + quote(flipped) if flipped else "",
+            "thumb": "images/thumbs/" + quote(thumb_name) if ok else "images/" + quote(name),
+            "flipped": "images/flipped/" + quote(name) if ok else "",
             "win_path": win_path(path),
-            "win_path_flipped": win_path(os.path.join(flip_dir, name)) if flipped else "",
-            "sha256": sha256(path),
-            "bytes": os.path.getsize(path),
-            "exif": fields,
-            "flags": flags,
-            "ai": ai,
-            "ai_level": ai_level,
-            "url": "",
-            **hashes,
+            "win_path_flipped": win_path(flip_path) if ok else "",
+            "sha256": c["sha256"], "bytes": st.st_size,
+            "exif": fields, "flags": flags, "ai": ai, "ai_level": ai_level, "url": "",
+            "taken": str(meta.get("DateTimeOriginal", ""))[:10].replace(":", "-"),
+            "dhash": c.get("dhash", ""), "dhash_mirror": c.get("dhash_mirror", ""),
         })
+    if fresh != cache:
+        with open(cache_path, "w", encoding="utf-8") as f:
+            json.dump(fresh, f)
+
+    # A picture found on their own profiles that matches one they sent ties the accounts together.
+    sent = [im for im in images if im["origin"] == "provided" and usable_hash(im["dhash"])]
+    for im in images:
+        if im["origin"] != "found" or not usable_hash(im["dhash"]) or not sent:
+            continue
+        same = next((p for p in sent if p["sha256"] == im["sha256"] or min(hamming(im["dhash"], p["dhash"]),
+                                                                           hamming(im["dhash"], p["dhash_mirror"])) <= DHASH_MATCH), None)
+        if same:
+            im["flags"].insert(1, {"level": "info", "text": f"Looks like the same picture as {same['file']}, so this account uses the photos they sent you"})
 
     for url in case.get("image_urls", []):
-        images.append({"file": url.rsplit("/", 1)[-1][:60] or url, "src": url, "flipped": "",
-                       "win_path": "", "win_path_flipped": "", "sha256": "", "bytes": 0,
+        images.append({"file": url.rsplit("/", 1)[-1][:60] or url, "origin": "provided", "src": url, "thumb": url, "flipped": "",
+                       "win_path": "", "win_path_flipped": "", "sha256": "", "bytes": 0, "taken": "",
                        "exif": [], "flags": [{"level": "info", "text": "Remote image (not downloaded)"}],
-                       "ai": [], "ai_level": "info", "url": url})
+                       "ai": [], "ai_level": "info", "url": url, "dhash": "", "dhash_mirror": ""})
     return images, model_out.get("model", "")
 
 
@@ -336,7 +401,7 @@ def build_email(case, results, enrich=None):
             "proton.me", "protonmail.com", "gmx.com", "mail.com", "yandex.com", "live.com"}
     flags = []
     if domain in free:
-        flags.append({"level": "info", "text": "Free webmail provider (common, not suspicious by itself)"})
+        flags.append({"level": "info", "text": "Free webmail provider. Most people use one"})
     seen = {h["name"].lower() for h in hits}
     for hit in socialscan_hits(results):
         if hit["type"] == "email" and hit["platform"].lower() not in seen:
@@ -355,8 +420,8 @@ TWILIO_TYPES = {
 }
 
 
-def name_tokens(s):
-    return {t for t in re.findall(r"[a-z]+", (s or "").lower()) if len(t) > 1}
+
+GENERIC_NOTE = "Caller-name records are often out of date, shared on a family plan, or blank"
 
 
 def apply_twilio(out, case, results):
@@ -378,33 +443,36 @@ def apply_twilio(out, case, results):
         out["type"] = TWILIO_TYPES.get(t, t)
     if lti.get("carrier_name"):
         out["carrier"] = lti["carrier_name"]
-    out["flags"] = [f for f in out["flags"] if "can't show VoIP offline" not in f["text"]
-                    and "carrier unknown" not in f["text"]]
+    out["flags"] = [f for f in out["flags"] if f.get("tag") not in ("needs-twilio", "no-carrier", "voip-range")]
     if t == "nonFixedVoip":
         out["voip"] = True
-        out["flags"].append({"level": "bad", "text": "Non-fixed VoIP (Google Voice, TextNow, TextFree style). "
-                             "Anyone can create these in minutes; very common with scammers"})
+        out["flags"].append({"level": "warn", "tag": "voip", "text": "Internet phone number from an app (the Google Voice or TextNow kind). "
+                             "Anyone can create one in minutes without ID. Scammers use them a lot, and so do people protecting their privacy"})
     elif t == "fixedVoip":
-        out["voip"] = True
-        out["flags"].append({"level": "warn", "text": "Fixed VoIP (tied to an address, e.g. Vonage or cable phone)"})
+        out["voip"] = False
+        out["flags"].append({"level": "info", "text": "Internet phone line tied to an address, like a home or office phone from a cable company"})
     elif t == "mobile":
         out["voip"] = False
-        out["flags"].append({"level": "info", "text": "Carrier-registered mobile line"})
+        out["flags"].append({"level": "info", "text": "Mobile line registered with a carrier"})
 
     caller = out["twilio"]["caller_name"]
     claimed = case.get("name", "")
-    if caller and claimed:
-        if name_tokens(caller) & name_tokens(claimed):
-            out["flags"].append({"level": "info", "text": f"Caller name \"{caller}\" overlaps the claimed name"})
-        else:
-            out["flags"].append({"level": "warn", "text": f"Caller name \"{caller}\" doesn't match the claimed "
-                                 f"name \"{claimed}\" (could be a family plan or old listing)"})
-    elif not caller and (out.get("region") in ("US", "CA") or not out.get("region")):
-        out["flags"].append({"level": "info", "text": "No caller name on file (common for prepaid and VoIP)"})
+    match = names_match(caller.replace(",", " "), claimed) if caller and claimed else None
+    if match is True:
+        out["flags"].append({"level": "info", "text": f"The caller name on file (\"{caller}\") matches the name they gave"})
+    elif match is False:
+        out["twilio"]["person_name"] = caller
+        out["flags"].append({"level": "warn", "tag": "name", "text": f"The caller name on file is \"{caller}\", not {claimed}. "
+                             f"{GENERIC_NOTE}. {THIRD_PARTY}"})
+    elif caller:
+        out["flags"].append({"level": "info", "text": f"The caller name on file is \"{caller}\", which isn't a personal name"})
+    elif out.get("region") in ("US", "CA", "", None):
+        out["flags"].append({"level": "info", "text": "No caller name on file. Common for prepaid and internet numbers"})
+
 
 
 def build_phone(case, results):
-    raw = case.get("phone", "")
+    raw = (case.get("phone") or "").strip()
     if not raw:
         return None
     out = {"input": raw, "parsed": False, "flags": [], "voip": False}
@@ -412,46 +480,55 @@ def build_phone(case, results):
         import phonenumbers
         from phonenumbers import carrier, geocoder, timezone as ptz, PhoneNumberType as T
     except ImportError:
-        out["flags"].append({"level": "info", "text": "Install phonenumbers (run setup) for offline analysis"})
+        out["flags"].append({"level": "info", "text": "Run setup to enable phone analysis"})
         apply_twilio(out, case, results)
         return out
+    region = case.get("region", "US") or "US"
+    text = "+" + raw[2:] if raw.startswith("00") else raw   # 0044... is how +44 is dialled from abroad
     try:
-        n = phonenumbers.parse(raw, case.get("region", "US") or "US")
-    except phonenumbers.NumberParseException as exc:
-        out["flags"].append({"level": "bad", "text": f"Could not parse number: {exc}"})
+        n = phonenumbers.parse(text, region)
+    except phonenumbers.NumberParseException:
+        out["flags"].append({"level": "info", "text": f"Couldn't read this as a phone number. Add the country code, for example +1 or +44"})
         return out
 
     types = {T.MOBILE: "Mobile", T.FIXED_LINE: "Landline", T.FIXED_LINE_OR_MOBILE: "Mobile or landline",
-             T.VOIP: "VoIP / virtual", T.TOLL_FREE: "Toll free", T.PREMIUM_RATE: "Premium rate",
-             T.PERSONAL_NUMBER: "Personal number", T.PAGER: "Pager", T.UAN: "UAN",
+             T.VOIP: "Internet phone (VoIP)", T.TOLL_FREE: "Toll free", T.PREMIUM_RATE: "Premium rate",
+             T.PERSONAL_NUMBER: "Personal number", T.PAGER: "Pager", T.UAN: "Company number",
              T.VOICEMAIL: "Voicemail", T.SHARED_COST: "Shared cost"}
     t = phonenumbers.number_type(n)
     valid = phonenumbers.is_valid_number(n)
-    region = phonenumbers.region_code_for_number(n) or ""
+    num_region = phonenumbers.region_code_for_number(n) or ""
     out.update({
         "parsed": True,
         "valid": valid,
         "e164": phonenumbers.format_number(n, phonenumbers.PhoneNumberFormat.E164),
         "international": phonenumbers.format_number(n, phonenumbers.PhoneNumberFormat.INTERNATIONAL),
         "national": phonenumbers.format_number(n, phonenumbers.PhoneNumberFormat.NATIONAL),
-        "region": region,
+        "region": num_region,
         "location": geocoder.description_for_number(n, "en") or "",
         "carrier": carrier.name_for_number(n, "en") or "",
         "type": types.get(t, "Unknown"),
-        "voip": t == T.VOIP,
-        "timezones": list(ptz.time_zones_for_number(n)),
+        "voip": False,
+        "timezones": [z for z in ptz.time_zones_for_number(n) if z != "Etc/Unknown"],
     })
     if not valid:
-        out["flags"].append({"level": "bad", "text": "Not a valid number for its country"})
+        guessed = not text.startswith("+")
+        out["flags"].append({"level": "warn", "text": (f"This doesn't work as a {country_name(region)} number. If it is from another country, "
+                             "add the country code (for example +44)") if guessed else "This number isn't valid for its country. Check it was typed correctly"})
     if t == T.VOIP:
-        out["flags"].append({"level": "bad", "text": "VoIP / virtual number range (common with scammers)"})
+        out["flags"].append({"level": "warn", "tag": "voip-range", "text": "The number is in a range used for internet phone lines. In many countries "
+                             "(France, Japan, Germany) ordinary home phones use these too"})
     if t in (T.PREMIUM_RATE, T.TOLL_FREE):
-        out["flags"].append({"level": "warn", "text": out["type"] + " number"})
-    if region in ("US", "CA") and t == T.FIXED_LINE_OR_MOBILE:
-        out["flags"].append({"level": "info", "text": "US/CA ranges can't show VoIP offline. "
-                             "Re-run with --twilio for real line type and caller name"})
+        out["flags"].append({"level": "warn", "text": out["type"] + " number, not a personal line"})
+    if num_region in ("US", "CA") and t == T.FIXED_LINE_OR_MOBILE:
+        out["flags"].append({"level": "info", "tag": "needs-twilio", "text": "For US and Canadian numbers, only a paid lookup can tell an app number "
+                             "from a real mobile. Run again with --twilio (about 2 cents)"})
     if not out["carrier"]:
-        out["flags"].append({"level": "info", "text": "Original carrier unknown (numbers get ported)"})
+        out["flags"].append({"level": "info", "tag": "no-carrier", "text": "Carrier unknown. Numbers move between carriers"})
+    claimed = country_of(case.get("location", ""))
+    if valid and claimed and num_region and claimed != num_region:
+        out["flags"].append({"level": "info", "tag": "place", "text": f"The number is from {country_name(num_region)}; they say they live in "
+                             f"{country_name(claimed)}. People do keep old numbers when they move"})
     apply_twilio(out, case, results)
     return out
 
@@ -512,7 +589,7 @@ def build_links(case, phone):
         m = re.match(r"\s*([^,]+),\s*([A-Za-z]{2})\b", loc or "")
         city, st = (m.group(1).strip(), m.group(2).upper()) if m else ("", "")
         where = f"{city}, {st}" if m else ""
-        groups.append({"title": "People search (free, US)", "links": [
+        groups.append({"title": "People search (free, US)", "advanced": True, "links": [
             {"label": "TruePeopleSearch", "url": "https://www.truepeoplesearch.com/results?name=" + quote_plus(n) + ("&citystatezip=" + quote_plus(where) if where else "")},
             {"label": "FastPeopleSearch", "url": f"https://www.fastpeoplesearch.com/name/{quote(slug)}" + (f"_{quote('-'.join(city.lower().split()))}-{st.lower()}" if where else "")},
             {"label": "That's Them", "url": "https://thatsthem.com/name/" + quote("-".join(n.split())) + ("/" + quote("-".join(city.split()) + "-" + st) if where else "")},
@@ -520,7 +597,7 @@ def build_links(case, phone):
             {"label": "VoterRecords", "url": "https://voterrecords.com/voters/" + quote(slug) + "/1"},
             {"label": "FamilyTreeNow", "url": "https://www.familytreenow.com/search/genealogy/results?first=" + quote_plus(first) + "&last=" + quote_plus(last)},
         ]})
-        groups.append({"title": "Records & safety", "links": [
+        groups.append({"title": "Records & safety", "advanced": True, "links": [
             {"label": "Sex offender registry (NSOPW)", "url": "https://www.nsopw.gov/search-public-sex-offender-registries"},
             {"label": "Court cases (CourtListener)", "url": "https://www.courtlistener.com/?q=" + quote_plus(f'"{n}"')},
             {"label": "Court records (JudyRecords)", "url": "https://www.judyrecords.com/getSearchResults/?search=" + quote_plus(f'"{n}"')},
@@ -532,7 +609,7 @@ def build_links(case, phone):
     if phone and phone.get("parsed") and phone.get("region") in ("US", "CA"):
         d = phone["e164"].lstrip("+")[-10:]
         dash = f"{d[0:3]}-{d[3:6]}-{d[6:]}"
-        groups.append({"title": "Who owns the number", "links": [
+        groups.append({"title": "Who owns the number", "advanced": True, "links": [
             {"label": "TruePeopleSearch phone", "url": "https://www.truepeoplesearch.com/resultphone?phoneno=" + quote_plus(f"({d[0:3]}){d[3:6]}-{d[6:]}")},
             {"label": "FastPeopleSearch phone", "url": "https://www.fastpeoplesearch.com/" + dash},
             {"label": "That's Them phone", "url": "https://thatsthem.com/phone/" + dash},
@@ -543,7 +620,7 @@ def build_links(case, phone):
         ]})
     elif phone and phone.get("parsed"):
         num = phone["e164"].lstrip("+")
-        groups.append({"title": "Who owns the number", "links": [
+        groups.append({"title": "Who owns the number", "advanced": True, "links": [
             {"label": "Truecaller (sign-in)", "url": "https://www.truecaller.com/search/" + phone.get("region", "").lower() + "/" + num},
             {"label": "Sync.me", "url": "https://sync.me/search/?number=" + num},
             {"label": "Tellows", "url": "https://www.tellows.com/num/%2B" + num},
@@ -554,12 +631,12 @@ def build_links(case, phone):
             {"label": "How: Zelle / Cash App name preview", "url": google("zelle shows recipient name before sending")},
         ]})
     if e:
-        groups.append({"title": "Who owns the email", "links": [
+        groups.append({"title": "Who owns the email", "advanced": True, "links": [
             {"label": "That's Them email", "url": "https://thatsthem.com/email/" + quote(e)},
             {"label": "Epieos (free preview)", "url": "https://epieos.com/?q=" + quote_plus(e)},
             {"label": "OSINT Industries (paid)", "url": "https://www.osint.industries/"},
         ]})
-    groups.append({"title": "Reverse image & face search", "links": [
+    groups.append({"title": "Reverse image search", "links": [
         {"label": "Google Lens", "url": "https://lens.google.com/"},
         {"label": "Bing Visual Search", "url": "https://www.bing.com/visualsearch"},
         {"label": "Yandex Images", "url": "https://yandex.com/images/"},
@@ -567,6 +644,8 @@ def build_links(case, phone):
         {"label": "Lenso.ai", "url": "https://lenso.ai/"},
         {"label": "Copyseeker", "url": "https://copyseeker.net/"},
         {"label": "Baidu Images", "url": "https://image.baidu.com/"},
+    ]})
+    groups.append({"title": "Face search", "advanced": True, "links": [
         {"label": "PimEyes (free tier)", "url": "https://pimeyes.com/"},
         {"label": "FaceCheck.ID (free tier)", "url": "https://facecheck.id/"},
         {"label": "Search4faces (VK, TikTok)", "url": "https://search4faces.com/"},
@@ -631,7 +710,170 @@ def build_links(case, phone):
 
 # ---------------------------------------------------------------- cross-case index
 
-def build_index(case, images, phone, accounts, enrich=None):
+
+def collect_names(case, enrich, phone):
+    """Every personal name the checks turned up, with where it came from."""
+    out = []
+    e = enrich or {}
+    out += (e.get("email") or {}).get("names", [])
+    out += [{"source": f"{p['platform']} @{p['handle']}", "name": p["name"]} for p in e.get("profiles", []) if p.get("name")]
+    out += [{"source": "Document " + d["file"], "name": d["author"]} for d in e.get("documents", []) if d.get("author")]
+    if (e.get("mrz") or {}).get("holder"):
+        out.append({"source": "Passport / ID", "name": e["mrz"]["holder"]})
+    caller = ((phone or {}).get("twilio") or {}).get("caller_name", "").replace(",", " ")
+    if looks_like_name(caller):
+        out.append({"source": "Phone caller name", "name": caller.title()})
+    return out
+
+
+def collect_places(case, enrich, phone):
+    """Country evidence about where the person is, with its source."""
+    e = enrich or {}
+    out = [p for p in (e.get("email") or {}).get("places", []) if p.get("country")]
+    out += [{"source": f"{p['platform']} @{p['handle']}", "text": p["place"], "country": p["country"]}
+            for p in e.get("profiles", []) if p.get("country")]
+    h = e.get("headers") or {}
+    if h.get("ip_country"):
+        out.append({"source": "Email they sent (IP address)", "text": country_name(h["ip_country"]), "country": h["ip_country"]})
+    if phone and phone.get("parsed") and phone.get("valid") and phone.get("region"):
+        out.append({"source": "Phone number", "text": country_name(phone["region"]), "country": phone["region"], "weak": True})
+    for i in e.get("ibans", []):
+        if i.get("valid"):
+            out.append({"source": "Bank account", "text": i["country"], "country": i["cc"], "weak": True})
+    return out
+
+
+def cross_checks(case, enrich, chat, phone, images):
+    """Comparisons between findings from different sources. Each returns {level, text, tag, cards}."""
+    out = []
+    claimed_name = case.get("name", "")
+
+    # 1. Names from independent sources that agree with each other but not with the name given.
+    names = collect_names(case, enrich, phone)
+    groups = {}
+    for n in names:
+        if claimed_name and names_match(n["name"], claimed_name) is not False:
+            continue
+        key = next((k for k in groups if names_match(n["name"], k) is True or names_match(k, n["name"]) is True), n["name"])
+        groups.setdefault(key, []).append(n)
+    for key, members in groups.items():
+        sources = sorted({m["source"] for m in members})
+        key = max((m["name"] for m in members), key=len)
+        if len(sources) >= 2:
+            out.append({"level": "bad", "tag": "name", "cards": ["contact-card", "accounts-card", "sent-card"], "text":
+                        f"{plural(len(sources), 'separate source')} give the name \"{key}\"" +
+                        (f", not {claimed_name}" if claimed_name else "") + f": {', '.join(sources)}. {THIRD_PARTY}"})
+
+    # 2. Places.
+    claimed_country = country_of(case.get("location", ""))
+    places = collect_places(case, enrich, phone)
+    by_country = {}
+    for p in places:
+        by_country.setdefault(p["country"], []).append(p)
+    for country, members in by_country.items():
+        strong = [m for m in members if not m.get("weak")]
+        if claimed_country and country != claimed_country and len(members) >= 2 and strong:
+            out.append({"level": "bad" if len(strong) >= 2 else "warn", "tag": "place", "cards": ["contact-card", "accounts-card"], "text":
+                        f"{plural(len(members), 'source')} point to {country_name(country)}, not {country_name(claimed_country)} "
+                        f"where they say they live: {', '.join(sorted({m['source'] for m in members}))}. VPNs, travel and old profiles can explain one of these; several together are harder to explain"})
+    state = us_state(case.get("location", ""))
+    if phone and phone.get("parsed") and phone.get("region") == "US" and len(state) == 2 and phone.get("location"):
+        loc = phone["location"]
+        m = re.search(r",\s*([A-Z]{2})$", loc)
+        if m and m.group(1) != state:
+            out.append({"level": "info", "tag": "place", "cards": ["contact-card"], "text":
+                        f"The phone number's area code is from {loc}; they say they live in {case.get('location')}. People keep numbers when they move"})
+
+    # 3. Clocks: the email they sent, the chat pattern and the zone they claim.
+    h = (enrich or {}).get("headers") or {}
+    hours = (chat or {}).get("hours") or {}
+    hdr, inferred, claimed_off = h.get("utc_offset"), hours.get("inferred_offset"), hours.get("claimed_offset")
+
+    def gap(a, b):
+        return abs(((a - b) + 12) % 24 - 12)
+    if hdr is not None and inferred is not None and gap(hdr, inferred) <= 2 and claimed_off is not None and gap(hdr, claimed_off) >= 4:
+        out.append({"level": "bad", "tag": "hours", "cards": ["chat-card", "contact-card"], "text":
+                    f"Two separate clocks agree with each other and not with their story: the email they sent was written on a device set to "
+                    f"UTC{hdr:+g}, and their quiet hours in the chat suggest about UTC{inferred:+g}. Where they say they live is UTC{claimed_off:+g}"})
+    elif hdr is not None and claimed_off is not None and gap(hdr, claimed_off) >= 3:
+        out.append({"level": "warn", "tag": "hours", "cards": ["contact-card"], "text":
+                    f"The email they sent was written on a device set to UTC{hdr:+g}; where they say they live is UTC{claimed_off:+g}. Travel explains this too"})
+
+    # 4. Their Reply-To address is a second email worth checking.
+    if h.get("reply_to") and h["reply_to"] != (case.get("email") or "").lower():
+        out.append({"level": "info", "cards": ["contact-card"], "text":
+                    f"Their email asks for replies at a second address, {h['reply_to']}. Add it with --email in a separate run to check it"})
+
+    # 5. A photo's own date against the chat.
+    first = ((chat or {}).get("first") or "")[:10]
+    old = [im for im in images if im.get("origin") == "provided" and im.get("taken") and first and im["taken"][:4].isdigit()
+           and int(first[:4]) - int(im["taken"][:4]) >= 4]
+    if old:
+        out.append({"level": "info", "cards": ["photos-card"], "text":
+                    f"{plural(len(old), 'photo')} they sent {'was' if len(old) == 1 else 'were'} taken years before you met "
+                    f"({', '.join(sorted({im['taken'][:4] for im in old}))}). Fine for old favourites; worth noticing if every photo is old"})
+    return out
+
+
+def build_timeline(case, enrich, chat, images):
+    """Dated events in one list, flagged when something was created just before first contact or used before it existed."""
+    e = enrich or {}
+    ev = [dict(x, kind="created") for x in (e.get("email") or {}).get("events", [])]
+    for p in e.get("profiles", []):
+        if p.get("created"):
+            ev.append({"date": p["created"], "what": f"{p['platform']} account @{p['handle']} created", "kind": "created"})
+    for l in e.get("links", []):
+        if l.get("registered"):
+            ev.append({"date": l["registered"], "what": f"Site {l['domain']} registered", "kind": "created", "domain": l["domain"]})
+    for w in e.get("wallets", []):
+        if w.get("first_used"):
+            ev.append({"date": w["first_used"], "what": f"Wallet {w['address'][:8]}… first used", "kind": "created"})
+    for d in e.get("documents", []):
+        if d.get("created"):
+            ev.append({"date": d["created"], "what": f"Document {d['file']} created", "kind": "doc"})
+    if (e.get("headers") or {}).get("date"):
+        ev.append({"date": e["headers"]["date"], "what": "Email they sent you", "kind": "contact"})
+    for im in images:
+        if im.get("origin") == "provided" and im.get("taken"):
+            ev.append({"date": im["taken"], "what": f"Photo {im['file']} taken (per the file)", "kind": "photo"})
+    first = ((chat or {}).get("first") or "")[:10]
+    if first:
+        ev.append({"date": first, "what": "First message in the chat", "kind": "contact", "anchor": True})
+        ev.append({"date": chat["last"][:10], "what": "Last message in the chat", "kind": "contact"})
+    sent = {}
+    for x in ((chat or {}).get("found") or {}).get("links", []):
+        sent[x["value"]] = x["at"][:10]
+    signals = []
+    valid = [x for x in ev if re.fullmatch(r"\d{4}-\d{2}-\d{2}", x.get("date", ""))]
+    if first:
+        f = datetime.fromisoformat(first)
+        fresh = []
+        for x in valid:
+            if x["kind"] != "created":
+                continue
+            days = (f - datetime.fromisoformat(x["date"])).days
+            if 0 <= days <= 30:
+                x["flag"] = "new"
+                fresh.append(x["what"])
+        if len(fresh) >= 2:
+            signals.append({"level": "warn", "tag": "young", "cards": ["timeline-card"], "text":
+                            f"{plural(len(fresh), 'thing')} they use were created in the 30 days before your first message: {'; '.join(fresh)}"})
+    for l in e.get("links", []):
+        when = next((d for v, d in sent.items() if l.get("input") and l["input"] in v or v in (l.get("input") or "")), "")
+        if when and l.get("registered") and l["registered"] > when:
+            signals.append({"level": "info", "cards": ["timeline-card"], "text":
+                            f"The link to {l['domain']} was sent on {when}, before the site's current registration date ({l['registered']}). "
+                            "The domain may have been re-registered since"})
+    return sorted(valid, key=lambda x: x["date"]), signals
+
+
+def build_index(case, images, phone, accounts, enrich=None, chat=None):
+    e = enrich or {}
+    h = e.get("headers") or {}
+    domains = {l.get("domain") for l in e.get("links", [])
+               if l.get("domain") and l.get("expanded", True) and l["domain"] not in MAJOR_SITES and l["domain"] not in SHORTENERS}
+    short = {l["input"].lower().split("://")[-1].rstrip("/") for l in e.get("links", []) if not l.get("expanded", True)}
+    scripts = {re.sub(r"\W+", " ", s["text"].lower()).strip() for s in (chat or {}).get("scripts", [])}
     return {
         "id": case.get("id"),
         "title": case.get("title") or case.get("id"),
@@ -639,56 +881,91 @@ def build_index(case, images, phone, accounts, enrich=None):
         "name": case.get("name", ""),
         "updated": case.get("updated") or case.get("created", ""),
         "usernames": [u.lower() for u in case_usernames(case)],
+        "alt_handles": sorted(set((e.get("email") or {}).get("alt_handles", [])) | {v.lower() for v in case.get("variants", [])}),
         "email": (case.get("email") or "").lower(),
+        "reply_to": h.get("reply_to", ""),
+        "origin_ip": h.get("origin_ip", ""),
         "phone": (phone or {}).get("e164") or "".join(ch for ch in (case.get("phone") or "") if ch.isdigit() or ch == "+"),
         "profile_url": (case.get("profile_url") or "").rstrip("/").lower(),
-        "images": [{k: im.get(k) for k in ("file", "src", "sha256", "dhash", "dhash_mirror")}
+        "images": [{k: im.get(k) for k in ("file", "src", "thumb", "sha256", "dhash", "dhash_mirror", "origin")}
                    for im in images if im.get("sha256")],
         "account_urls": [r["url"].rstrip("/").lower() for r in accounts["rows"]],
-        "wallets": [w.strip() for w in case.get("wallets", [])],
+        "wallets": [w["address"] for w in e.get("wallets", [])] or [w.strip() for w in case.get("wallets", [])],
         "ibans": ["".join(ch for ch in i.upper() if ch.isalnum()) for i in case.get("ibans", [])],
-        "domains": sorted({l.get("domain") for l in (enrich or {}).get("links", []) if l.get("domain")}),
+        "domains": sorted(domains),
+        "short_links": sorted(short),
+        "doc_hashes": [d["sha256"] for d in e.get("documents", []) if d.get("sha256")],
+        "mrz_number": (e.get("mrz") or {}).get("number", "") if (e.get("mrz") or {}).get("valid") else "",
+        "found_names": sorted({n["name"] for n in collect_names(case, e, phone)}),
+        "employer": (case.get("employer") or "").strip().lower(),
+        "scripts": sorted(s for s in scripts if len(s.split()) >= 9),
         "hits": len(accounts["rows"]),
         "voip": bool(phone and phone.get("voip")),
         "ai_flag": any(im.get("ai_level") == "bad" for im in images),
+        "red": 0,
     }
 
 
 def compare_index(a, b):
     """Everything two cases have in common, strongest evidence first."""
     m = []
+
+    def add(kind, strength, text, **extra):
+        m.append(dict(kind=kind, strength=strength, text=text, **extra))
+    seen = set()
     for ia in a["images"]:
         for ib in b["images"]:
+            pair = (ia["file"], ib["file"])
+            if pair in seen:
+                continue
             if ia["sha256"] == ib["sha256"]:
-                m.append({"kind": "photo", "strength": "strong", "text": f"Identical photo file ({ia['file']} = {ib['file']})",
-                          "a": ia["file"], "b": ib["file"]})
-            elif ia.get("dhash") and ib.get("dhash"):
+                add("photo", "strong", f"Identical photo file ({ia['file']} and {ib['file']})", a=ia["file"], b=ib["file"])
+                seen.add(pair)
+            elif usable_hash(ia.get("dhash")) and usable_hash(ib.get("dhash")):
                 d = hamming(ia["dhash"], ib["dhash"])
-                dm = hamming(ia["dhash"], ib["dhash_mirror"]) if ib.get("dhash_mirror") else 99
-                if d <= DHASH_MATCH:
-                    m.append({"kind": "photo", "strength": "strong", "text": f"Same photo, resized or re-saved ({ia['file']} ≈ {ib['file']})",
-                              "a": ia["file"], "b": ib["file"]})
-                elif dm <= DHASH_MATCH:
-                    m.append({"kind": "photo", "strength": "strong", "text": f"Same photo, mirrored ({ia['file']} ≈ flipped {ib['file']})",
-                              "a": ia["file"], "b": ib["file"]})
+                dm = hamming(ia["dhash"], ib["dhash_mirror"]) if ib.get("dhash_mirror") else 999
+                if min(d, dm) <= DHASH_MATCH:
+                    how = "mirrored" if dm < d else "resized or re-saved"
+                    add("photo", "strong" if min(d, dm) <= 4 else "medium",
+                        f"Looks like the same photo, {how} ({ia['file']} and {ib['file']}). Compare them by eye", a=ia["file"], b=ib["file"])
+                    seen.add(pair)
     if a["phone"] and a["phone"] == b["phone"]:
-        m.append({"kind": "phone", "strength": "strong", "text": "Same phone number " + a["phone"]})
-    if a["email"] and a["email"] == b["email"]:
-        m.append({"kind": "email", "strength": "strong", "text": "Same email " + a["email"]})
+        add("phone", "strong", "Same phone number " + a["phone"])
+    if a["email"] and a["email"] in (b["email"], b.get("reply_to")) or (a.get("reply_to") and a["reply_to"] in (b["email"], b.get("reply_to"))):
+        add("email", "strong", "Same email address")
     theirs = {w.lower() for w in b.get("wallets", [])}
     for w in sorted(w for w in a.get("wallets", []) if w.lower() in theirs):
-        m.append({"kind": "wallet", "strength": "strong", "text": "Same crypto wallet " + w[:10] + "…" + w[-6:]})
+        add("wallet", "strong", "Same crypto wallet " + w[:10] + "…" + w[-6:])
     for i in sorted(set(a.get("ibans", [])) & set(b.get("ibans", []))):
-        m.append({"kind": "bank", "strength": "strong", "text": "Same bank account " + i[:4] + "…" + i[-4:]})
+        add("bank", "strong", "Same bank account " + i[:4] + "…" + i[-4:])
     for d in sorted(set(a.get("domains", [])) & set(b.get("domains", []))):
-        m.append({"kind": "link", "strength": "strong", "text": "Sent the same site: " + d})
-    for u in sorted(set(a["usernames"]) & set(b["usernames"])):
-        m.append({"kind": "username", "strength": "medium", "text": "Same username @" + u})
+        add("link", "strong", f"Both cases include a link to {d}")
+    for d in sorted(set(a.get("short_links", [])) & set(b.get("short_links", []))):
+        add("link", "strong", f"Both cases include the same short link ({d})")
+    for d in sorted(set(a.get("doc_hashes", [])) & set(b.get("doc_hashes", []))):
+        add("document", "strong", "The same document file was sent in both cases")
+    if a.get("mrz_number") and a["mrz_number"] == b.get("mrz_number"):
+        add("document", "strong", "The same passport or ID number appears in both cases")
+    if a.get("origin_ip") and a["origin_ip"] == b.get("origin_ip"):
+        add("email", "strong", "Emails in both cases came from the same IP address")
+    for s in sorted(set(a.get("scripts", [])) & set(b.get("scripts", [])))[:3]:
+        add("script", "strong", f"The same sentence appears word for word in both chats: \"{s[:90]}…\"")
+    both_users = set(a["usernames"]) & set(b["usernames"])
+    for u in sorted(both_users):
+        add("username", "medium", "Same username @" + u)
+    for u in sorted((set(a["usernames"]) & set(b.get("alt_handles", []))) | (set(b["usernames"]) & set(a.get("alt_handles", [])))):
+        add("username", "medium", f"@{u} is the username in one case and a close variant or linked account in the other")
+    shared_names = [n for n in a.get("found_names", [])
+                    if any(names_match(n, x) is True and names_match(x, n) is True for x in b.get("found_names", []))]
+    if shared_names:
+        add("name", "medium", f"The name \"{max(shared_names, key=len)}\" turned up in the checks for both cases")
+    if a.get("employer") and len(a["employer"]) > 4 and a["employer"] == b.get("employer"):
+        add("name", "medium", f"Both claim to work for \"{a['employer']}\"")
     if a["profile_url"] and a["profile_url"] == b["profile_url"]:
-        m.append({"kind": "profile", "strength": "strong", "text": "Same profile URL"})
+        add("profile", "strong", "Same profile URL")
     shared = set(a["account_urls"]) & set(b["account_urls"])
-    if shared and not set(a["usernames"]) & set(b["usernames"]):
-        m.append({"kind": "account", "strength": "medium", "text": f"{len(shared)} shared account URL(s)"})
+    if shared and not both_users:
+        add("account", "medium", f"{plural(len(shared), 'shared account URL')}")
     return m
 
 
@@ -711,24 +988,37 @@ def find_links(case_dir, index):
 
 # ---------------------------------------------------------------- evidence
 
-def build_evidence(case_dir):
+
+def build_evidence(case_dir, images=()):
+    """SHA-256 of everything the user supplied and every raw result. Derived files are left out
+    so the hashes only change when the evidence does."""
+    known = {"images/" + im["file"]: im["sha256"] for im in images if im.get("sha256")}
+    derived = {os.path.join("results", n) for n in ("index.json", "imgcache.json", "enrich.json", "chat.json")}
     rows = []
-    for sub in ("images", "results"):
+    for sub in ("images", "documents", "input", "results"):
         base = os.path.join(case_dir, sub)
-        for root, _, files in os.walk(base):
+        for root, dirs, files in os.walk(base):
+            dirs[:] = [d for d in dirs if d not in ("flipped", "thumbs")]
             for f in sorted(files):
                 p = os.path.join(root, f)
-                if os.path.relpath(p, case_dir) == os.path.join("results", "index.json"):
-                    continue  # derived and rewritten on every build
-                rows.append({"file": os.path.relpath(p, case_dir), "sha256": sha256(p),
-                             "bytes": os.path.getsize(p)})
+                rel = os.path.relpath(p, case_dir)
+                if rel in derived:
+                    continue
+                rows.append({"file": rel, "sha256": known.get(rel.replace(os.sep, "/")) or sha256(p), "bytes": os.path.getsize(p)})
     rows.sort(key=lambda r: r["file"])
     os.makedirs(os.path.join(case_dir, "evidence"), exist_ok=True)
-    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    with open(os.path.join(case_dir, "evidence", "sha256.txt"), "w", encoding="utf-8") as f:
-        f.write(f"# catfish-check evidence hashes, generated {stamp}\n")
-        for r in rows:
-            f.write(f"{r['sha256']}  {r['file']}\n")
+    body = "".join(f"{r['sha256']}  {r['file']}\n" for r in rows)
+    path = os.path.join(case_dir, "evidence", "sha256.txt")
+    old = ""
+    try:
+        with open(path, encoding="utf-8") as f:
+            old = "".join(l for l in f if not l.startswith("#"))
+    except OSError:
+        pass
+    if old != body:  # keep the timestamp of the last real change
+        stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(f"# catfish-check evidence hashes, generated {stamp}\n" + body)
     return rows
 
 
@@ -749,17 +1039,56 @@ def read_log(results):
 
 # ---------------------------------------------------------------- render
 
+
+def _partials():
+    out = {}
+    for key, name in (("/*__SHARED_CSS__*/", "shared.css"), ("/*__SHARED_JS__*/", "shared.js")):
+        with open(os.path.join(HERE, name), encoding="utf-8") as f:
+            out[key] = f.read()
+    return out
+
+
 def render(template_path, out_path, data, title):
     with open(template_path, encoding="utf-8") as f:
         html = f.read()
+    for key, text in _partials().items():
+        html = html.replace(key, text)
     payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
     html = (html.replace("/*__CATFISH_DATA__*/null", payload)
                 .replace("__CATFISH_TITLE__", title.replace("&", "&amp;").replace("<", "&lt;")))
-    with open(out_path, "w", encoding="utf-8") as f:
-        f.write(html)
+    old = None
+    try:
+        with open(out_path, encoding="utf-8") as f:
+            old = f.read()
+    except OSError:
+        pass
+    if old != html:
+        with open(out_path, "w", encoding="utf-8") as f:
+            f.write(html)
 
 
-def build_case(case_dir):
+def count_red(data):
+    """How many serious findings a case has, for the overview before anyone has opened it."""
+    n = 0
+
+    def walk(node):
+        nonlocal n
+        if isinstance(node, dict):
+            for key in ("signals", "flags", "ai"):
+                for s in node.get(key) or []:
+                    if isinstance(s, dict) and s.get("level") == "bad":
+                        n += 1
+            for k, v in node.items():
+                if k not in ("signals", "flags", "ai", "evidence", "links", "log", "lookups"):
+                    walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+    walk(data)
+    return n + len(data.get("linked", []))
+
+
+def build_case(case_dir, index_only=False):
     """Build one case. Returns ids of cases it shares evidence with."""
     case = load_json(os.path.join(case_dir, "case.json"))
     if not case:
@@ -778,11 +1107,17 @@ def build_case(case_dir):
         phone["voip"] = phone.get("voip") or bool(enrich["phone"].get("voip"))
     images, ai_model = build_images(case_dir, case)
     accounts = build_accounts(results, case)
-    index = build_index(case, images, phone, accounts, enrich)
-    with open(os.path.join(results, "index.json"), "w", encoding="utf-8") as f:
-        json.dump(index, f)
+    index = build_index(case, images, phone, accounts, enrich, chat if chat and not chat.get("error") else None)
+    index_path = os.path.join(results, "index.json")
+    if index_only:
+        if load_json(index_path) != index:
+            with open(index_path, "w", encoding="utf-8") as f:
+                json.dump(index, f)
+        return []
     linked = find_links(case_dir, index)
-
+    usable_chat = chat if chat and not chat.get("error") and not chat.get("needs_them") else None
+    timeline, time_signals = build_timeline(case, enrich, usable_chat, images)
+    home = os.path.dirname(case_dir)
     data = {
         "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
         "case": case,
@@ -800,16 +1135,32 @@ def build_case(case_dir):
         "documents": enrich.get("documents", []),
         "mrz": enrich.get("mrz"),
         "chat": chat,
+        "cross": cross_checks(case, enrich, usable_chat, phone, images) + time_signals,
+        "timeline": timeline,
         "lookups": enrich.get("checks", []),
+        "network_down": bool(enrich.get("network_down")),
         "phone": phone,
         "links": build_links(case, phone),
         "linked": linked,
-        "other_cases": sum(1 for d in os.listdir(os.path.dirname(case_dir))
-                           if d != os.path.basename(case_dir)
-                           and os.path.isfile(os.path.join(os.path.dirname(case_dir), d, "case.json"))),
+        "other_cases": sum(1 for d in os.listdir(home) if d != os.path.basename(case_dir)
+                           and os.path.isfile(os.path.join(home, d, "case.json"))),
         "log": read_log(results),
+        "command": "./catfish-check.sh run --case " + case["id"],
     }
-    data["evidence"] = build_evidence(case_dir)
+    data["evidence"] = build_evidence(case_dir, images)
+    index["red"] = count_red(data)
+    if load_json(index_path) != index:
+        with open(index_path, "w", encoding="utf-8") as f:
+            json.dump(index, f)
+    # Keep the "built" stamp stable when nothing else changed, so rebuilds don't rewrite identical pages.
+    old = load_json(os.path.join(results, ".last_build.json"), {}) or {}
+    probe = json.dumps({k: v for k, v in data.items() if k != "generated"}, sort_keys=True, default=str)
+    digest = hashlib.sha256(probe.encode()).hexdigest()
+    if old.get("digest") == digest and old.get("generated"):
+        data["generated"] = old["generated"]
+    else:
+        with open(os.path.join(results, ".last_build.json"), "w", encoding="utf-8") as f:
+            json.dump({"digest": digest, "generated": data["generated"]}, f)
     render(TEMPLATE, os.path.join(case_dir, "dashboard.html"), data, case.get("title") or case["id"])
     return [l["id"] for l in linked]
 
@@ -817,6 +1168,7 @@ def build_case(case_dir):
 def case_dirs(home):
     return [os.path.join(home, d) for d in sorted(os.listdir(home))
             if os.path.isfile(os.path.join(home, d, "case.json"))]
+
 
 
 def build_overview(home):
@@ -837,13 +1189,13 @@ def build_overview(home):
     cases = []
     for cid in ids:
         i = idx[cid]
-        thumb = next((im for im in i["images"]), None)
+        thumb = next((im for im in i["images"] if im.get("origin", "provided") == "provided"), None) or next(iter(i["images"]), None)
         cases.append({
             "id": cid, "title": i["title"], "platform": i.get("platform", ""), "name": i.get("name", ""),
             "updated": i.get("updated", ""), "usernames": i["usernames"], "phone": i["phone"], "email": i["email"],
             "photos": len(i["images"]), "hits": i.get("hits", 0), "voip": i.get("voip", False),
-            "ai_flag": i.get("ai_flag", False),
-            "thumb": f"{quote(i['dir'])}/{thumb['src']}" if thumb else "",
+            "ai_flag": i.get("ai_flag", False), "red": i.get("red", 0),
+            "thumb": f"{quote(i['dir'])}/{thumb.get('thumb') or thumb['src']}" if thumb else "",
             "href": f"{quote(i['dir'])}/dashboard.html",
             "links": sum(1 for p in pairs if cid in (p["a"], p["b"])),
         })
@@ -853,17 +1205,18 @@ def build_overview(home):
     return data
 
 
+
 def main():
     args = sys.argv[1:]
     if len(args) == 2 and args[0] == "--all":
         home = os.path.abspath(args[1])
         dirs = case_dirs(home)
-        for d in dirs:  # first pass writes every index, second pass sees all of them
-            build_case(d)
+        for d in dirs:  # first write every index (cheap: photos are cached), then render with all of them visible
+            build_case(d, index_only=True)
         for d in dirs:
             build_case(d)
         data = build_overview(home)
-        print(f"  {len(data['cases'])} case(s), {len(data['pairs'])} linked pair(s)")
+        print(f"  {plural(len(data['cases']), 'case')}, {plural(len(data['pairs']), 'linked pair')}")
         for p in data["pairs"]:
             print(f"  {p['a']} <-> {p['b']}: " + "; ".join(m["text"] for m in p["matches"]))
         return

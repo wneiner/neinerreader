@@ -8,6 +8,9 @@ Writes results/enrich.json. Only the Python standard library is required. Every
 network lookup is optional: a failure is recorded in the run list and the rest
 carries on. --offline runs only the checks that need no network.
 
+Findings are leads, not verdicts. Each signal has a level (info / warn / bad) and
+the wording says what was observed, not what it proves.
+
 Optional API keys (environment): IPQS_KEY, VT_API_KEY, CHAINABUSE_KEY.
 """
 
@@ -21,8 +24,10 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -30,10 +35,19 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-UA = "Mozilla/5.0 (compatible; catfish-check/2.0; personal safety research)"
+from common import (MAJOR_SITES, clean_person_name, country_name, country_of, looks_like_name, names_match, plural,
+                    us_state)
+
+UA = "Mozilla/5.0 (compatible; catfish-check/3.0; personal safety research)"
 CACHE = os.path.join(os.environ.get("CATFISH_TOOLS", os.path.expanduser("~/.local/share/catfish-check")), "cache")
+CACHE_HOURS = 24
+# Lookups whose answers barely change within a day; cached so reruns are fast.
+CACHED_HOSTS = ("rdap.org", "dns.google", "ipinfo.io", "urlscan.io", "api.blockchair.com", "apilist.tronscanapi.com",
+                "web.archive.org", "npiregistry.cms.hhs.gov", "pub.orcid.org", "api.brokercheck.finra.org")
 OFFLINE = False
 CHECKS = []  # run list shown in the dashboard: {name, status, detail}
+_net = {"fails": 0, "lock": threading.Lock()}
+NET_FAIL_LIMIT = 4  # consecutive connection failures before we stop trying
 
 FREE_MAIL = {"gmail.com", "googlemail.com", "yahoo.com", "ymail.com", "outlook.com", "hotmail.com", "live.com",
              "msn.com", "icloud.com", "me.com", "aol.com", "proton.me", "protonmail.com", "pm.me", "gmx.com",
@@ -47,34 +61,32 @@ IP_LOGGERS = {"grabify.link", "iplogger.org", "iplogger.com", "iplogger.ru", "2n
               "gaming-at-my.best", "progaming.monster", "yourmy.monster", "imageshare.best", "screenshot.best",
               "gamingfun.me", "catsnthing.com", "catsnthings.fun", "curiouscat.club", "joinmy.site",
               "fortnitechat.site", "fortnight.space", "stopify.co", "leancoding.co", "screenshare.host"}
-TWO_LEVEL_TLDS = {"co.uk", "org.uk", "ac.uk", "com.au", "net.au", "org.au", "co.za", "com.ng", "com.gh", "co.ke",
-                  "com.br", "com.mx", "co.in", "co.jp", "com.cn", "com.hk", "com.sg", "com.my", "com.ph", "co.nz",
-                  "com.tr", "com.ua", "co.id", "com.pk", "com.eg", "com.sa", "com.ar", "com.co", "com.vn"}
-# Regulator pages listing unregistered or scam "investment" sites. Matched as plain text.
+# Hosts where each customer gets a subdomain, so the subdomain is the "site".
+HOSTED = {"blogspot.com", "wordpress.com", "wixsite.com", "weebly.com", "github.io", "netlify.app", "vercel.app",
+          "web.app", "firebaseapp.com", "pages.dev", "herokuapp.com", "godaddysites.com", "square.site", "carrd.co",
+          "webflow.io", "myshopify.com", "sites.google.com", "notion.site", "glitch.me", "repl.co", "onrender.com"}
+SECOND_LEVEL = {"co", "com", "net", "org", "ac", "gov", "edu", "or", "ne", "go", "gob", "mil", "nom", "sch", "ltd", "plc"}
+MAIL_RELAYS = re.compile(r"google\.com|googlemail\.com|outlook\.com|protection\.outlook|hotmail\.com|yahoo\.com|yahoodns|"
+                         r"icloud\.com|apple\.com|amazonses\.com|protonmail|proton\.me|sendgrid|mailgun|mailchimp|zoho\.|"
+                         r"messagingengine|fastmail|secureserver\.net|gmx\.", re.I)
+# Regulator pages listing unregistered or scam "investment" sites.
 WATCHLISTS = [
     ("California DFPI Crypto Scam Tracker", "https://dfpi.ca.gov/consumers/crypto/crypto-scam-tracker/"),
     ("CFTC RED list", "https://www.cftc.gov/RED"),
     ("SEC PAUSE list", "https://www.sec.gov/enforce/public-alerts"),
 ]
 DOC_EDITORS = ("photoshop", "illustrator", "canva", "gimp", "ilovepdf", "smallpdf", "sejda", "pdfescape",
-               "pdf-xchange", "foxit phantom", "nitro", "pixelmator", "affinity", "inkscape", "pdfsam",
-               "pdffiller", "dochub", "xodo", "wondershare", "soda pdf", "online2pdf")
-IBAN_LEN = {"AD": 24, "AE": 23, "AL": 28, "AT": 20, "AZ": 28, "BA": 20, "BE": 16, "BG": 22, "BH": 22, "BR": 29,
-            "BY": 28, "CH": 21, "CR": 22, "CY": 28, "CZ": 24, "DE": 22, "DK": 18, "DO": 28, "EE": 20, "EG": 29,
-            "ES": 24, "FI": 18, "FO": 18, "FR": 27, "GB": 22, "GE": 22, "GI": 23, "GL": 18, "GR": 27, "GT": 28,
-            "HR": 21, "HU": 28, "IE": 22, "IL": 23, "IQ": 23, "IS": 26, "IT": 27, "JO": 30, "KW": 30, "KZ": 20,
-            "LB": 28, "LC": 32, "LI": 21, "LT": 20, "LU": 20, "LV": 21, "LY": 25, "MC": 27, "MD": 24, "ME": 22,
-            "MK": 19, "MR": 27, "MT": 31, "MU": 30, "NL": 18, "NO": 15, "PK": 24, "PL": 28, "PS": 29, "PT": 25,
-            "QA": 29, "RO": 24, "RS": 22, "SA": 24, "SC": 31, "SE": 24, "SI": 19, "SK": 24, "SM": 27, "ST": 25,
-            "SV": 28, "TL": 23, "TN": 24, "TR": 26, "UA": 29, "VA": 22, "VG": 24, "XK": 20}
-COUNTRY = {"AE": "United Arab Emirates", "AT": "Austria", "BE": "Belgium", "BG": "Bulgaria", "CH": "Switzerland",
-           "CY": "Cyprus", "CZ": "Czechia", "DE": "Germany", "DK": "Denmark", "EE": "Estonia", "ES": "Spain",
-           "FI": "Finland", "FR": "France", "GB": "United Kingdom", "GE": "Georgia", "GR": "Greece", "HR": "Croatia",
-           "HU": "Hungary", "IE": "Ireland", "IT": "Italy", "LT": "Lithuania", "LU": "Luxembourg", "LV": "Latvia",
-           "MT": "Malta", "NL": "Netherlands", "NO": "Norway", "PK": "Pakistan", "PL": "Poland", "PT": "Portugal",
-           "RO": "Romania", "SA": "Saudi Arabia", "SE": "Sweden", "TR": "Türkiye", "UA": "Ukraine", "EG": "Egypt",
-           "NG": "Nigeria", "GH": "Ghana", "US": "United States", "CA": "Canada", "IN": "India", "PH": "Philippines",
-           "CN": "China", "RU": "Russia", "ZA": "South Africa", "KE": "Kenya", "MY": "Malaysia", "AU": "Australia"}
+               "pixelmator", "affinity", "inkscape", "pdffiller", "dochub", "online2pdf")
+IBAN_LEN = {"AD": 24, "AE": 23, "AL": 28, "AT": 20, "AZ": 28, "BA": 20, "BE": 16, "BG": 22, "BH": 22, "BI": 27,
+            "BR": 29, "BY": 28, "CH": 21, "CR": 22, "CY": 28, "CZ": 24, "DE": 22, "DJ": 27, "DK": 18, "DO": 28,
+            "EE": 20, "EG": 29, "ES": 24, "FI": 18, "FK": 18, "FO": 18, "FR": 27, "GB": 22, "GE": 22, "GI": 23,
+            "GL": 18, "GR": 27, "GT": 28, "HR": 21, "HU": 28, "IE": 22, "IL": 23, "IQ": 23, "IS": 26, "IT": 27,
+            "JO": 30, "KW": 30, "KZ": 20, "LB": 28, "LC": 32, "LI": 21, "LT": 20, "LU": 20, "LV": 21, "LY": 25,
+            "MC": 27, "MD": 24, "ME": 22, "MK": 19, "MN": 20, "MR": 27, "MT": 31, "MU": 30, "NI": 28, "NL": 18,
+            "NO": 15, "OM": 23, "PK": 24, "PL": 28, "PS": 29, "PT": 25, "QA": 29, "RO": 24, "RS": 22, "RU": 33,
+            "SA": 24, "SC": 31, "SD": 18, "SE": 24, "SI": 19, "SK": 24, "SM": 27, "SO": 23, "ST": 25, "SV": 28,
+            "TL": 23, "TN": 24, "TR": 26, "UA": 29, "VA": 22, "VG": 24, "XK": 20}
+THIRD_PARTY = "This may be an unrelated person, or someone whose details were stolen. Don't contact them"
 
 
 # ---------------------------------------------------------------- plumbing
@@ -84,10 +96,27 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _cache_path(url):
+    return os.path.join(CACHE, "http", hashlib.sha256(url.encode()).hexdigest()[:32] + ".json")
+
+
 def http(url, headers=None, timeout=12, as_json=True, method="GET", follow=True, raw=False):
-    """GET a URL. Returns (status, body, response headers). Raises on network failure."""
+    """GET a URL. Returns (status, body, response headers). Raises on network failure.
+    Stops trying after several connection failures in a row, so a dead network costs seconds, not minutes."""
+    global OFFLINE
     if OFFLINE:
         raise RuntimeError("offline")
+    host = urllib.parse.urlsplit(url).hostname or ""
+    cacheable = as_json and not raw and method == "GET" and host in CACHED_HOSTS
+    path = _cache_path(url) if cacheable else ""
+    if cacheable:
+        try:
+            if time.time() - os.path.getmtime(path) < CACHE_HOURS * 3600:
+                with open(path, encoding="utf-8") as f:
+                    c = json.load(f)
+                return c["status"], c["body"], {}
+        except (OSError, ValueError, KeyError):
+            pass
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json, */*", **(headers or {})},
                                  method=method)
     opener = urllib.request.build_opener() if follow else urllib.request.build_opener(NoRedirect)
@@ -96,21 +125,37 @@ def http(url, headers=None, timeout=12, as_json=True, method="GET", follow=True,
             body, status, hdrs = r.read(8 << 20), r.status, dict(r.headers)
     except urllib.error.HTTPError as e:
         body, status, hdrs = e.read(1 << 20), e.code, dict(e.headers)
+    except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError):
+        with _net["lock"]:
+            _net["fails"] += 1
+            if _net["fails"] >= NET_FAIL_LIMIT:
+                OFFLINE = True
+        raise
+    with _net["lock"]:
+        _net["fails"] = 0
     if raw:
         return status, body, hdrs
     text = body.decode("utf-8", "replace")
-    if as_json:
+    if not as_json:
+        return status, text, hdrs
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return status, None, hdrs
+    if cacheable and status in (200, 404):
         try:
-            return status, json.loads(text), hdrs
-        except ValueError:
-            return status, None, hdrs
-    return status, text, hdrs
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"status": status, "body": data}, f)
+        except OSError:
+            pass
+    return status, data, hdrs
 
 
 def check(name, fn, *args):
     """Run one lookup, record how it went, never raise."""
     if OFFLINE and getattr(fn, "needs_network", True):
-        CHECKS.append({"name": name, "status": "skipped", "detail": "offline"})
+        CHECKS.append({"name": name, "status": "skipped", "detail": "offline or network unreachable"})
         return None
     start = time.time()
     try:
@@ -128,13 +173,20 @@ def offline_ok(fn):
     return fn
 
 
+def run_parallel(jobs, workers=6):
+    if not jobs:
+        return
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        list(pool.map(lambda j: check(j[0], j[1]), jobs))
+
+
 def cached_text(name, url, max_age_days=7):
     os.makedirs(CACHE, exist_ok=True)
     path = os.path.join(CACHE, name)
     if os.path.exists(path) and time.time() - os.path.getmtime(path) < max_age_days * 86400:
         with open(path, encoding="utf-8", errors="replace") as f:
             return f.read()
-    status, text, _ = http(url, as_json=False, timeout=25)
+    status, text, _ = http(url, as_json=False, timeout=15)
     if status != 200 or not text:
         if os.path.exists(path):  # stale copy beats nothing
             with open(path, encoding="utf-8", errors="replace") as f:
@@ -145,8 +197,11 @@ def cached_text(name, url, max_age_days=7):
     return text
 
 
-def sig(level, text):
-    return {"level": level, "text": text}
+def sig(level, text, tag=None):
+    s = {"level": level, "text": text}
+    if tag:
+        s["tag"] = tag
+    return s
 
 
 def fact(label, value):
@@ -170,22 +225,28 @@ def parse_date(s):
 def age_text(dt):
     d = days_since(dt)
     if d < 60:
-        return f"{d} days ago"
+        return f"{plural(d, 'day')} ago"
     if d < 730:
-        return f"{d // 30} months ago"
-    return f"{d // 365} years ago"
+        return f"{plural(d // 30, 'month')} ago"
+    return f"{plural(d // 365, 'year')} ago"
 
 
-def name_tokens(s):
-    return {t for t in re.findall(r"[a-z]+", (s or "").lower()) if len(t) > 1}
+def iso_day(dt):
+    return dt.date().isoformat() if dt else ""
 
 
 def registrable(host):
+    """The part of a host that someone registered: shop.example.co.uk -> example.co.uk, a.blogspot.com stays whole."""
     host = (host or "").lower().strip(".")
     parts = host.split(".")
-    if len(parts) <= 2:
+    if len(parts) <= 2 or re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", host):
         return host
-    return ".".join(parts[-3:]) if ".".join(parts[-2:]) in TWO_LEVEL_TLDS else ".".join(parts[-2:])
+    for n in (3, 2):
+        if ".".join(parts[-n:]) in HOSTED and len(parts) > n:
+            return ".".join(parts[-(n + 1):])
+    if len(parts[-1]) == 2 and parts[-2] in SECOND_LEVEL:
+        return ".".join(parts[-3:])
+    return ".".join(parts[-2:])
 
 
 def save_image(case_dir, name, url):
@@ -203,7 +264,7 @@ def save_image(case_dir, name, url):
 def rdap_domain(domain):
     status, data, _ = http(f"https://rdap.org/domain/{urllib.parse.quote(domain)}", timeout=15)
     if status == 404:
-        return {"missing": True}
+        return {"unknown": True}  # not every domain ending publishes registration data
     if status != 200 or not isinstance(data, dict):
         raise RuntimeError(f"HTTP {status}")
     out = {}
@@ -234,21 +295,21 @@ def ip_info(ip):
     return data
 
 
-def domain_age_signals(domain, info, what="Domain"):
+def domain_age_signals(domain, info, what="Site"):
     facts, signals = [], []
     if not info:
         return facts, signals
-    if info.get("missing"):
-        signals.append(sig("bad", f"{what} {domain} is not registered"))
+    if info.get("unknown"):
+        signals.append(sig("info", f"No registration record found for {domain}. The lookup doesn't cover every domain ending"))
         return facts, signals
     reg = info.get("registered")
     if reg:
-        facts.append(fact("Registered", f"{reg.date()} ({age_text(reg)})"))
+        facts.append(fact("Registered", f"{iso_day(reg)} ({age_text(reg)})"))
         d = days_since(reg)
         if d < 30:
-            signals.append(sig("bad", f"{what} was registered {d} days ago"))
+            signals.append(sig("bad", f"{what} was registered {plural(d, 'day')} ago"))
         elif d < 180:
-            signals.append(sig("warn", f"{what} is only {d // 30 or 1} month(s) old"))
+            signals.append(sig("warn", f"{what} is only {plural(max(1, d // 30), 'month')} old"))
     if info.get("registrar"):
         facts.append(fact("Registrar", info["registrar"]))
     return facts, signals
@@ -261,8 +322,13 @@ def email_checks(case, case_dir):
     if "@" not in addr:
         return None
     domain = addr.split("@")[-1]
-    out = {"facts": [], "signals": [], "found_image": ""}
+    out = {"facts": [], "signals": [], "found_image": "", "names": [], "places": [], "events": [], "alt_handles": []}
     md5 = hashlib.md5(addr.encode()).hexdigest()
+    claimed = case.get("name", "")
+    local = re.sub(r"[^a-z0-9]", "", addr.split("@")[0])
+    for u in case.get("usernames") or []:
+        if len(u) >= 5 and re.sub(r"[^a-z0-9]", "", u.lower()) in local:
+            out["signals"].append(sig("info", f"The email address contains their username @{u}, so the two likely belong to the same person"))
 
     def gravatar():
         status, _, _ = http(f"https://www.gravatar.com/avatar/{md5}?d=404&s=400", raw=True)
@@ -275,46 +341,54 @@ def email_checks(case, case_dir):
         shown = entry.get("displayName") or (entry.get("name") or {}).get("formatted")
         if shown:
             out["facts"].append(fact("Gravatar name", shown))
-            claimed = case.get("name", "")
-            if claimed and not name_tokens(shown) & name_tokens(claimed):
-                out["signals"].append(sig("warn", f"Gravatar name \"{shown}\" doesn't match the claimed name"))
+            if looks_like_name(shown):
+                out["names"].append({"source": "Gravatar", "name": shown})
+                if claimed and names_match(shown, claimed) is False:
+                    out["signals"].append(sig("warn", f"The Gravatar profile for this email is named \"{shown}\", not {claimed}. "
+                                                      "People do use nicknames and old profiles", "name"))
         if entry.get("currentLocation"):
             out["facts"].append(fact("Gravatar location", entry["currentLocation"]))
+            out["places"].append({"source": "Gravatar", "text": entry["currentLocation"], "country": country_of(entry["currentLocation"])})
         for acct in (entry.get("accounts") or [])[:5]:
             out["facts"].append(fact("Linked " + str(acct.get("shortname", "account")), acct.get("url", "")))
+            out["alt_handles"].append(str(acct.get("url", "")).rstrip("/").rsplit("/", 1)[-1].lower())
 
     def disposable():
         text = cached_text("disposable_domains.txt", "https://raw.githubusercontent.com/disposable-email-domains/"
                            "disposable-email-domains/main/disposable_email_blocklist.conf")
         if domain in set(text.split()):
-            out["signals"].append(sig("bad", "Disposable / throwaway email provider"))
+            out["signals"].append(sig("bad", "Disposable (throwaway) email provider"))
 
     def mx():
         if not dns(domain, "MX"):
             out["signals"].append(sig("bad", f"{domain} has no mail servers, so this address can't receive email"))
 
     def age():
-        f, s = domain_age_signals(domain, rdap_domain(domain), "Email domain")
+        info = rdap_domain(domain)
+        f, s = domain_age_signals(domain, info, "Email domain")
         out["facts"] += f
         out["signals"] += s
+        if info.get("registered"):
+            out["events"].append({"date": iso_day(info["registered"]), "what": f"Email domain {domain} registered"})
 
     def proton():
         status, text, _ = http("https://api.protonmail.ch/pks/lookup?op=index&search=" + urllib.parse.quote(addr), as_json=False)
         m = re.search(r"^pub:[^:]*:[^:]*:[^:]*:(\d{9,11}):", text or "", re.M)
         if m:
             made = datetime.fromtimestamp(int(m.group(1)), timezone.utc)
-            out["facts"].append(fact("Proton address created", f"{made.date()} ({age_text(made)})"))
+            out["facts"].append(fact("Proton address created", f"{iso_day(made)} ({age_text(made)})"))
+            out["events"].append({"date": iso_day(made), "what": "Proton email address created"})
             if days_since(made) < 60:
-                out["signals"].append(sig("warn", f"Proton address was created only {days_since(made)} days ago"))
+                out["signals"].append(sig("warn", f"Proton address was created only {plural(days_since(made), 'day')} ago"))
         elif status == 200 and "info:1:0" in (text or ""):
-            out["signals"].append(sig("bad", "Proton says this address does not exist"))
+            out["signals"].append(sig("warn", "Proton has no public key for this address. It may not exist, or may be mistyped"))
 
     def forum_spam():
         status, data, _ = http("https://api.stopforumspam.org/api?json&email=" + urllib.parse.quote(addr))
         rec = (data or {}).get("email") or {}
         if rec.get("appears"):
-            out["signals"].append(sig("bad", f"Listed on StopForumSpam ({rec.get('frequency', '?')} reports, "
-                                             f"last seen {rec.get('lastseen', 'unknown')})"))
+            out["signals"].append(sig("bad", f"Listed on StopForumSpam ({plural(int(rec.get('frequency') or 0), 'report')}, "
+                                             f"last seen {str(rec.get('lastseen', 'unknown'))[:10]})", "reports"))
 
     def ipqs():
         status, d, _ = http(f"https://ipqualityscore.com/api/json/email/{os.environ['IPQS_KEY']}/{urllib.parse.quote(addr)}")
@@ -324,7 +398,7 @@ def email_checks(case, case_dir):
         if (d.get("first_seen") or {}).get("human"):
             out["facts"].append(fact("First seen online", d["first_seen"]["human"]))
         if d.get("fraud_score", 0) >= 75 or d.get("recent_abuse"):
-            out["signals"].append(sig("bad", "IPQS rates this address as high fraud risk"))
+            out["signals"].append(sig("bad", "IPQS rates this address as high fraud risk", "reports"))
         if d.get("disposable"):
             out["signals"].append(sig("bad", "IPQS: disposable address"))
 
@@ -338,11 +412,6 @@ def email_checks(case, case_dir):
         jobs.append(("IPQS email", ipqs))
     run_parallel(jobs)
     return out
-
-
-def run_parallel(jobs):
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        list(pool.map(lambda j: check(j[0], j[1]), jobs))
 
 
 # ---------------------------------------------------------------- email headers
@@ -362,16 +431,27 @@ def header_checks(case, case_dir):
         out["facts"].append(fact("From", f"{frm[0]} <{frm[1]}>".strip()))
     if reply[1] and reply[1].lower() != frm[1].lower():
         out["facts"].append(fact("Reply-To", reply[1]))
+        out["reply_to"] = reply[1].lower()
         out["signals"].append(sig("warn", "Replies go to a different address than the sender"))
     if rpath[1] and frm[1] and registrable(rpath[1].split("@")[-1]) != registrable(frm[1].split("@")[-1]):
-        out["signals"].append(sig("warn", f"Envelope sender domain ({rpath[1].split('@')[-1]}) differs from the From domain"))
+        out["signals"].append(sig("info", f"Envelope sender domain ({rpath[1].split('@')[-1]}) differs from the From domain. "
+                                          "Normal for mailing services"))
     auth = " ".join(str(v) for v in msg.get_all("Authentication-Results", []))
+    res = {}
     for mech in ("spf", "dkim", "dmarc"):
         m = re.search(rf"\b{mech}=(\w+)", auth, re.I)
         if m:
+            res[mech] = m.group(1).lower()
             out["facts"].append(fact(mech.upper(), m.group(1)))
-            if m.group(1).lower() in ("fail", "softfail", "permerror"):
-                out["signals"].append(sig("bad", f"{mech.upper()} check failed: the sender may be spoofed"))
+    if res.get("dmarc") == "fail":
+        out["signals"].append(sig("bad", "DMARC failed: the From address may be forged", "spoof"))
+    elif res.get("dmarc") != "pass":
+        if res.get("spf") == "fail":
+            out["signals"].append(sig("warn", "SPF did not pass. The sender may be forged, though forwarding also causes this", "spoof"))
+        elif res.get("spf") == "softfail":
+            out["signals"].append(sig("info", "SPF soft-failed, which is common with forwarding"))
+        if res.get("dkim") == "fail":
+            out["signals"].append(sig("warn", "DKIM signature failed: the message may have been altered or forged", "spoof"))
     if msg.get("Date"):
         try:
             d = email.utils.parsedate_to_datetime(str(msg["Date"]))
@@ -380,12 +460,18 @@ def header_checks(case, case_dir):
                 hours = off.total_seconds() / 3600
                 out["facts"].append(fact("Sender clock", f"UTC{hours:+g} ({d.strftime('%Y-%m-%d %H:%M')})"))
                 out["utc_offset"] = hours
+                out["date"] = d.astimezone(timezone.utc).date().isoformat()
         except (TypeError, ValueError):
             pass
     for key in ("X-Mailer", "User-Agent"):
         if msg.get(key):
             out["facts"].append(fact("Mail client", str(msg[key])[:80]))
 
+    def public(ip):
+        try:
+            return ipaddress.ip_address(ip).is_global
+        except ValueError:
+            return False
     ips = []
     xo = re.search(r"\[?(\d{1,3}(?:\.\d{1,3}){3})\]?", str(msg.get("X-Originating-IP", "")))
     if xo:
@@ -393,18 +479,16 @@ def header_checks(case, case_dir):
     for rcv in reversed(msg.get_all("Received", [])):  # last header is the first hop
         text = " ".join(str(rcv).split())
         out["hops"].append(text[:220])
-        ips += re.findall(r"\[(\d{1,3}(?:\.\d{1,3}){3})\]", text)
-    def public(ip):
-        try:
-            return ipaddress.ip_address(ip).is_global
-        except ValueError:
-            return False
+        sender_part = text.split(" by ", 1)[0]
+        if MAIL_RELAYS.search(sender_part):
+            continue  # a provider's relay, not the person's connection
+        ips += re.findall(r"\[(\d{1,3}(?:\.\d{1,3}){3})\]", sender_part)
     origin = next((ip for ip in ips if public(ip)), None)
     if origin:
         out["facts"].append(fact("First public IP", origin))
         out["origin_ip"] = origin
     else:
-        out["signals"].append(sig("info", "No sender IP in the headers (Gmail, Outlook and Proton hide it)"))
+        out["signals"].append(sig("info", "No sender IP in the headers. Gmail, Outlook and Proton hide it"))
     return out
 
 
@@ -412,12 +496,13 @@ def header_geo(headers):
     if not headers or not headers.get("origin_ip"):
         return
     d = ip_info(headers["origin_ip"])
-    place = ", ".join(x for x in (d.get("city"), d.get("region"), COUNTRY.get(d.get("country"), d.get("country"))) if x)
+    place = ", ".join(x for x in (d.get("city"), d.get("region"), country_name(d.get("country"))) if x)
     headers["facts"].append(fact("IP location", place or "unknown"))
+    headers["ip_country"] = (d.get("country") or "").upper()
     if d.get("org"):
         headers["facts"].append(fact("Network", d["org"]))
-    headers["signals"].append(sig("info", f"Email entered the internet from {place or 'an unknown place'}. "
-                                          "Mail providers and VPNs can mask the real location"))
+    headers["signals"].append(sig("info", f"The email entered the internet from {place or 'an unknown place'}. "
+                                          "VPNs and mail providers can mask the real location"))
 
 
 # ---------------------------------------------------------------- profiles
@@ -426,25 +511,36 @@ def profile_checks(case, case_dir):
     profiles = []
     claimed = case.get("name", "")
 
-    def young(created, label):
-        if created and days_since(created) < 90:
-            return [sig("warn", f"{label} account is only {days_since(created)} days old")]
-        return []
+    def base(u, platform, url, created=None):
+        p = {"handle": u, "platform": platform, "url": url, "facts": [], "signals": [], "name": "", "place": "", "country": "",
+             "created": iso_day(created) if created else ""}
+        if created:
+            p["facts"].append(fact("Created", f"{iso_day(created)} ({age_text(created)})"))
+            if days_since(created) < 90:
+                p["signals"].append(sig("warn", f"{platform} account is only {plural(days_since(created), 'day')} old", "young"))
+        return p
+
+    def set_name(p, shown):
+        if not shown:
+            return
+        p["facts"].insert(0, fact("Name", shown))
+        if looks_like_name(shown):
+            p["name"] = shown
+            if claimed and names_match(shown, claimed) is False:
+                p["signals"].append(sig("info", f"Profile name \"{shown}\" differs from the name they gave", "name"))
 
     def github(u):
         status, d, _ = http(f"https://api.github.com/users/{urllib.parse.quote(u)}", headers={"Accept": "application/vnd.github+json"})
         if status != 200 or not isinstance(d, dict):
             return
-        created = parse_date(d.get("created_at"))
-        p = {"handle": u, "platform": "GitHub", "url": d.get("html_url", ""), "facts": [], "signals": young(created, "GitHub")}
-        for label, key in (("Name", "name"), ("Location", "location"), ("Bio", "bio"), ("Company", "company"),
+        p = base(u, "GitHub", d.get("html_url", ""), parse_date(d.get("created_at")))
+        for label, key in (("Location", "location"), ("Bio", "bio"), ("Company", "company"),
                            ("Public repos", "public_repos"), ("Followers", "followers")):
             if d.get(key) not in (None, ""):
                 p["facts"].append(fact(label, d[key]))
-        if created:
-            p["facts"].append(fact("Created", f"{created.date()} ({age_text(created)})"))
-        if d.get("name") and claimed and not name_tokens(d["name"]) & name_tokens(claimed):
-            p["signals"].append(sig("info", f"Profile name \"{d['name']}\" differs from the claimed name"))
+        set_name(p, d.get("name"))
+        if d.get("location"):
+            p["place"], p["country"] = d["location"], country_of(d["location"])
         if d.get("avatar_url"):
             p["image"] = save_image(case_dir, f"found-github-{u}", d["avatar_url"])
         profiles.append(p)
@@ -452,16 +548,15 @@ def profile_checks(case, case_dir):
     def reddit(u):
         status, d, _ = http(f"https://www.reddit.com/user/{urllib.parse.quote(u)}/about.json")
         data = (d or {}).get("data") if status == 200 and isinstance(d, dict) else None
-        if not data or data.get("is_suspended"):
-            if data:
-                profiles.append({"handle": u, "platform": "Reddit", "url": f"https://www.reddit.com/user/{u}",
-                                 "facts": [], "signals": [sig("warn", "Reddit account is suspended")]})
+        if not data:
             return
-        created = datetime.fromtimestamp(data.get("created_utc", 0), timezone.utc) if data.get("created_utc") else None
-        p = {"handle": u, "platform": "Reddit", "url": f"https://www.reddit.com/user/{u}", "facts": [],
-             "signals": young(created, "Reddit")}
-        if created:
-            p["facts"].append(fact("Created", f"{created.date()} ({age_text(created)})"))
+        if data.get("is_suspended"):
+            p = base(u, "Reddit", f"https://www.reddit.com/user/{u}")
+            p["signals"].append(sig("warn", "Reddit account is suspended"))
+            profiles.append(p)
+            return
+        created = datetime.fromtimestamp(data["created_utc"], timezone.utc) if data.get("created_utc") else None
+        p = base(u, "Reddit", f"https://www.reddit.com/user/{u}", created)
         p["facts"].append(fact("Karma", data.get("total_karma", (data.get("link_karma", 0) + data.get("comment_karma", 0)))))
         profiles.append(p)
 
@@ -473,14 +568,11 @@ def profile_checks(case, case_dir):
         def meta(prop):
             m = re.search(rf'<meta property="{prop}" content="([^"]*)"', html)
             return (m.group(1) if m else "").replace("&amp;", "&").replace("&quot;", '"').replace("&#39;", "'")
-        p = {"handle": u, "platform": "Telegram", "url": f"https://t.me/{u}", "facts": [], "signals": []}
-        if meta("og:title"):
-            p["facts"].append(fact("Display name", meta("og:title")))
-            if claimed and not name_tokens(meta("og:title")) & name_tokens(claimed):
-                p["signals"].append(sig("info", f"Telegram name \"{meta('og:title')}\" differs from the claimed name"))
+        p = base(u, "Telegram", f"https://t.me/{u}")
         desc = meta("og:description")
         if desc and not desc.lower().startswith("you can contact"):
             p["facts"].append(fact("Bio", desc[:200]))
+        set_name(p, meta("og:title"))
         img = meta("og:image")
         if img and "telegram.org/img" not in img:
             p["image"] = save_image(case_dir, f"found-telegram-{u}", img)
@@ -496,7 +588,8 @@ def profile_checks(case, case_dir):
 
 def wayback_checks(case, links):
     targets = [case["profile_url"]] if case.get("profile_url") else []
-    targets += [l["domain"] for l in links if l.get("domain") and l["domain"] not in IP_LOGGERS][:4]
+    targets += [l["domain"] for l in links if l.get("domain") and l["domain"] not in IP_LOGGERS
+                and l["domain"] not in MAJOR_SITES and l["domain"] not in SHORTENERS][:4]
     out = []
 
     def first_capture(target):
@@ -507,48 +600,48 @@ def wayback_checks(case, links):
         if isinstance(d, list) and len(d) > 1:
             ts = d[1][0]
             when = datetime.strptime(ts[:8], "%Y%m%d").replace(tzinfo=timezone.utc)
-            out.append({"url": target, "first": str(when.date()), "age": age_text(when),
+            out.append({"url": target, "first": iso_day(when), "age": age_text(when),
                         "link": f"https://web.archive.org/web/{ts}/{target}"})
         else:
             out.append({"url": target, "first": "", "age": "", "link": ""})
-    run_parallel([(f"Wayback {t[:40]}", lambda t=t: first_capture(t)) for t in targets])
+    run_parallel([(f"Wayback {t[:40]}", lambda t=t: first_capture(t)) for t in dict.fromkeys(targets)])
     return out
 
 
 # ---------------------------------------------------------------- story verification
 
 CLAIMS = [
-    ("medical", r"doctor|physician|surgeon|nurse|dentist|\bm\.?d\b|anesthesi|pediatric|cardiolog|orthop|psychiatr|pharmacist|therapist|chiropract|medic\b"),
-    ("military", r"army|navy|marine corps|\bmarines?\b|air force|soldier|sergeant|military|deployed|peacekeep|special forces|\bgeneral\b|lieutenant|colonel"),
-    ("pilot", r"pilot|airline|first officer|aviator"),
-    ("oil", r"oil rig|offshore|petroleum|drilling|pipeline|rig worker"),
-    ("engineer", r"engineer|architect|contractor|surveyor"),
-    ("finance", r"broker|trader|financial advis|investment|wealth manag|hedge fund|crypto|forex|analyst"),
-    ("legal", r"lawyer|attorney|solicitor|barrister|judge"),
-    ("academic", r"professor|research|scientist|ph\.?d|lecturer|academic"),
-    ("business", r"owner|ceo|founder|entrepreneur|business|director|import|export|dealer"),
-    ("sea", r"ship|sailor|seaman|vessel|merchant navy|cruise|captain|marine engineer"),
+    ("medical", r"\b(doctor|physician|surgeon|dentist|anesthesiologist|pediatrician|cardiologist|orthopedic|psychiatrist|"
+                r"pharmacist|chiropractor|nurse practitioner|registered nurse|nurse|paramedic|medic)\b|\bdr\.|\bm\.d\.?\b"),
+    ("military", r"\b(army|navy seal|air force|marine corps|us marines?|soldier|sergeant|military|deployed|peacekeep\w*|"
+                 r"special forces|lieutenant|colonel|major general|brigadier|general in the|army general|navy officer|in the navy)\b"),
+    ("pilot", r"\b(pilot|first officer|aviator|airline captain|flight captain)\b"),
+    ("oil", r"\b(oil rig|offshore|petroleum|oil and gas|oil & gas|drilling|rig worker|subsea)\b"),
+    ("engineer", r"\b(civil|structural|mechanical|electrical|marine|chemical|petroleum|construction) engineer\b|\barchitect\b|"
+                 r"\b(building|general) contractor\b|\bsurveyor\b"),
+    ("finance", r"\b(stock ?broker|financial advis[eo]r|investment (advis[eo]r|banker|manager)|wealth manager|hedge fund|"
+                r"crypto (trader|investor|analyst)|forex trader|day trader|fund manager)\b"),
+    ("legal", r"\b(lawyer|attorney|solicitor|barrister|judge)\b"),
+    ("academic", r"\b(professor|lecturer|research scientist|scientist|postdoc|ph\.?d)\b"),
+    ("business", r"\b(business owner|ceo|founder|co-founder|entrepreneur|managing director|import(er)? ?(and|/|&) ?export(er)?|"
+                 r"(gold|gem|diamond|art|antique|car) dealer|own(s)? (a|my own) (business|company))\b"),
+    ("sea", r"\b(sailor|seaman|seafarer|merchant navy|cargo ship|cruise ship|ship captain|sea captain|marine engineer|"
+            r"chief officer|on a (ship|vessel))\b"),
 ]
-
-
-def split_name(name):
-    parts = [p for p in re.split(r"\s+", (name or "").strip()) if p]
-    return (parts[0], parts[-1]) if len(parts) >= 2 else (parts[0] if parts else "", "")
-
-
-def us_state(location):
-    m = re.search(r",\s*([A-Z]{2})\b", location or "")
-    return m.group(1) if m else ""
+FINRA_CLAIM = r"\b(stock ?broker|financial advis[eo]r|investment advis[eo]r|wealth manager|registered rep)"
 
 
 def story_checks(case):
     occupation = (case.get("occupation") or "").lower()
-    first, last = split_name(case.get("name", ""))
+    first, last = clean_person_name(case.get("name", ""))
     kinds = [k for k, rx in CLAIMS if re.search(rx, occupation)]
     out = {"occupation": case.get("occupation", ""), "employer": case.get("employer", ""), "kinds": kinds, "items": []}
     if not occupation:
         return out
     full = case.get("name", "")
+    state = us_state(case.get("location", ""))
+    loc_country = country_of(case.get("location", ""))
+    in_us = bool(state) or loc_country in ("US", "")
     q = urllib.parse.quote_plus
 
     def item(title, status, detail, results=None, links=None, level="info"):
@@ -557,11 +650,11 @@ def story_checks(case):
 
     def npi():
         params = {"version": "2.1", "first_name": first, "last_name": last, "limit": 10}
-        if us_state(case.get("location", "")):
-            params["state"] = us_state(case["location"])
+        if len(state) == 2:
+            params["state"] = state
         status, d, _ = http("https://npiregistry.cms.hhs.gov/api/?" + urllib.parse.urlencode(params), timeout=20)
-        if status != 200 or not isinstance(d, dict):
-            raise RuntimeError(f"HTTP {status}")
+        if status != 200 or not isinstance(d, dict) or d.get("Errors"):
+            raise RuntimeError(str((d or {}).get("Errors") or f"HTTP {status}")[:120])
         res = []
         for r in d.get("results", [])[:8]:
             b = r.get("basic", {})
@@ -571,13 +664,13 @@ def story_checks(case):
                         "sub": " · ".join(x for x in (tax.get("desc"), f"{addr.get('city', '').title()}, {addr.get('state', '')}".strip(", "),
                                                       "since " + b.get("enumeration_date", "")[:4] if b.get("enumeration_date") else "") if x),
                         "url": f"https://npiregistry.cms.hhs.gov/provider-view/{r.get('number')}"})
-        where = f" in {params['state']}" if params.get("state") else " in the US"
+        where = f" in {state}" if len(state) == 2 else " in the US"
         if res:
-            item("US medical license (NPI Registry)", "found", f"{d.get('result_count', len(res))} provider(s) named {full}{where}. "
-                 "Check the specialty and city against what they told you.", res)
+            item("US medical registry (NPI)", "found", f"{plural(d.get('result_count', len(res)), 'provider')} with this name{where}. "
+                 "A matching name is not confirmation: compare the specialty and city with what they told you. " + THIRD_PARTY + ".", res)
         else:
-            item("US medical license (NPI Registry)", "not_found", f"No US healthcare provider named {full}{where}. Every US doctor, "
-                 "nurse practitioner and dentist who bills insurance has an NPI.", level="warn")
+            item("US medical registry (NPI)", "not_found", f"No match for \"{first} {last}\"{where} under this exact spelling. "
+                 "Clinicians who are retired, trained abroad, or registered under another name won't appear.")
 
     def orcid():
         status, d, _ = http("https://pub.orcid.org/v3.0/expanded-search/?rows=6&q=" +
@@ -588,12 +681,12 @@ def story_checks(case):
                 "sub": ", ".join((r.get("institution-name") or [])[:3]), "url": "https://orcid.org/" + r.get("orcid-id", "")}
                for r in (d.get("expanded-result") or [])[:6]]
         item("Researcher record (ORCID)", "found" if res else "not_found",
-             f"{d.get('num-found', len(res))} researcher profile(s) with this name." if res else
-             "No ORCID researcher profile with this name. Many real academics have one, but not all.", res)
+             f"{plural(d.get('num-found', len(res)), 'researcher profile')} with this name. A matching name is not confirmation." if res else
+             "No ORCID researcher profile with this name. Many academics have one, but not all.", res)
 
     def brokercheck():
         status, d, _ = http("https://api.brokercheck.finra.org/search/individual?" + urllib.parse.urlencode(
-            {"query": full, "hl": "true", "includePrevious": "true", "nrows": 6, "start": 0, "r": 25, "wt": "json"}), timeout=20)
+            {"query": f"{first} {last}", "hl": "true", "includePrevious": "true", "nrows": 6, "start": 0, "r": 25, "wt": "json"}), timeout=20)
         if status != 200 or not isinstance(d, dict):
             raise RuntimeError(f"HTTP {status}")
         hits = ((d.get("hits") or {}).get("hits")) or []
@@ -605,17 +698,22 @@ def story_checks(case):
                         "sub": " · ".join(x for x in (emp.get("firm_name"), emp.get("branch_city"), emp.get("branch_state"), s.get("ind_bc_scope")) if x),
                         "url": f"https://brokercheck.finra.org/individual/summary/{s.get('ind_source_id')}"})
         if res:
-            item("US broker / adviser registration (FINRA)", "found", f"{len(res)} registered individual(s) with this name.", res)
+            item("US broker / adviser registry (FINRA)", "found", f"{plural(len(res), 'registered person', 'registered people')} with this name. "
+                 "A matching name is not confirmation. " + THIRD_PARTY + ".", res)
         else:
-            item("US broker / adviser registration (FINRA)", "not_found", f"No FINRA-registered broker or adviser named {full}. "
-                 "Anyone legally selling investments in the US must be registered.", level="warn")
+            item("US broker / adviser registry (FINRA)", "not_found", f"No FINRA registration under \"{first} {last}\". This matters only "
+                 "if they say they are a US broker or adviser: people who sell investments in the US have to be registered.", level="warn")
 
     jobs = []
     can_lookup = bool(first and last)
     if "medical" in kinds:
-        if can_lookup:
+        if can_lookup and in_us:
             jobs.append(("NPI Registry", npi))
-        item("Medical claims", "manual", "\"UN doctor\" and \"army surgeon abroad\" are standard scam personas. The UN and the military "
+        elif can_lookup:
+            item("Medical registries", "manual", f"The automatic lookup only covers the US. Search the medical council of "
+                 f"{country_name(loc_country) or 'their country'} for their name.", links=[
+                     {"label": "Find a medical regulator", "url": "https://www.google.com/search?q=" + q(f"{country_name(loc_country)} medical council register search")}])
+        item("Medical claims", "manual", "\"UN doctor\" and \"army surgeon abroad\" are personas scammers often use. The UN and the military "
              "never ask partners to pay for leave, flights or medical fees.", links=[
                  {"label": "State medical boards (DocInfo)", "url": "https://www.docinfo.org/"},
                  {"label": "Nurse license lookup (Nursys)", "url": "https://www.nursys.com/LQC/LQCSearch.aspx"}])
@@ -625,21 +723,22 @@ def story_checks(case):
                  {"label": "DMDC SCRA active-duty lookup", "url": "https://scra.dmdc.osd.mil/scra/"},
                  {"label": "Army CID romance scam warning", "url": "https://www.cid.army.mil/Resources/Romance-Scams/"}], level="warn")
     if "pilot" in kinds:
-        item("Pilot license", "manual", "Every US pilot is in the public FAA airmen database, searchable by name.", links=[
+        item("Pilot license", "manual", "US pilots are in the public FAA airmen database, searchable by name.", links=[
             {"label": "FAA Airmen Inquiry", "url": "https://amsrvs.registry.faa.gov/airmeninquiry/"}])
     if "oil" in kinds:
-        item("Offshore / oil rig work", "manual", "\"Engineer on an oil rig\" is one of the most common romance-scam jobs: it explains "
-             "bad connections, no video and sudden equipment or customs fees. Rigs have internet and workers rotate home every few weeks.",
-             links=[{"label": "Search the claimed employer", "url": "https://www.google.com/search?q=" + q(f'"{case.get("employer") or full}" offshore')}], level="warn")
+        item("Offshore / oil rig work", "manual", "\"Engineer on an oil rig\" is a job scammers often claim: it explains "
+             "bad connections, no video and sudden equipment or customs fees. Real rigs have internet and workers rotate home every few weeks. "
+             "Plenty of real people work offshore too.",
+             links=[{"label": "Search the employer", "url": "https://www.google.com/search?q=" + q(f'"{case.get("employer") or full}" offshore')}], level="warn")
     if "engineer" in kinds:
         item("Engineering / contractor license", "manual", "Professional engineers and contractors are licensed by state boards.", links=[
             {"label": "Find the state PE board (NCEES)", "url": "https://ncees.org/state-licensing-boards/"},
             {"label": "Search name + license", "url": "https://www.google.com/search?q=" + q(f'"{full}" professional engineer license')}])
     if "finance" in kinds:
-        if can_lookup:
+        if can_lookup and in_us and re.search(FINRA_CLAIM, occupation):
             jobs.append(("FINRA BrokerCheck", brokercheck))
-        item("Investment claims", "manual", "If they offer to teach you trading or share an \"insider\" platform, that is pig-butchering. "
-             "Check any site they send with --link.", links=[
+        item("Investment claims", "manual", "An offer to teach you trading or to share an \"insider\" platform matches the "
+             "pig-butchering pattern. Check any site they send with --link.", links=[
                  {"label": "SEC adviser search (IAPD)", "url": "https://adviserinfo.sec.gov/search/genericsearch/grid?query=" + q(full)},
                  {"label": "FINRA BrokerCheck", "url": "https://brokercheck.finra.org/search/genericsearch/grid?query=" + q(full)}], level="warn")
     if "legal" in kinds:
@@ -649,11 +748,11 @@ def story_checks(case):
     if "academic" in kinds:
         if can_lookup:
             jobs.append(("ORCID", orcid))
-        item("Academic record", "manual", "Real academics have publications and a university staff page.", links=[
+        item("Academic record", "manual", "Academics usually have publications and a university staff page.", links=[
             {"label": "Google Scholar", "url": "https://scholar.google.com/scholar?q=" + q(f'author:"{full}"')}])
     if "business" in kinds or case.get("employer"):
         target = case.get("employer") or full
-        item("Company records", "manual", "Real companies are registered, and their officers are listed.", links=[
+        item("Company records", "manual", "Registered companies and their officers are public record in most countries.", links=[
             {"label": "OpenCorporates companies", "url": "https://opencorporates.com/companies?q=" + q(target)},
             {"label": "OpenCorporates officers", "url": "https://opencorporates.com/officers?q=" + q(full)},
             {"label": "UK Companies House", "url": "https://find-and-update.company-information.service.gov.uk/search?q=" + q(target)},
@@ -662,7 +761,7 @@ def story_checks(case):
         item("Ship or vessel", "manual", "Ask for the vessel name, then check where it really is.", links=[
             {"label": "MarineTraffic", "url": "https://www.marinetraffic.com/"}, {"label": "VesselFinder", "url": "https://www.vesselfinder.com/"}])
     if not kinds:
-        item("Occupation", "manual", "No automatic registry for this job. Search for them on the employer's site and on LinkedIn.", links=[
+        item("Occupation", "manual", "There is no automatic registry for this job. Look for them on the employer's site and on LinkedIn.", links=[
             {"label": "Search name + job", "url": "https://www.google.com/search?q=" + q(f'"{full}" {case.get("occupation", "")}')}])
     run_parallel(jobs)
     order = {"found": 0, "not_found": 0, "manual": 1}
@@ -680,7 +779,7 @@ def expand(url):
         host = (urllib.parse.urlsplit(hops[-1]).hostname or "").lower().removeprefix("www.")
         if host not in SHORTENERS:
             break
-        status, _, hdrs = http(hops[-1], method="HEAD", follow=False, raw=True)
+        status, _, hdrs = http(hops[-1], method="HEAD", follow=False, raw=True, timeout=5)
         loc = hdrs.get("Location") or hdrs.get("location")
         if status not in (301, 302, 303, 307, 308) or not loc:
             break
@@ -688,62 +787,77 @@ def expand(url):
     return hops
 
 
-def link_checks(case):
-    results = []
+def listed_domains(html):
+    """Registrable domains that a regulator page lists in its text (not in its own navigation links)."""
+    text = re.sub(r"(?is)<(script|style|nav|header|footer)\b.*?</\1>", " ", html)
+    text = re.sub(r"(?s)<[^>]+>", " ", text)  # drops href attributes along with the tags
+    found = {registrable(h.lower().removeprefix("www.")) for h in re.findall(r"\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b", text, re.I)}
+    return {d for d in found if d not in MAJOR_SITES and not d.endswith((".gov", ".mil"))}
+
+
+def link_checks(case, extra=()):
     watch = {}
 
-    def load_lists():
-        for name, url in WATCHLISTS:
-            try:
-                watch[name] = cached_text(re.sub(r"\W+", "_", name) + ".html", url).lower()
-            except Exception as exc:
-                watch[name] = None
-                CHECKS.append({"name": f"Watchlist: {name}", "status": "error", "detail": str(exc)[:160]})
+    def load_one(name, url):
+        watch[name] = listed_domains(cached_text(re.sub(r"\W+", "_", name) + ".html", url))
 
-    def one(raw):
+    def one(raw, source):
         url = raw if re.match(r"^https?://", raw, re.I) else "http://" + raw
-        r = {"input": raw, "final": url, "domain": "", "hops": [], "facts": [], "signals": [], "links": []}
-        results.append(r)
+        r = {"input": raw, "final": url, "domain": "", "hops": [], "facts": [], "signals": [], "links": [], "source": source,
+             "country": "", "registered": "", "expanded": True}
         host = (urllib.parse.urlsplit(url).hostname or "").lower().removeprefix("www.")
         if registrable(host) in IP_LOGGERS:
             r["domain"] = registrable(host)
-            r["signals"].append(sig("bad", "This is an IP-logger link. Opening it shows them your IP address and rough location. Don't click it"))
-            return
-        if host in SHORTENERS and not OFFLINE:
-            try:
-                r["hops"] = expand(url)
-                r["final"] = r["hops"][-1]
-                host = (urllib.parse.urlsplit(r["final"]).hostname or "").lower().removeprefix("www.")
-                if len(r["hops"]) > 1:
-                    r["signals"].append(sig("info", f"Short link points to {host}"))
-                if registrable(host) in IP_LOGGERS:
-                    r["signals"].append(sig("bad", "Short link hides an IP-logger. Don't click it"))
-            except Exception as exc:
-                r["signals"].append(sig("info", f"Could not expand the short link ({type(exc).__name__})"))
+            r["signals"].append(sig("bad", "This is an IP-logger link. Opening it shows them your IP address and rough location. Don't open it"))
+            return r
+        if host in SHORTENERS:
+            r["expanded"] = False
+            if not OFFLINE:
+                try:
+                    r["hops"] = expand(url)
+                    r["final"] = r["hops"][-1]
+                    new = (urllib.parse.urlsplit(r["final"]).hostname or "").lower().removeprefix("www.")
+                    if len(r["hops"]) > 1 and new not in SHORTENERS:
+                        host, r["expanded"] = new, True
+                        r["signals"].append(sig("info", f"Short link points to {host}"))
+                    if registrable(host) in IP_LOGGERS:
+                        r["signals"].append(sig("bad", "The short link hides an IP-logger. Don't open it"))
+                except Exception as exc:
+                    r["signals"].append(sig("info", f"Could not see where the short link goes ({type(exc).__name__})"))
+            if not r["expanded"]:
+                r["domain"] = host
+                r["signals"].append(sig("info", "Short link not expanded, so the real site wasn't checked"))
+                return r
         domain = registrable(host)
         r["domain"] = domain
-        if re.search(r"xn--", host):
-            r["signals"].append(sig("warn", "Domain uses look-alike (punycode) characters"))
+        if "xn--" in host:
+            r["signals"].append(sig("warn", "The address uses look-alike characters to imitate another site"))
         if re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", host):
-            r["signals"].append(sig("warn", "Link goes to a bare IP address instead of a named site"))
-            return
+            r["signals"].append(sig("warn", "The link goes to a bare IP address instead of a named site"))
+            return r
+        if domain in MAJOR_SITES:
+            r["signals"].append(sig("info", f"{domain} is a well-known site. The page on it could still be anything"))
+            return r
         r["links"] = [{"label": "urlscan.io", "url": "https://urlscan.io/search/#" + urllib.parse.quote("page.domain:" + domain)},
                       {"label": "VirusTotal", "url": "https://www.virustotal.com/gui/domain/" + domain},
                       {"label": "ScamAdviser", "url": "https://www.scamadviser.com/check-website/" + domain},
                       {"label": "Wayback Machine", "url": "https://web.archive.org/web/*/" + domain}]
 
         def age():
-            f, s = domain_age_signals(domain, rdap_domain(domain), "Site")
+            info = rdap_domain(domain)
+            f, s = domain_age_signals(domain, info, "Site")
             r["facts"] += f
             r["signals"] += s
+            r["registered"] = iso_day(info.get("registered")) if info.get("registered") else ""
 
         def hosting():
             ips = [a for a in dns(host, "A") if re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", a)]
             if not ips:
-                r["signals"].append(sig("warn", "Domain doesn't resolve to any server right now"))
+                r["signals"].append(sig("info", "The address doesn't lead to a server right now"))
                 return
             d = ip_info(ips[0])
-            r["facts"].append(fact("Hosted", " · ".join(x for x in (COUNTRY.get(d.get("country"), d.get("country")), d.get("org")) if x)))
+            r["country"] = (d.get("country") or "").upper()
+            r["facts"].append(fact("Hosted", " · ".join(x for x in (country_name(d.get("country")), d.get("org")) if x)))
 
         def urlscan():
             status, d, _ = http("https://urlscan.io/api/v1/search/?size=3&q=" + urllib.parse.quote("page.domain:" + domain), timeout=20)
@@ -765,51 +879,55 @@ def link_checks(case):
             bad = stats.get("malicious", 0) + stats.get("suspicious", 0)
             r["facts"].append(fact("VirusTotal", f"{bad} of {sum(stats.values()) or '?'} engines flag it"))
             if bad >= 3:
-                r["signals"].append(sig("bad", f"{bad} security vendors flag this domain"))
+                r["signals"].append(sig("bad", f"{bad} security vendors flag this site", "reports"))
             elif bad:
-                r["signals"].append(sig("warn", f"{bad} security vendor(s) flag this domain"))
+                r["signals"].append(sig("warn", f"{plural(bad, 'security vendor')} flag this site", "reports"))
 
         jobs = [(f"Domain age {domain}", age), (f"Hosting {domain}", hosting), (f"urlscan {domain}", urlscan)]
         if os.environ.get("VT_API_KEY"):
             jobs.append((f"VirusTotal {domain}", virustotal))
-        run_parallel(jobs)
-        checked = [n for n, t in watch.items() if t]
+        run_parallel(jobs, workers=4)
+        checked = [n for n, doms in watch.items() if doms is not None]
         for name in checked:
-            if domain and re.search(r"(?<![a-z0-9-])" + re.escape(domain), watch[name]):
-                r["signals"].append(sig("bad", f"Listed on the {name}"))
+            if domain in watch[name]:
+                r["signals"].append(sig("bad", f"Listed on the {name}", "reports"))
         if checked:
             r["facts"].append(fact("Regulator lists checked", len(checked)))
+        return r
 
-    links = case.get("links") or []
-    if links and not OFFLINE:
-        load_lists()
-    for raw in links[:12]:
-        one(raw)
-    return results
+    mine = list(case.get("links") or [])
+    todo = ([(l, "you") for l in mine] + [(l, "chat") for l in extra if l not in mine])[:12]
+    if todo and not OFFLINE:
+        run_parallel([(f"Watchlist: {n}", lambda n=n, u=u: load_one(n, u)) for n, u in WATCHLISTS], workers=3)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return list(pool.map(lambda t: one(*t), todo))
 
 
 # ---------------------------------------------------------------- money
 
-def wallet_checks(case):
-    out = []
-
+def wallet_checks(case, extra=()):
     def usd(n):
         return f"${n:,.0f}" if isinstance(n, (int, float)) else "?"
 
-    def one(addr):
+    def one(addr, source):
         addr = addr.strip()
-        w = {"address": addr, "chain": "", "facts": [], "signals": [], "links": [
+        if addr.lower().startswith("bc1"):
+            addr = addr.lower()
+        w = {"address": addr, "chain": "", "facts": [], "signals": [], "source": source, "first_used": "", "links": [
             {"label": "Chainabuse reports", "url": "https://www.chainabuse.com/address/" + addr}]}
-        out.append(w)
         if re.fullmatch(r"(bc1[a-z0-9]{20,80}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})", addr):
             w["chain"] = "Bitcoin"
         elif re.fullmatch(r"0x[0-9a-fA-F]{40}", addr):
             w["chain"] = "Ethereum / EVM"
         elif re.fullmatch(r"T[1-9A-HJ-NP-Za-km-z]{33}", addr):
             w["chain"] = "Tron"
+        elif re.fullmatch(r"(ltc1[a-z0-9]{20,80}|[LM][a-km-zA-HJ-NP-Z1-9]{25,34})", addr):
+            w["chain"] = "Litecoin"
+            w["signals"].append(sig("info", "Litecoin address. Activity lookup isn't supported for this chain"))
+            return w
         else:
-            w["signals"].append(sig("warn", "Not a recognised Bitcoin, Ethereum or Tron address format"))
-            return
+            w["signals"].append(sig("info", "Not a Bitcoin, Ethereum, Tron or Litecoin address format we recognise. Check it was copied in full"))
+            return w
 
         def blockchair(chain):
             status, d, _ = http(f"https://api.blockchair.com/{chain}/dashboards/address/{addr}?limit=0", timeout=20)
@@ -817,30 +935,33 @@ def wallet_checks(case):
                 raise RuntimeError(f"HTTP {status}")
             a = next(iter((d.get("data") or {}).values()), {}).get("address", {})
             txs = a.get("transaction_count") or 0
-            w["facts"].append(fact("Transactions", txs))
+            w["facts"].append(fact("Transactions", f"{txs:,}"))
             if a.get("received_usd") is not None:
                 w["facts"].append(fact("Total received", usd(a["received_usd"])))
             if a.get("balance_usd") is not None:
                 w["facts"].append(fact("Balance now", usd(a["balance_usd"])))
             first = parse_date((a.get("first_seen_receiving") or "").replace(" ", "T"))
             if first:
-                w["facts"].append(fact("First used", f"{first.date()} ({age_text(first)})"))
+                w["facts"].append(fact("First used", f"{iso_day(first)} ({age_text(first)})"))
+                w["first_used"] = iso_day(first)
             if txs == 0:
-                w["signals"].append(sig("info", "Wallet has never been used"))
+                w["signals"].append(sig("info", "This wallet has never been used"))
             if txs > 50 and (a.get("balance_usd") or 0) < 0.05 * (a.get("received_usd") or 0):
-                w["signals"].append(sig("warn", "Receives many payments and empties quickly: the pattern of a collection wallet"))
+                w["signals"].append(sig("info", "High turnover with a low balance. Scam collection wallets look like this, "
+                                                "and so do exchange and everyday wallets"))
             w["links"].append({"label": "Blockchair", "url": f"https://blockchair.com/{chain}/address/{addr}"})
 
         def tron():
             status, d, _ = http("https://apilist.tronscanapi.com/api/accountv2?address=" + addr, timeout=20)
             if status != 200 or not isinstance(d, dict):
                 raise RuntimeError(f"HTTP {status}")
-            w["facts"].append(fact("Transactions", d.get("totalTransactionCount", "?")))
+            n = d.get("totalTransactionCount")
+            w["facts"].append(fact("Transactions", f"{n:,}" if isinstance(n, int) else "?"))
             if d.get("date_created"):
                 made = datetime.fromtimestamp(d["date_created"] / 1000, timezone.utc)
-                w["facts"].append(fact("Created", f"{made.date()} ({age_text(made)})"))
+                w["facts"].append(fact("Created", f"{iso_day(made)} ({age_text(made)})"))
+                w["first_used"] = iso_day(made)
             w["links"].append({"label": "Tronscan", "url": "https://tronscan.org/#/address/" + addr})
-            w["signals"].append(sig("info", "Tron (usually USDT) is the most common chain for pig-butchering payments"))
 
         def chainabuse():
             token = base64.b64encode(f"{os.environ['CHAINABUSE_KEY']}:{os.environ['CHAINABUSE_KEY']}".encode()).decode()
@@ -850,7 +971,7 @@ def wallet_checks(case):
             n = len(d) if isinstance(d, list) else (d or {}).get("count", 0)
             w["facts"].append(fact("Chainabuse reports", n))
             if n:
-                w["signals"].append(sig("bad", f"Reported {n} time(s) on Chainabuse as a scam address"))
+                w["signals"].append(sig("bad", f"Reported {plural(n, 'time')} on Chainabuse as a scam address", "reports"))
 
         jobs = []
         if w["chain"] == "Bitcoin":
@@ -860,42 +981,64 @@ def wallet_checks(case):
             w["links"].append({"label": "Etherscan", "url": "https://etherscan.io/address/" + addr})
         else:
             jobs.append(("Tronscan", tron))
+            w["signals"].append(sig("info", "Tron (usually USDT) is the chain most often used for pig-butchering payments, and for ordinary transfers too"))
         if os.environ.get("CHAINABUSE_KEY"):
             jobs.append(("Chainabuse", chainabuse))
-        run_parallel(jobs)
-        w["signals"].append(sig("warn", "Crypto payments can't be reversed. A real partner doesn't need you to send crypto"))
+        run_parallel(jobs, workers=2)
+        w["signals"].append(sig("warn", "Crypto payments can't be reversed or traced back to a person"))
+        return w
 
-    for a in (case.get("wallets") or [])[:8]:
-        one(a)
-    return out
+    mine = list(case.get("wallets") or [])
+    todo = [(a, "you") for a in mine] + [(a, "chat") for a in extra if a not in mine]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return list(pool.map(lambda t: one(*t), todo[:8]))
 
 
 @offline_ok
 def iban_checks(case):
     out = []
+    loc_country = country_of(case.get("location", ""))
     for raw in (case.get("ibans") or [])[:8]:
         iban = re.sub(r"[^A-Za-z0-9]", "", raw).upper()
         cc = iban[:2]
-        r = {"iban": " ".join(iban[i:i + 4] for i in range(0, len(iban), 4)), "country": COUNTRY.get(cc, cc), "valid": False, "signals": []}
+        r = {"iban": " ".join(iban[i:i + 4] for i in range(0, len(iban), 4)), "country": country_name(cc), "cc": cc, "valid": False, "signals": []}
         out.append(r)
         if cc not in IBAN_LEN:
-            r["signals"].append(sig("warn", f"{cc} is not an IBAN country (the US, Canada and most of Africa and Asia don't use IBANs)"))
+            r["signals"].append(sig("info", f"\"{cc}\" isn't a country code we know for IBANs. The US, Canada, Australia and much of "
+                                            "Africa and Asia use other account formats"))
             continue
         if len(iban) != IBAN_LEN[cc]:
-            r["signals"].append(sig("bad", f"Wrong length for {r['country']}: {len(iban)} characters, should be {IBAN_LEN[cc]}"))
+            r["signals"].append(sig("warn", f"Wrong length for {r['country']}: {len(iban)} characters, should be {IBAN_LEN[cc]}. Check it was copied in full"))
             continue
         digits = "".join(str(int(ch, 36)) for ch in iban[4:] + iban[:4])
         r["valid"] = int(digits) % 97 == 1
         if not r["valid"]:
-            r["signals"].append(sig("bad", "Checksum fails: this is not a real account number"))
+            r["signals"].append(sig("warn", "The checksum fails, so the number is mistyped or invalid"))
         else:
             r["signals"].append(sig("info", f"Valid format. The account is held in {r['country']}"))
-            if case.get("location") and r["country"].lower() not in case["location"].lower():
-                r["signals"].append(sig("warn", f"Account country ({r['country']}) may not match where they say they live ({case['location']})"))
+            if loc_country and loc_country != cc:
+                r["signals"].append(sig("warn", f"The account is in {r['country']}, but they say they live in {country_name(loc_country)}", "place"))
     return out
 
 
 # ---------------------------------------------------------------- documents & MRZ
+
+def _doc_time(s):
+    """Parse an ExifTool or PDF date to (datetime in UTC when a zone is given, has_zone)."""
+    m = re.match(r"(\d{4})[:\-](\d{2})[:\-](\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?\s*(Z|[+\-]\d{2}:?\d{2})?", str(s or ""))
+    if not m:
+        return None, False
+    y, mo, d, h, mi, sec, tz = m.groups()
+    try:
+        dt = datetime(int(y), int(mo), int(d), int(h), int(mi), int(sec or 0))
+    except ValueError:
+        return None, False
+    if tz and tz != "Z":
+        sign = 1 if tz[0] == "+" else -1
+        delta = datetime(1, 1, 1, int(tz[1:3]), int(tz[-2:])) - datetime(1, 1, 1)
+        return dt - sign * delta, True
+    return dt, bool(tz)
+
 
 @offline_ok
 def document_checks(case_dir):
@@ -911,24 +1054,31 @@ def document_checks(case_dir):
         except (OSError, ValueError, subprocess.SubprocessError):
             meta = {}
     with open(os.path.join(case_dir, "case.json"), encoding="utf-8") as f:
-        claimed = name_tokens(json.load(f).get("name", ""))
+        claimed = json.load(f).get("name", "")
     out = []
     for name in files:
         m = meta.get(name)
+        path = os.path.join(doc_dir, name)
         if m is None:  # no exiftool: read the PDF info dictionary directly
             m = {}
-            with open(os.path.join(doc_dir, name), "rb") as f:
+            with open(path, "rb") as f:
                 blob = f.read(8 << 20)
             for key in ("Producer", "Creator", "Author", "Title", "CreationDate", "ModDate"):
                 hit = re.search(rb"/" + key.encode() + rb"\s*\(([^)]{1,200})\)", blob)
                 if hit:
                     val = hit.group(1).decode("latin-1")
-                    stamp = re.match(r"D:(\d{4})(\d{2})(\d{2})(\d{2})?(\d{2})?", val)
-                    if stamp:  # PDF date, e.g. D:20261020101500
-                        val = "{}-{}-{} {}:{}".format(*(g or "00" for g in stamp.groups()))
+                    stamp = re.match(r"D:(\d{4})(\d{2})(\d{2})(\d{2})?(\d{2})?(\d{2})?([Z+\-][\d']*)?", val)
+                    if stamp:  # PDF date, e.g. D:20261020101500+02'00'
+                        g = [x or "00" for x in stamp.groups()[:6]]
+                        tz = (stamp.group(7) or "").replace("'", ":").rstrip(":")
+                        val = "{}-{}-{} {}:{}:{}".format(*g) + tz
                     m[{"CreationDate": "CreateDate", "ModDate": "ModifyDate"}.get(key, key)] = val
-        d = {"file": name, "facts": [], "signals": []}
-        for label, keys in (("Author", ("Author", "Creator", "Artist")), ("Made with", ("CreatorTool", "Creator", "Software")),
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        d = {"file": name, "facts": [], "signals": [], "sha256": h.hexdigest(), "author": "", "created": ""}
+        for label, keys in (("Author", ("Author", "Artist")), ("Made with", ("CreatorTool", "Creator", "Software")),
                             ("PDF producer", ("Producer",)), ("Title", ("Title",)), ("Created", ("CreateDate", "DateTimeOriginal")),
                             ("Modified", ("ModifyDate", "MetadataDate"))):
             val = next((str(m[k]) for k in keys if m.get(k)), "")
@@ -937,15 +1087,25 @@ def document_checks(case_dir):
         tools = " ".join(str(m.get(k, "")) for k in ("CreatorTool", "Creator", "Producer", "Software", "HistorySoftwareAgent")).lower()
         hit = next((e for e in DOC_EDITORS if e in tools), None)
         if hit:
-            d["signals"].append(sig("bad", f"Made or edited with {hit.title()}. Banks, courts and governments don't produce documents this way"))
-        created, modified = str(m.get("CreateDate", ""))[:16], str(m.get("ModifyDate", ""))[:16]
-        if created and modified and created != modified:
-            d["signals"].append(sig("warn", f"Modified after it was created ({created} → {modified})"))
+            d["signals"].append(sig("warn", f"Made or edited with {hit.title()}. Banks, courts and government offices rarely "
+                                            "issue documents from this kind of tool", "edited"))
+        c, c_zone = _doc_time(m.get("CreateDate"))
+        mod, m_zone = _doc_time(m.get("ModifyDate"))
+        if c:
+            d["created"] = c.date().isoformat()
+        if c and mod and c_zone == m_zone:  # mixing zoned and unzoned stamps gives false gaps
+            gap = abs((mod - c).total_seconds())
+            if gap > 120:
+                when = f"{plural(int(gap // 86400), 'day')} after it was created" if gap >= 86400 else "later the same day"
+                d["signals"].append(sig("warn" if gap >= 86400 else "info",
+                                        f"Saved again {when}. Scanning or re-saving does this, and so does editing"))
         author = next((str(m[k]) for k in ("Author", "Artist") if m.get(k)), "")
-        if author and claimed and not name_tokens(author) & claimed:
-            d["signals"].append(sig("info", f"Document author is \"{author}\""))
+        if looks_like_name(author):
+            d["author"] = author
+            if claimed and names_match(author, claimed) is False:
+                d["signals"].append(sig("info", f"The file's author field says \"{author}\". That is whoever's software saved it", "name"))
         if not d["facts"]:
-            d["signals"].append(sig("info", "No metadata (stripped, or a plain scan / screenshot)"))
+            d["signals"].append(sig("info", "No metadata (removed, or a plain scan or screenshot)"))
         out.append(d)
     return out
 
@@ -960,56 +1120,74 @@ def mrz_digit(s):
 
 @offline_ok
 def mrz_checks(case):
-    raw = re.sub(r"[^A-Z0-9<]", "", (case.get("mrz") or "").upper().replace("|", "").replace("«", "<"))
+    raw = re.sub(r"[^A-Z0-9<]", "", (case.get("mrz") or "").upper().replace("«", "<"))
     if not raw:
         return None
-    out = {"type": "", "fields": [], "signals": [], "valid": False}
-    checks = []
+    out = {"type": "", "fields": [], "signals": [], "valid": False, "holder": "", "number": ""}
+    notes = []
     if len(raw) == 88:
         l1, l2 = raw[:44], raw[44:]
-        out["type"] = "Passport (TD3)"
+        out["type"] = "Passport"
         names, issuer = l1[5:], l1[2:5]
         number, dob, sex, expiry, nationality = l2[0:9], l2[13:19], l2[20], l2[21:27], l2[10:13]
         checks = [("Document number", number, l2[9]), ("Date of birth", dob, l2[19]), ("Expiry date", expiry, l2[27]),
                   ("Overall", l2[0:10] + l2[13:20] + l2[21:43], l2[43])]
         if l2[28:42].strip("<"):
             checks.insert(3, ("Personal number", l2[28:42], l2[42]))
+    elif len(raw) == 72:
+        l1, l2 = raw[:36], raw[36:]
+        out["type"] = "ID card or visa (2 lines)"
+        names, issuer = l1[5:], l1[2:5]
+        number, dob, sex, expiry, nationality = l2[0:9], l2[13:19], l2[20], l2[21:27], l2[10:13]
+        checks = [("Document number", number, l2[9]), ("Date of birth", dob, l2[19]), ("Expiry date", expiry, l2[27]),
+                  ("Overall", l2[0:10] + l2[13:20] + l2[21:35], l2[35])]
     elif len(raw) == 90:
         l1, l2, l3 = raw[:30], raw[30:60], raw[60:]
-        out["type"] = "ID card (TD1)"
+        out["type"] = "ID card (3 lines)"
         names, issuer = l3, l1[2:5]
         number, dob, sex, expiry, nationality = l1[5:14], l2[0:6], l2[7], l2[8:14], l2[15:18]
-        checks = [("Document number", number, l1[14]), ("Date of birth", dob, l2[6]), ("Expiry date", expiry, l2[14]),
+        checks = [("Date of birth", dob, l2[6]), ("Expiry date", expiry, l2[14]),
                   ("Overall", l1[5:30] + l2[0:7] + l2[8:15] + l2[18:29], l2[29])]
+        if l1[14] == "<":  # long document numbers continue into the optional field
+            notes.append("This card has a long document number, which is covered by the overall check")
+        else:
+            checks.insert(0, ("Document number", number, l1[14]))
     else:
-        out["signals"].append(sig("warn", f"MRZ has {len(raw)} characters. A passport has 2 lines of 44 and an ID card 3 lines of 30. "
-                                          "Retype it exactly, using < for the filler arrows"))
+        out["signals"].append(sig("info", f"That is {len(raw)} characters. A passport has 2 lines of 44 and an ID card 3 lines of 30 "
+                                          "or 2 lines of 36. Retype it exactly, using < for the filler arrows"))
         return out
     surname, _, given = names.partition("<<")
     holder = f"{given.replace('<', ' ').strip()} {surname.replace('<', ' ').strip()}".strip().title()
+    out["holder"], out["number"] = holder, number.replace("<", "")
+    today = datetime.now()
 
     def ymd(s, future):
         if not s.isdigit():
             return s
-        yy = int(s[:2])
-        year = (2000 + yy) if (future or yy <= datetime.now().year % 100) else 1900 + yy
+        year = 2000 + int(s[:2])
+        if not future and (year, int(s[2:4]), int(s[4:6])) > (today.year, today.month, today.day):
+            year -= 100  # nobody is born in the future
         return f"{year}-{s[2:4]}-{s[4:6]}"
     out["fields"] = [fact("Name", holder), fact("Issuing state", issuer.replace("<", "")), fact("Nationality", nationality.replace("<", "")),
-                     fact("Document no.", number.replace("<", "")), fact("Born", ymd(dob, False)), fact("Sex", sex), fact("Expires", ymd(expiry, True))]
+                     fact("Document no.", out["number"]), fact("Born", ymd(dob, False)), fact("Sex", sex), fact("Expires", ymd(expiry, True))]
+    out["nationality"] = nationality.replace("<", "")
     failed = [label for label, data, digit in checks if mrz_digit(data) != digit]
     out["valid"] = not failed
     if failed:
-        out["signals"].append(sig("bad", "Check digit fails for: " + ", ".join(failed) + ". Real passports never fail this. "
-                                         "Either it was mistyped or the document is fake"))
+        out["signals"].append(sig("warn", "The built-in check doesn't add up for: " + ", ".join(failed).lower() + ". This is usually a "
+                                          "typing slip (O for 0, I for 1). If it still fails after retyping, treat the document as suspect", "edited"))
     else:
-        out["signals"].append(sig("info", "All check digits are correct. This rules out a crude fake, not a stolen or copied real passport"))
-    claimed = name_tokens(case.get("name", ""))
-    if claimed and not claimed & name_tokens(holder):
-        out["signals"].append(sig("bad", f"Name on the document ({holder}) doesn't match the claimed name"))
+        out["signals"].append(sig("info", "The built-in checks add up. That rules out a crude fake, not a stolen or copied real passport"))
+    for n in notes:
+        out["signals"].append(sig("info", n))
+    claimed = case.get("name", "")
+    if claimed and names_match(holder, claimed) is False:
+        out["signals"].append(sig("warn", f"The name in the document ({holder}) is not the name they gave you ({claimed}). "
+                                          "Married and transliterated names can differ", "name"))
     exp = ymd(expiry, True)
-    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", exp) and exp < datetime.now().strftime("%Y-%m-%d"):
-        out["signals"].append(sig("warn", f"Document expired on {exp}"))
-    out["signals"].append(sig("info", "Scammers send passport photos stolen from other victims. Reverse-search the photo page too"))
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", exp) and exp < today.strftime("%Y-%m-%d"):
+        out["signals"].append(sig("info", f"The document expired on {exp}"))
+    out["signals"].append(sig("info", "Scammers often send passport photos stolen from other victims. Reverse-search the photo page too"))
     return out
 
 
@@ -1028,13 +1206,13 @@ def phone_checks(case):
         if not (d or {}).get("success"):
             raise RuntimeError((d or {}).get("message", f"HTTP {status}"))
         out["facts"].append(fact("IPQS fraud score", f"{d.get('fraud_score')} / 100"))
-        for label, key in (("IPQS line type", "line_type"), ("IPQS carrier", "carrier"), ("Registered name", "name")):
+        for label, key in (("IPQS line type", "line_type"), ("IPQS carrier", "carrier")):
             if d.get(key) and d[key] != "N/A":
                 out["facts"].append(fact(label, d[key]))
         if d.get("fraud_score", 0) >= 75 or d.get("recent_abuse"):
-            out["signals"].append(sig("bad", "IPQS rates this number as high fraud risk"))
+            out["signals"].append(sig("bad", "IPQS rates this number as high fraud risk", "reports"))
         if d.get("VOIP"):
-            out["signals"].append(sig("warn", "IPQS: VoIP number"))
+            out["signals"].append(sig("warn", "IPQS: internet (VoIP) number"))
             out["voip"] = True
     check("IPQS phone", ipqs)
     return out
@@ -1042,12 +1220,24 @@ def phone_checks(case):
 
 # ---------------------------------------------------------------- main
 
+def chat_found(case_dir):
+    """Links and wallets the other person wrote in the chat, so nothing has to be retyped."""
+    try:
+        with open(os.path.join(case_dir, "results", "chat.json"), encoding="utf-8") as f:
+            found = json.load(f).get("found") or {}
+    except (OSError, ValueError):
+        return [], []
+    return [x["value"] for x in found.get("links", [])], [x["value"] for x in found.get("wallets", [])]
+
+
 def main():
     global OFFLINE
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    OFFLINE = "--offline" in sys.argv
+    asked_offline = "--offline" in sys.argv
+    OFFLINE = asked_offline
     if len(args) != 1:
         sys.exit(__doc__)
+    socket.setdefaulttimeout(15)
     case_dir = os.path.abspath(args[0])
     with open(os.path.join(case_dir, "case.json"), encoding="utf-8") as f:
         case = json.load(f)
@@ -1055,14 +1245,14 @@ def main():
         case["usernames"].insert(0, case["username"])
     os.makedirs(os.path.join(case_dir, "images"), exist_ok=True)
     os.makedirs(os.path.join(case_dir, "results"), exist_ok=True)
+    chat_links, chat_wallets = chat_found(case_dir)
 
     headers = check("Email headers", header_checks, case, case_dir)
     if headers:
         check("Email origin IP", header_geo, headers)
-    links = check("Links", offline_ok(link_checks), case) or []
+    links = check("Links", offline_ok(link_checks), case, chat_links) or []
     out = {
         "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
-        "offline": OFFLINE,
         "email": None if OFFLINE else email_checks(case, case_dir),
         "headers": headers,
         "phone": None if OFFLINE else phone_checks(case),
@@ -1070,18 +1260,22 @@ def main():
         "story": check("Story", offline_ok(story_checks), case),
         "links": links,
         "wayback": [] if OFFLINE else wayback_checks(case, links),
-        "wallets": check("Wallets", offline_ok(wallet_checks), case) or [],
+        "wallets": check("Wallets", offline_ok(wallet_checks), case, chat_wallets) or [],
         "ibans": check("IBAN", iban_checks, case) or [],
         "documents": check("Documents", document_checks, case_dir) or [],
         "mrz": check("MRZ", mrz_checks, case),
     }
+    out["offline"] = OFFLINE
+    out["network_down"] = OFFLINE and not asked_offline
     # Wrapper entries only matter when they fail; the per-lookup entries carry the detail.
     wrappers = {"Links", "Story", "Wallets", "IBAN", "Documents", "MRZ", "Email headers"}
     out["checks"] = [c for c in CHECKS if not (c["name"] in wrappers and c["status"] == "ok")]
     with open(os.path.join(case_dir, "results", "enrich.json"), "w", encoding="utf-8") as f:
         json.dump(out, f, indent=1, default=str)
     bad = sum(1 for c in out["checks"] if c["status"] == "error")
-    print(f"  {len(out['checks'])} lookup(s), {bad} failed" + (" (offline mode)" if OFFLINE else ""))
+    skipped = sum(1 for c in out["checks"] if c["status"] == "skipped")
+    note = " (offline mode)" if asked_offline else " (network unreachable, stopped trying)" if out["network_down"] else ""
+    print(f"  {plural(len(out['checks']), 'lookup')}: {len(out['checks']) - bad - skipped} answered, {bad} failed, {skipped} skipped{note}")
 
 
 if __name__ == "__main__":

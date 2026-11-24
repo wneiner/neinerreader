@@ -65,8 +65,17 @@ lookup costs about $0.008 for line type plus $0.01 for caller name.
 
 ## Use
 
+The easy way is guided mode. It asks a few questions, runs the check, and shows the command it
+used so you can repeat it:
+
 ```bash
-./catfish-check.sh run --case "hinge-mark" \
+./catfish-check.sh
+```
+
+Or give everything on one line. The first word is the name of the check:
+
+```bash
+./catfish-check.sh run hinge-mark \
   --username mark.w.drilling --username markw_rig99 --variants \
   --phone "+1 415 555 0132" --twilio \
   --email someone@gmail.com --email-probe \
@@ -87,7 +96,10 @@ Things they told you or sent you:
 ```
 
 - `--chat` takes a WhatsApp "Export chat" .txt (without media), a Telegram `result.json`, or plain
-  `2026-01-31 21:04 Name: text` lines. Add `--chat-them NAME` if it picks the wrong person.
+  `2026-01-31 21:04 Name: text` lines. If it can't tell which person in the chat is them, it asks
+  rather than guesses: answer with `--chat-them NAME` (or `--chat-me NAME`).
+- Links and wallets they wrote in the chat are found and checked automatically.
+- `--my-timezone` is the zone of the device that exported the chat, if it isn't this computer's.
 - `--llm` sends the whole conversation to the Anthropic API for a written review. It needs
   `ANTHROPIC_API_KEY` and costs a few cents for a typical chat. Nothing is sent without this flag.
 - `--mrz` is the two lines of `<<<` text at the bottom of a passport photo page, typed exactly,
@@ -98,7 +110,9 @@ Things they told you or sent you:
 Optional keys, set as environment variables: `IPQS_KEY` (phone and email fraud scores),
 `VT_API_KEY` (VirusTotal verdict on links), `CHAINABUSE_KEY` (crypto scam reports).
 
-Every flag except `--case` is optional. Windows paths work for `--images`. When it finishes, the
+Everything except the name is optional. `./catfish-check.sh run --help` lists every flag by
+group. Mistyped flags get a suggestion, missing files are listed at the end, and long scans show
+a running timer. Windows paths work for `--images`. When it finishes, the
 dashboard opens in your Windows browser. Maigret takes a few minutes per handle; add `--quick`
 to skip it. `--variants` adds up to six spellings per handle (swapped `.`/`_`/`-`, dropped
 trailing digits) and runs them through Sherlock only.
@@ -110,9 +124,10 @@ trailing digits) and runs them through Sherlock only.
 ./catfish-check.sh report hinge-mark    # rebuild one case (or --all)
 ```
 
-Running `run` again on the same case adds to it. New images and handles are added, other flags
-overwrite old values, and saved identifiers are reused. Each run also cross-checks the case
-against all your others and refreshes any case it matches.
+Running `run` again with the same name adds to the case. New photos and handles are added, other
+flags overwrite old values, and saved details are reused. The slow username and email scans are
+reused unless the handles changed (add `--refresh` to redo them), so adding one photo takes
+seconds. Each run also cross-checks the case against all your others and refreshes any it matches.
 
 ## The case dashboard
 
@@ -120,7 +135,14 @@ against all your others and refreshes any case it matches.
 
 ![Conversation analysis](screenshots/conversation.png)
 
-- **Matches with your other cases**: shown at the top when any evidence is shared.
+![Things that do not add up](screenshots/cross-checks.png)
+
+- **What we found / What to do now**: at the top. The verdict stays "Not reviewed yet" until you
+  tick the checklist. It never shows a green all-clear on its own.
+- **Matches with your other cases**: shown when any evidence is shared.
+- **Things that don't add up**: comparisons across sources. Two or more independent sources
+  giving a different name, pointing to another country, or showing another time zone.
+- **Timeline**: when accounts, sites and wallets were created against when you started talking.
 - **Photos**: original and mirrored side by side, EXIF, warnings, an AI-generated check, search
   buttons, and a result picker. Marking a photo "found under a different name" ticks that item on
   the scorecard.
@@ -134,7 +156,9 @@ against all your others and refreshes any case it matches.
 - **Links, money & documents they sent**: one card per item with the findings.
 - **Quick searches**: about 100 ready-made links, including free people-search sites, court and
   offender records, face search, deepfake and AI detectors, regulator lists and where to report.
-- **Red-flag score**: a weighted checklist. Items the tool detected (AI photos, VoIP, linked
+- **Tooltips**: hover, focus or tap any dotted-underlined term for a plain explanation. Copy
+  buttons sit next to usernames, numbers, wallets and file fingerprints.
+- **Red-flag checklist**: a weighted checklist. Items the tool detected (AI photos, VoIP, linked
   cases) show as suggestions. You tick them yourself. The score is a reason to slow down, not proof.
 - **Notes**, **Export review** (JSON), **Print / PDF**.
 
@@ -171,14 +195,31 @@ storage between local files. Firefox may not, so scores can show "Not scored" th
 - The FTC's Do Not Call complaint data isn't included: it can't be searched by number without
   downloading the full daily files.
 
+## How it avoids wrong accusations
+
+A wrong result here can hurt an innocent person, so the tool is built to under-claim:
+
+- Findings say what was observed, not what it proves, and name the innocent explanation.
+- Names only "mismatch" when both sides are real personal names and the surname differs.
+  Sharing a first name is not a match; a caller ID of "WIRELESS CALLER" is not a name.
+- Registry lookups run only where they apply (the US medical registry for US locations, the
+  broker registry only for broker claims), and "no record" is worded as "no match under this
+  spelling".
+- Photos match across cases only when they are nearly identical; near-blank images never match.
+- Big sites (Instagram, PayPal...) and unexpanded short links never link two cases.
+- Any name, number or account the checks turn up may belong to an unrelated person or a victim
+  of the same scammer. The dashboard says so wherever one appears, and lookups about real people
+  sit in a collapsed section with a warning.
+
 ## Tests
 
 ```bash
 python3 -m unittest discover -s tests
 ```
 
-The tests cover the offline logic directly and every online service through canned responses in
-`tests/mock_services.py`. They don't prove the live services still answer in that format.
+46 tests cover the offline logic directly, every online service through canned responses in
+`tests/mock_services.py`, and regression cases for false positives (innocent chat messages,
+accented names, foreign phone numbers, common job titles). They don't prove the live services still answer in that format.
 
 ## Files
 
@@ -191,7 +232,8 @@ The tests cover the offline logic directly and every online service through cann
     images/              copies of the photos (+ flipped/)
     documents/           documents they sent
     input/               chat export and email headers
-    results/             raw tool output, enrich.json, chat.json, runlog.jsonl, index.json
+    results/             raw tool output, enrich.json, chat.json, runlog.jsonl, index.json,
+                         imgcache.json (so rebuilds don't re-read every photo)
     evidence/sha256.txt  hashes of everything above
 ```
 

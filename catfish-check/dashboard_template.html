@@ -5,262 +5,164 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Catfish Check: __CATFISH_TITLE__</title>
 <style>
-:root {
-  --bg: #f5f6f8; --surface: #ffffff; --surface-2: #f0f2f5; --text: #14171c; --muted: #5c6573;
-  --border: #e1e4e9; --accent: #3452d0; --accent-soft: #e8ecfc; --on-accent: #ffffff;
-  --good: #1d7f47; --good-soft: #e3f4ea; --warn: #a15f00; --warn-soft: #fcf0d9;
-  --bad: #bf3128; --bad-soft: #fbe6e4; --info: #52606f; --info-soft: #eceff3;
-  --shadow: 0 1px 2px rgba(16,24,40,.05), 0 1px 3px rgba(16,24,40,.06);
-  --radius: 12px;
-  --mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, monospace;
-  color-scheme: light;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #0f1216; --surface: #171b21; --surface-2: #1e232b; --text: #e7eaee; --muted: #98a2b1;
-    --border: #2a3039; --accent: #8ea2ff; --accent-soft: #232b4a; --on-accent: #0f1216;
-    --good: #5fd08f; --good-soft: #17301f; --warn: #f0b458; --warn-soft: #33270f;
-    --bad: #ff8078; --bad-soft: #3a1917; --info: #a9b3c1; --info-soft: #242a33;
-    --shadow: none; color-scheme: dark;
-  }
-}
-:root[data-theme="dark"] {
-  --bg: #0f1216; --surface: #171b21; --surface-2: #1e232b; --text: #e7eaee; --muted: #98a2b1;
-  --border: #2a3039; --accent: #8ea2ff; --accent-soft: #232b4a; --on-accent: #0f1216;
-  --good: #5fd08f; --good-soft: #17301f; --warn: #f0b458; --warn-soft: #33270f;
-  --bad: #ff8078; --bad-soft: #3a1917; --info: #a9b3c1; --info-soft: #242a33;
-  --shadow: none; color-scheme: dark;
-}
-* { box-sizing: border-box; }
-html, body { margin: 0; }
-body {
-  background: var(--bg); color: var(--text);
-  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  -webkit-font-smoothing: antialiased;
-}
-a { color: var(--accent); }
-.wrap { max-width: 1280px; margin: 0 auto; padding: 20px 16px 64px; }
+/*__SHARED_CSS__*/
 
-/* header */
-.crumb { font-size: 13px; margin-bottom: 10px; }
+/* ---- case page only ---- */
+.crumb { font-size: var(--fs-md); margin-bottom: var(--s3); }
 .crumb a { text-decoration: none; }
-.top { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-start; justify-content: space-between; margin-bottom: 18px; }
-.eyebrow { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
-h1 { font-size: 26px; line-height: 1.2; margin: 4px 0 8px; letter-spacing: -.01em; }
-.meta { color: var(--muted); font-size: 13px; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.chip { display: inline-flex; gap: 6px; align-items: center; background: var(--surface); border: 1px solid var(--border);
-  border-radius: 999px; padding: 3px 10px; font-size: 13px; max-width: 100%; overflow-wrap: anywhere; }
-.chip b { font-weight: 600; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
-.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.chips { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
+.chip { display: inline-flex; gap: var(--s2); align-items: center; background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--r-pill); padding: 3px 10px; font-size: var(--fs-md); max-width: 100%; }
+.chip b { flex: none; font-weight: 600; color: var(--muted); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .05em; }
 
-button, .btn {
-  font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; text-decoration: none;
-  display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 8px;
-  border: 1px solid var(--border); background: var(--surface); color: var(--text); white-space: nowrap;
-}
-button:hover, .btn:hover { border-color: var(--accent); color: var(--accent); }
-button:focus-visible, .btn:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible {
-  outline: 2px solid var(--accent); outline-offset: 2px; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.btn.primary:hover { color: var(--on-accent); opacity: .9; }
-.btn.sm, button.sm { padding: 4px 9px; font-size: 12px; }
+/* summary panel */
+.summary { display: grid; grid-template-columns: auto minmax(0, 1.2fr) minmax(0, 1fr); gap: var(--s6); align-items: start; margin-bottom: var(--s6); }
+.summary[data-level="bad"] { border-color: var(--bad); }
+.summary[data-level="warn"] { border-color: var(--warn); }
+.summary[data-level="good"] { border-color: var(--good); }
+.gauge { --pct: 0; --col: var(--border-strong); width: 84px; height: 84px; border-radius: 50%; flex: 0 0 84px;
+  background: conic-gradient(var(--col) calc(var(--pct) * 1%), var(--surface-2) 0); display: grid; place-items: center; }
+.gauge span { width: 66px; height: 66px; border-radius: 50%; background: var(--surface); display: grid; place-items: center; font-weight: 700; font-size: 24px; font-variant-numeric: tabular-nums; }
+[data-level="bad"] .gauge { --col: var(--bad); } [data-level="warn"] .gauge { --col: var(--warn); } [data-level="good"] .gauge { --col: var(--good); }
+.verdict { font-weight: 650; font-size: 20px; line-height: 1.25; }
+[data-level="bad"] .verdict { color: var(--bad); } [data-level="warn"] .verdict { color: var(--warn); } [data-level="good"] .verdict { color: var(--good); }
+#reasons { margin: var(--s3) 0 0; padding: 0; list-style: none; display: grid; gap: var(--s2); }
+#reasons li { font-size: var(--fs-md); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s3); align-items: baseline; }
+#reasons li a { text-decoration: none; }
+#reasons li a:hover { text-decoration: underline; }
+.summary .do { background: var(--surface-2); border-radius: var(--r-md); padding: var(--s4) 14px; }
+.summary .do ol { margin: var(--s2) 0 0; padding-left: 20px; font-size: var(--fs-md); display: grid; gap: var(--s1); }
 
-/* kpis */
-.kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
-.kpi { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow); min-width: 0; }
-.kpi .label { font-size: 12px; color: var(--muted); font-weight: 500; }
-.kpi .value { font-size: 26px; font-weight: 650; line-height: 1.2; margin-top: 4px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.kpi .value.small { font-size: 17px; padding-top: 6px; }
-.kpi .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
-.kpi.alert { border-color: var(--bad); }
-.kpi.alert .value { color: var(--bad); }
-
-.jump { display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 18px; position: sticky; top: 0; z-index: 5; padding: 8px 0; background: var(--bg); }
-.jump a { font-size: 13px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); text-decoration: none; color: var(--text); white-space: nowrap; }
+.kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.jump { display: flex; flex-wrap: wrap; gap: var(--s2); margin: -6px 0 18px; position: sticky; top: 0; z-index: var(--z-sticky); padding: var(--s3) 0; background: var(--bg); }
+.jump a { font-size: var(--fs-md); padding: 4px 12px; border-radius: var(--r-pill); border: 1px solid var(--border); background: var(--surface); text-decoration: none; color: var(--text); white-space: nowrap; }
 .jump a:hover { border-color: var(--accent); color: var(--accent); }
-.jump a .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); margin-left: 6px; vertical-align: middle; }
-section[id] { scroll-margin-top: 56px; }
+.jump .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); margin-left: 6px; vertical-align: middle; }
 
-/* layout */
-.layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
-.main { display: grid; gap: 20px; min-width: 0; }
-aside { position: sticky; top: 56px; display: grid; gap: 20px; max-height: calc(100vh - 72px); overflow-y: auto; }
-.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px; min-width: 0; }
-.card > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
-.card.alert { border-color: var(--bad); background: linear-gradient(var(--bad-soft), var(--surface) 90px); }
-h2 { font-size: 16px; margin: 0; letter-spacing: -.005em; }
-h3 { font-size: 12px; margin: 0 0 8px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
-.hint { color: var(--muted); font-size: 13px; }
-.empty { color: var(--muted); font-size: 14px; padding: 18px; text-align: center; background: var(--surface-2); border-radius: 8px; }
-
-/* badges & flags */
-.badge { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
-.badge.good { color: var(--good); background: var(--good-soft); }
-.badge.warn { color: var(--warn); background: var(--warn-soft); }
-.badge.bad { color: var(--bad); background: var(--bad-soft); }
-.badge.info { color: var(--info); background: var(--info-soft); }
-.badge.accent { color: var(--accent); background: var(--accent-soft); }
-.flags { display: flex; flex-direction: column; gap: 6px; }
-.flag { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; padding: 6px 10px; border-radius: 8px; }
-.flag::before { content: ""; flex: 0 0 8px; height: 8px; border-radius: 50%; margin-top: 6px; background: currentColor; }
-.flag.info { background: var(--info-soft); color: var(--info); }
-.flag.warn { background: var(--warn-soft); color: var(--warn); }
-.flag.bad { background: var(--bad-soft); color: var(--bad); }
-.flag span { color: var(--text); }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--s6); align-items: start; }
+.layout > * { min-width: 0; }
+.main { display: grid; gap: var(--s6); }
+aside { position: sticky; top: var(--bar-h); display: grid; gap: var(--s6); max-height: calc(100vh - 72px); overflow-y: auto; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s6); }
 
 /* linked cases */
-.links-list { display: grid; gap: 10px; }
-.linked { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: start; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.links-list { display: grid; gap: var(--s3); }
+.linked { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s3) var(--s5); align-items: start; padding: var(--s4); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
+.linked > * { min-width: 0; }
 .linked .who { font-weight: 600; }
-.linked ul { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
-.linked li { font-size: 13px; display: flex; gap: 8px; align-items: baseline; }
+.linked ul { margin: var(--s2) 0 0; padding: 0; list-style: none; display: grid; gap: var(--s1); }
+.linked li { font-size: var(--fs-md); display: flex; gap: var(--s3); align-items: baseline; }
 
 /* photos */
-.photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
-.photo { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; background: var(--surface); }
+.photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--s5); }
+.photo { border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; display: flex; flex-direction: column; background: var(--surface); scroll-margin-top: var(--bar-h); }
+.photo:target { box-shadow: 0 0 0 2px var(--accent); }
 .photo .frames { display: grid; grid-template-columns: 2fr 1fr; gap: 2px; background: var(--border); }
 .photo .frames.single { grid-template-columns: 1fr; }
-.photo .frame { position: relative; background: var(--surface-2); aspect-ratio: 4 / 5; }
+.photo .frame { position: relative; background: var(--surface-2); aspect-ratio: 4 / 5; overflow: hidden; }
 .photo .frames:not(.single) .frame:nth-child(2) { aspect-ratio: auto; }
 .photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.photo .frame .tag { position: absolute; left: 6px; bottom: 6px; font-size: 11px; background: rgba(0,0,0,.6); color: #fff; padding: 1px 6px; border-radius: 4px; }
+.photo img.mirror { transform: scaleX(-1); }
+.photo .frame .tag { position: absolute; left: 6px; bottom: 6px; font-size: var(--fs-xs); background: var(--scrim); color: var(--on-scrim); padding: 1px 6px; border-radius: 4px; }
 .photo .frame .ai-tag { position: absolute; right: 6px; top: 6px; }
-.photo .body { padding: 12px; display: grid; gap: 10px; }
-.photo .name { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
-.photo .hash { font-family: var(--mono); font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
-.photo details summary { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
-.photo details[open] summary { margin-bottom: 8px; }
-dl.kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; font-size: 13px; }
-dl.kv dt { color: var(--muted); }
-dl.kv dd { margin: 0; overflow-wrap: anywhere; }
-.meter { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin-top: 4px; }
-.meter > i { display: block; height: 100%; background: var(--warn); }
-.search-row { display: flex; flex-wrap: wrap; gap: 6px; }
-select { font: inherit; font-size: 13px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); width: 100%; }
+.photo .body { padding: var(--s4); display: grid; gap: var(--s3); }
+.photo .name { font-weight: 600; font-size: 14px; display: flex; gap: var(--s2); align-items: center; justify-content: space-between; }
 .photo.status-match { border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad); }
 .photo.status-clean { border-color: var(--good); }
+.search-row { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.howto { font-size: var(--fs-sm); background: var(--accent-soft); border-radius: var(--r-sm); padding: var(--s3) 10px; }
+.howto ol { margin: var(--s1) 0 0; padding-left: 18px; }
+.meter { height: 6px; border-radius: var(--r-pill); background: var(--surface-2); overflow: hidden; margin-top: var(--s1); }
+.meter > i { display: block; height: 100%; background: var(--warn); }
+.photo select { width: 100%; }
 
 /* accounts */
-.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
-.seg { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-.seg button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
-.seg .n { font-variant-numeric: tabular-nums; color: var(--muted); }
-input[type="search"], textarea { font: inherit; font-size: 14px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
-input[type="search"] { flex: 1 1 200px; min-width: 0; }
-.table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; max-height: 480px; overflow-y: auto; }
-table { border-collapse: collapse; width: 100%; font-size: 13px; }
-th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
-th { position: sticky; top: 0; background: var(--surface-2); font-weight: 600; color: var(--muted); font-size: 12px; z-index: 1; }
-tr:last-child td { border-bottom: 0; }
-td.url { overflow-wrap: anywhere; min-width: 200px; }
-td.mono, .mono { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
-.star { border: 0; background: none; padding: 2px 4px; font-size: 16px; line-height: 1; color: var(--muted); }
+td.url { min-width: 200px; }
+.star { border: 0; background: none; padding: 2px 4px; min-width: 24px; min-height: 24px; font-size: 16px; line-height: 1; color: var(--muted); justify-content: center; }
 .star[aria-pressed="true"] { color: var(--warn); }
 tr.starred td { background: var(--warn-soft); }
 
-.two { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-
-/* story, sent items, conversation */
-.items { display: grid; gap: 12px; }
-.item { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; min-width: 0; }
+/* items (story, sent, profiles, cross checks) */
+.items { display: grid; gap: var(--s4); }
+.item { border: 1px solid var(--border); border-radius: var(--r-md); padding: var(--s4) 14px; min-width: 0; }
 .item.warn { border-left: 3px solid var(--warn); } .item.bad { border-left: 3px solid var(--bad); }
-.item > .head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; justify-content: space-between; margin-bottom: 6px; }
-.item .title { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
-.item .detail { font-size: 13px; color: var(--muted); margin: 0 0 8px; }
-.item ul.results { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
-.item ul.results li { font-size: 13px; padding: 6px 10px; background: var(--surface-2); border-radius: 8px; overflow-wrap: anywhere; }
-.item ul.results .sub { color: var(--muted); font-size: 12px; }
-.pill-links { display: flex; flex-wrap: wrap; gap: 6px; }
-.pill-links a { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: var(--accent-soft); text-decoration: none; }
-.pill-links a::after { content: " \2197"; }
-.sub-title { font-size: 12px; margin: 18px 0 8px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
-.stats { display: flex; flex-wrap: wrap; gap: 8px 24px; font-size: 13px; color: var(--muted); margin-bottom: 14px; }
-.stats b { color: var(--text); font-size: 15px; font-variant-numeric: tabular-nums; }
-blockquote { margin: 4px 0; padding: 6px 10px; border-left: 3px solid var(--border); font-size: 13px; background: var(--surface-2); border-radius: 0 8px 8px 0; overflow-wrap: anywhere; }
-blockquote time { display: block; font-size: 11px; color: var(--muted); }
-.pattern > summary { display: flex; gap: 8px; align-items: center; font-weight: 500; font-size: 13px; padding: 6px 0; }
-.pattern > summary .n { margin-left: auto; color: var(--muted); font-weight: 400; font-size: 12px; }
-.review { border: 1px solid var(--border); border-radius: 10px; padding: 14px; background: var(--surface-2); }
-.review h4 { margin: 12px 0 4px; font-size: 13px; }
-.review ul { margin: 0; padding-left: 18px; font-size: 13px; }
-.review p { margin: 0; font-size: 14px; }
+.item > .head { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: baseline; justify-content: space-between; margin-bottom: var(--s2); }
+.item > .head > * { min-width: 0; }
+.item .title { font-weight: 600; font-size: 14px; display: inline-flex; gap: var(--s2); align-items: center; flex-wrap: wrap; }
+.item .detail { font-size: var(--fs-md); color: var(--muted); margin: 0 0 var(--s3); }
+.item ul.results { list-style: none; margin: 0 0 var(--s3); padding: 0; display: grid; gap: var(--s1); }
+.item ul.results li { font-size: var(--fs-md); padding: 6px 10px; background: var(--surface-2); border-radius: var(--r-sm); }
+.item ul.results .sub { color: var(--muted); font-size: var(--fs-sm); }
+.caution { font-size: var(--fs-sm); color: var(--muted); border-left: 3px solid var(--border-strong); padding: 2px 0 2px 10px; margin: var(--s3) 0 0; }
 
-/* activity chart */
-.viz-root { --series-1: #2a78d6; --night: rgba(20, 23, 28, .06); }
-@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) .viz-root { --series-1: #3987e5; --night: rgba(255, 255, 255, .07); } }
-:root[data-theme="dark"] .viz-root { --series-1: #3987e5; --night: rgba(255, 255, 255, .07); }
-.viz-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.viz-title { font-size: 13px; font-weight: 600; }
+/* conversation */
+.stats { display: flex; flex-wrap: wrap; gap: var(--s3) 24px; font-size: var(--fs-md); color: var(--muted); margin-bottom: 14px; }
+.stats b { color: var(--text); font-size: var(--fs-base); font-variant-numeric: tabular-nums; }
+blockquote { margin: var(--s1) 0; padding: 6px 10px; border-left: 3px solid var(--border); font-size: var(--fs-md); background: var(--surface-2); border-radius: 0 var(--r-sm) var(--r-sm) 0; }
+blockquote .when { display: block; font-size: var(--fs-xs); color: var(--muted); }
+details.pattern > summary { display: flex; gap: var(--s3); align-items: center; font-weight: 500; font-size: var(--fs-md); padding: 6px 0; }
+details.pattern > summary::before { content: "▸"; color: var(--muted); }
+details.pattern[open] > summary::before { content: "▾"; }
+details.pattern > summary .n { margin-left: auto; color: var(--muted); font-weight: 400; font-size: var(--fs-sm); }
+.review { border: 1px solid var(--border); border-radius: var(--r-md); padding: 14px; background: var(--surface-2); }
+.review h3 { margin: var(--s4) 0 var(--s1); }
+.review ul { margin: 0; padding-left: 18px; font-size: var(--fs-md); }
+.review p { margin: 0; font-size: 14px; }
+.viz-head { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; justify-content: space-between; margin-bottom: var(--s3); }
+.viz-title { font-size: var(--fs-md); font-weight: 600; }
 .bars { position: relative; display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; height: 150px; align-items: end; border-bottom: 1px solid var(--border); }
 .bars .night { position: absolute; top: 0; bottom: 0; background: var(--night); border-radius: 4px 4px 0 0; pointer-events: none; }
-.bars .night span { position: absolute; top: 3px; left: 6px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.bars .night span { position: absolute; top: 3px; left: 6px; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
 .bars .col { position: relative; height: calc(100% - 20px); display: flex; align-items: flex-end; z-index: 1; }
-.bars .bar { width: 100%; background: var(--series-1); border-radius: 4px 4px 0 0; min-height: 0; }
+.bars .bar { width: 100%; background: var(--series-1); border-radius: 4px 4px 0 0; }
 .bars .col:hover .bar, .bars .col:focus-visible .bar { filter: brightness(1.15); }
-.bars .tip { display: none; position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg);
-  font-size: 12px; padding: 3px 8px; border-radius: 6px; white-space: nowrap; z-index: 3; }
-.bars .col:hover .tip, .bars .col:focus-visible .tip { display: block; }
-.bars .col:nth-child(-n+4) .tip { left: 0; transform: none; } .bars .col:nth-last-child(-n+3) .tip { left: auto; right: 0; transform: none; }
-.axis { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; font-size: 11px; color: var(--muted); margin-top: 4px; text-align: center; font-variant-numeric: tabular-nums; }
-.sub-block { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.axis { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; font-size: var(--fs-xs); color: var(--muted); margin-top: var(--s1); text-align: center; font-variant-numeric: tabular-nums; }
 
-/* links */
-.link-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
-.link-groups ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-.link-groups a { display: block; padding: 6px 10px; border-radius: 8px; background: var(--surface-2); text-decoration: none; font-size: 13px; overflow-wrap: anywhere; }
+/* timeline */
+.timeline { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.timeline li { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--s4); font-size: var(--fs-md); padding: 5px 8px; border-radius: var(--r-sm); }
+.timeline .d { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.timeline li.anchor { background: var(--accent-soft); font-weight: 600; }
+.timeline li.new { background: var(--warn-soft); }
+
+/* quick searches */
+.link-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--s3) var(--s5); align-items: start; }
+.link-groups details > summary { font-size: var(--fs-md); padding: 6px 0; }
+.link-groups ul { list-style: none; margin: 0 0 var(--s3); padding: 0; display: grid; gap: var(--s1); }
+.link-groups a { display: block; padding: 6px 10px; border-radius: var(--r-sm); background: var(--surface-2); text-decoration: none; font-size: var(--fs-md); }
 .link-groups a:hover { background: var(--accent-soft); }
-.link-groups a::after { content: " \2197"; color: var(--muted); }
 
-/* scorecard */
-.score-head { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
-.gauge { --pct: 0; --col: var(--good); width: 72px; height: 72px; border-radius: 50%; flex: 0 0 72px;
-  background: conic-gradient(var(--col) calc(var(--pct) * 1%), var(--surface-2) 0); display: grid; place-items: center; }
-.gauge span { width: 56px; height: 56px; border-radius: 50%; background: var(--surface); display: grid; place-items: center; font-weight: 700; font-size: 20px; font-variant-numeric: tabular-nums; }
-.verdict { font-weight: 650; font-size: 15px; }
+/* checklist */
 .checks { display: grid; gap: 2px; }
-.check { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: start; padding: 7px 8px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+.check { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 7px 8px; border-radius: var(--r-sm); cursor: pointer; font-size: var(--fs-md); }
 .check:hover { background: var(--surface-2); }
-.check input { margin: 2px 0 0; width: 16px; height: 16px; accent-color: var(--accent); }
-.check .w { font-family: var(--mono); font-size: 12px; font-weight: 600; }
+.check input { margin: 2px 0 0; }
+.check .w { font-family: var(--mono); font-size: var(--fs-sm); font-weight: 600; }
 .check .w.pos { color: var(--bad); } .check .w.neg { color: var(--good); }
-.check .auto { display: block; font-size: 11px; color: var(--warn); margin-top: 2px; }
-.divider { height: 1px; background: var(--border); margin: 6px 0; }
-textarea { width: 100%; min-height: 140px; resize: vertical; }
-.saved { font-size: 12px; color: var(--muted); }
-details > summary { cursor: pointer; font-weight: 600; font-size: 14px; }
-.card > details[open] > summary { margin-bottom: 10px; }
-.toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(20px); background: var(--text); color: var(--bg);
-  padding: 8px 14px; border-radius: 8px; font-size: 13px; opacity: 0; transition: .2s; pointer-events: none; max-width: calc(100% - 32px); z-index: 10; }
-.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.check .auto { display: block; font-size: var(--fs-sm); color: var(--warn); margin-top: 2px; }
+.check .auto a { color: inherit; }
+.divider { height: 1px; background: var(--border); margin: var(--s2) 0; }
+.saved { font-size: var(--fs-sm); color: var(--muted); }
 
-@media (max-width: 1180px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1180px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .summary { grid-template-columns: auto minmax(0, 1fr); } .summary .do { grid-column: 1 / -1; } }
 @media (max-width: 1080px) {
   .layout { grid-template-columns: minmax(0, 1fr); }
-  aside { position: static; order: -1; max-height: none; overflow: visible; }
+  aside { position: static; max-height: none; overflow: visible; }
   .jump { flex-wrap: nowrap; overflow-x: auto; }
 }
 @media (max-width: 640px) {
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .two { grid-template-columns: 1fr; }
-  .linked { grid-template-columns: 1fr; }
-  h1 { font-size: 22px; }
+  .two, .linked { grid-template-columns: 1fr; }
+  .summary { grid-template-columns: 1fr; }
+  .timeline li { grid-template-columns: 1fr; gap: 0; }
 }
-@media print {
-  body { background: #fff; }
-  .actions, .search-row, .toolbar, .seg, .no-print, .star, .crumb, .bars .tip { display: none !important; }
-  .layout { grid-template-columns: 1fr; }
-  aside { position: static; max-height: none; overflow: visible; }
-  .card, .kpi { box-shadow: none; break-inside: avoid; }
-  .table-wrap { max-height: none; overflow: visible; }
-  a::after { content: none !important; }
-}
+@media print { .layout { grid-template-columns: 1fr; } aside { position: static; max-height: none; overflow: visible; } }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <div class="crumb"><a href="../overview.html">← All cases</a></div>
-  <div class="top">
+  <nav class="crumb no-print" aria-label="Breadcrumb"><a href="../overview.html">← All cases</a></nav>
+  <header class="top">
     <div>
       <div class="eyebrow">Catfish Check · case file</div>
       <h1 id="title"></h1>
@@ -268,14 +170,33 @@ details > summary { cursor: pointer; font-weight: 600; font-size: 14px; }
       <div class="chips" id="chips"></div>
     </div>
     <div class="actions">
-      <button id="theme" type="button" title="Toggle light / dark">◐ Theme</button>
-      <button id="export" type="button">⭳ Export review</button>
-      <button id="print" type="button" class="btn primary">⎙ Print / PDF</button>
+      <button id="theme" type="button">◐ Theme</button>
+      <button id="export" type="button" data-tip="Download your ticks, photo results and notes as a file">⭳ Export review</button>
+      <button id="print" type="button" class="btn primary" data-tip="Print, or save as a PDF to attach to a report">⎙ Print / PDF</button>
     </div>
-  </div>
+  </header>
 
-  <section class="kpis" id="kpis" aria-label="Summary"></section>
+  <main>
+  <section class="card summary" id="summary-card" aria-labelledby="verdict">
+    <div class="gauge" id="gauge" data-tip="The total of the boxes you ticked in the red-flag checklist"><span id="score">0</span></div>
+    <div>
+      <div class="verdict" id="verdict"></div>
+      <div class="hint" id="verdict-sub"></div>
+      <ul id="reasons"></ul>
+      <div class="actions no-print" style="margin-top:12px" id="summary-actions"></div>
+    </div>
+    <div class="do">
+      <h3>What to do now</h3>
+      <ol>
+        <li>Don't send money, gift cards, crypto or verification codes.</li>
+        <li>Ask for a live video call. Repeated excuses are an answer.</li>
+        <li>Don't confront or accuse them, and don't contact anyone whose name these checks turned up. If you're worried, stop replying and report the profile to the app.</li>
+      </ol>
+      <p class="hint xs" style="margin:8px 0 0">These checks give you leads to weigh, not proof. They can be wrong in both directions.</p>
+    </div>
+  </section>
 
+  <section class="kpis" id="kpis" aria-label="Summary numbers"></section>
   <nav class="jump no-print" id="jump" aria-label="Sections"></nav>
 
   <div class="layout">
@@ -283,24 +204,29 @@ details > summary { cursor: pointer; font-weight: 600; font-size: 14px; }
       <section class="card alert" id="linked-card" hidden>
         <header>
           <h2>Matches with your other cases</h2>
-          <span class="hint">The same evidence showing up under different profiles is a strong scam signal.</span>
+          <span class="hint">The same evidence under different profiles is one of the strongest scam signals.</span>
         </header>
         <div class="links-list" id="linked"></div>
+      </section>
+
+      <section class="card" id="cross-card" hidden>
+        <header>
+          <h2>Things that don't add up</h2>
+          <span class="hint">Comparisons between findings from different places.</span>
+        </header>
+        <div id="cross"></div>
       </section>
 
       <section class="card" id="photos-card">
         <header>
           <h2>Profile photos</h2>
-          <span class="hint">Search each photo and its mirrored copy. Search buttons copy the file path so you can paste it into the upload dialog.</span>
+          <span class="hint">Search each photo to see whether it appears elsewhere under another name.</span>
         </header>
         <div id="photos"></div>
       </section>
 
       <section class="card" id="accounts-card">
-        <header>
-          <h2>Username footprint</h2>
-          <span class="hint" id="acct-hint"></span>
-        </header>
+        <header><h2>Username footprint</h2><span class="hint" id="acct-hint"></span></header>
         <div id="accounts"></div>
       </section>
 
@@ -319,51 +245,57 @@ details > summary { cursor: pointer; font-weight: 600; font-size: 14px; }
         <div id="sent"></div>
       </section>
 
+      <section class="card" id="timeline-card" hidden>
+        <header><h2>Timeline</h2><span class="hint">When things were created, against when you started talking.</span></header>
+        <ol class="timeline" id="timeline"></ol>
+      </section>
+
       <div class="two" id="contact-card">
-        <section class="card"><header><h2>Email</h2></header><div id="email"></div></section>
-        <section class="card"><header><h2>Phone</h2><span id="phone-src" class="hint"></span></header><div id="phone"></div></section>
+        <section class="card" aria-labelledby="email-h"><header><h2 id="email-h">Email</h2></header><div id="email"></div></section>
+        <section class="card" aria-labelledby="phone-h"><header><h2 id="phone-h">Phone</h2><span id="phone-src" class="hint"></span></header><div id="phone"></div></section>
       </div>
 
       <section class="card" id="links-card">
-        <header><h2>Quick searches</h2><span class="hint">Opens in a new tab. Nothing is sent from this page on its own.</span></header>
+        <header><h2>Quick searches</h2><span class="hint">Ready-made searches. Each opens in a new tab; nothing is sent from this page on its own.</span></header>
         <div class="link-groups" id="links"></div>
+        <details class="more" id="advanced" hidden style="margin-top:14px">
+          <summary>Lookups about real people (use with care)</summary>
+          <p class="caution">These search public records by name, phone or face. They often return a different person with the same name, or the real owner of a stolen photo. Use them to check a story, never to contact or confront anyone.</p>
+          <div class="link-groups" id="links-adv" style="margin-top:12px"></div>
+        </details>
       </section>
 
-      <section class="card">
+      <section class="card" id="evidence-card">
         <details>
-          <summary>Evidence hashes &amp; run log</summary>
+          <summary>Evidence fingerprints &amp; run log</summary>
           <h3>Tool runs</h3>
-          <div class="table-wrap" style="margin-bottom:16px"><table><thead><tr><th>Tool</th><th>Status</th><th>Time</th><th>Detail</th></tr></thead><tbody id="log"></tbody></table></div>
+          <div class="table-wrap" style="margin-bottom:16px"><table aria-label="Tool runs"><thead><tr><th scope="col">Tool</th><th scope="col">Status</th><th scope="col">Time</th><th scope="col">Detail</th></tr></thead><tbody id="log"></tbody></table></div>
           <h3>Online lookups</h3>
-          <div class="table-wrap" style="margin-bottom:16px"><table><thead><tr><th>Lookup</th><th>Status</th><th>Time</th><th>Detail</th></tr></thead><tbody id="lookups"></tbody></table></div>
-          <h3>SHA-256 (also in evidence/sha256.txt)</h3>
-          <div class="table-wrap"><table><thead><tr><th>File</th><th>SHA-256</th><th>Size</th></tr></thead><tbody id="evidence"></tbody></table></div>
+          <div class="table-wrap" style="margin-bottom:16px"><table aria-label="Online lookups"><thead><tr><th scope="col">Lookup</th><th scope="col">Status</th><th scope="col">Time</th><th scope="col">Detail</th></tr></thead><tbody id="lookups"></tbody></table></div>
+          <h3>SHA-256 fingerprints (also saved in evidence/sha256.txt)</h3>
+          <div class="table-wrap"><table aria-label="File fingerprints"><thead><tr><th scope="col">File</th><th scope="col">SHA-256</th><th scope="col">Size</th></tr></thead><tbody id="evidence"></tbody></table></div>
         </details>
       </section>
     </div>
 
-    <aside>
-      <section class="card">
-        <header><h2>Red-flag score</h2><button type="button" class="sm" id="reset">Reset</button></header>
-        <div class="score-head">
-          <div class="gauge" id="gauge"><span id="score">0</span></div>
-          <div>
-            <div class="verdict" id="verdict"></div>
-            <div class="hint" id="verdict-sub"></div>
-          </div>
-        </div>
+    <aside aria-label="Your review">
+      <section class="card" id="checklist-card">
+        <header><h2>Red-flag checklist</h2><button type="button" class="sm" id="reset">Reset</button></header>
+        <p class="hint" style="margin:0 0 10px">Tick what is true. Items marked "Suggested" were spotted by the checks; open the evidence before you agree.</p>
         <div class="checks" id="checks"></div>
-        <p class="hint" style="margin:12px 0 0">A score is a reason to slow down, not proof. Don't accuse anyone from this alone.</p>
       </section>
       <section class="card">
-        <header><h2>Notes</h2><span class="saved" id="saved"></span></header>
-        <textarea id="notes" placeholder="Timeline, what they told you, what didn't add up..."></textarea>
+        <header><h2 id="notes-h">Notes</h2><span class="saved" id="saved"></span></header>
+        <textarea id="notes" aria-labelledby="notes-h" placeholder="Timeline, what they told you, what didn't add up..."></textarea>
       </section>
     </aside>
   </div>
+  </main>
 </div>
-<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<script>
+/*__SHARED_JS__*/
+</script>
 <script>
 const DATA = /*__CATFISH_DATA__*/null;
 
@@ -371,107 +303,64 @@ const DATA = /*__CATFISH_DATA__*/null;
   "use strict";
   const D = DATA || {};
   const C = D.case || {};
-  const $ = (id) => document.getElementById(id);
-
-  function el(tag, attrs, ...kids) {
-    const n = document.createElement(tag);
-    for (const [k, v] of Object.entries(attrs || {})) {
-      if (v == null || v === false) continue;
-      if (k === "class") n.className = v;
-      else if (k === "text") n.textContent = v;
-      else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
-      else n.setAttribute(k, v === true ? "" : v);
-    }
-    for (const kid of kids.flat()) if (kid != null && kid !== false) n.append(kid.nodeType ? kid : String(kid));
-    return n;
-  }
-  const safeUrl = (u) => /^https?:\/\//i.test(u || "") ? u : null;
-  const fmtBytes = (b) => !b ? "" : b < 1024 ? b + " B" : b < 1048576 ? (b / 1024).toFixed(0) + " KB" : (b / 1048576).toFixed(1) + " MB";
-  const fmtDate = (s) => { const d = new Date(s); return isNaN(d) ? (s || "") : d.toLocaleString(); };
-  const flagList = (flags, style) => flags && flags.length ? el("div", { class: "flags", style }, flags.map((f) => el("div", { class: "flag " + f.level }, el("span", { text: f.text })))) : null;
-
-  // ---------- per-viewer state (browser storage; page works without it)
-  const KEY = "catfish-check:" + (C.id || "case");
-  let state = { checks: {}, photos: {}, starred: {}, notes: "" };
-  try { const s = JSON.parse(localStorage.getItem(KEY) || "null"); if (s) state = Object.assign(state, s); } catch (e) {}
-  function save() {
-    try { localStorage.setItem(KEY, JSON.stringify(state)); $("saved").textContent = "Saved in this browser"; }
-    catch (e) { $("saved").textContent = "Not saved (storage blocked)"; }
-  }
-
-  let toastTimer;
-  function toast(msg) {
-    const t = $("toast"); t.textContent = msg; t.classList.add("show");
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 2600);
-  }
-  async function copy(text, msg) {
-    if (!text) return false;
-    try { await navigator.clipboard.writeText(text); toast(msg || "Copied"); return true; }
-    catch (e) {
-      const ta = el("textarea", { style: "position:fixed;opacity:0" }); ta.value = text; document.body.append(ta); ta.select();
-      let ok = false; try { ok = document.execCommand("copy"); } catch (_) {} ta.remove();
-      toast(ok ? (msg || "Copied") : "Copy failed: " + text); return ok;
-    }
-  }
-
-  // ---------- theme
-  try { const t = localStorage.getItem("catfish-check:theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
-  $("theme").addEventListener("click", () => {
-    const root = document.documentElement;
-    const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
-    root.dataset.theme = dark ? "light" : "dark";
-    try { localStorage.setItem("catfish-check:theme", root.dataset.theme); } catch (e) {}
-  });
+  initTheme($("theme"));
   $("print").addEventListener("click", () => window.print());
+
+  // ---------- per-viewer state. Keyed by case id and creation time, so a new case that reuses a name starts clean.
+  const KEY = (C.id || "case");
+  let state = { checks: {}, photos: {}, starred: {}, notes: "" };
+  const saved = store.get(KEY);
+  if (saved && (!saved.created || saved.created === C.created)) state = Object.assign(state, saved);
+  state.created = C.created || "";
+  function save() { $("saved").textContent = store.set(KEY, state) ? "Saved in this browser" : "Not saved (storage is blocked)"; }
 
   // ---------- derived facts
   const images = D.images || [];
   const acc = D.accounts || { rows: [], ran: {}, handles: [] };
-  const phone = D.phone;
-  const email = D.email;
-  const linked = D.linked || [];
-  const handles = acc.handles || [];
-  const story = D.story, chat = D.chat && !D.chat.error ? D.chat : null;
+  const phone = D.phone, email = D.email, linked = D.linked || [], handles = acc.handles || [];
+  const story = D.story, chat = D.chat && !D.chat.error && !D.chat.needs_them ? D.chat : null;
   const sentLinks = D.sent_links || [], wallets = D.wallets || [], ibans = D.ibans || [], documents = D.documents || [], mrz = D.mrz;
-  const hasLevel = (list, level) => (list || []).some((x) => (x.signals || x.flags || []).some((f) => f.level === level));
+  const cross = D.cross || [];
   const pat = (key) => chat && (chat.patterns || []).find((p) => p.key === key);
-  const sentBad = hasLevel(sentLinks, "bad") || hasLevel(wallets, "bad") || hasLevel(ibans, "bad") || hasLevel(documents, "bad") || (mrz && hasLevel([mrz], "bad"));
-  const storyMiss = story && (story.items || []).filter((i) => i.status === "not_found" && i.level === "warn");
-  const nameClash = hasLevel([D.email || {}], "warn") || hasLevel(D.profiles, "warn") || hasLevel(D.phone ? [D.phone] : [], "warn");
-  const hoursOff = chat && (chat.signals || []).find((x) => x.level === "warn" && /sleep pattern/.test(x.text));
+  const sentAll = [...sentLinks, ...wallets, ...ibans, ...documents, ...(mrz ? [mrz] : [])];
   const aiFlagged = images.filter((im) => im.ai_level === "bad");
   const aiWarn = images.filter((im) => im.ai_level === "warn");
+  const nameIssues = [...cross.filter((c) => c.tag === "name"), ...(hasTag([email, phone, mrz, ...documents], "name", "warn") ? [1] : [])];
+  const placeIssues = cross.filter((c) => c.tag === "place" && c.level !== "info");
+  const hoursIssue = cross.find((c) => c.tag === "hours") || (chat && (chat.signals || []).find((x) => x.tag === "hours"));
+  const reportHits = hasTag([email, phone, ...sentAll], "reports");
+  const storyMiss = story ? (story.items || []).filter((i) => i.status === "not_found" && i.level === "warn") : [];
+  const isVoip = !!(phone && phone.voip);
 
   // ---------- header
   $("title").textContent = C.title || C.id || "Untitled case";
-  const metaBits = [];
-  if (C.platform) metaBits.push("Met on " + C.platform);
-  if (C.created) metaBits.push("Opened " + fmtDate(C.created));
-  if (D.generated) metaBits.push("Report built " + fmtDate(D.generated));
-  $("meta").textContent = metaBits.join(" · ");
-  const chipDefs = [["Name", C.name], ["Job", [C.occupation, C.employer].filter(Boolean).join(" at ")], ...(C.usernames || []).map((u) => ["User", "@" + u]), ["Email", C.email], ["Phone", C.phone], ["Location", C.location]];
-  for (const [k, v] of chipDefs) if (v) $("chips").append(el("span", { class: "chip" }, el("b", { text: k }), v));
+  $("meta").textContent = [C.platform && "Met on " + C.platform, C.created && "Opened " + fmtDay(C.created), D.generated && "Checks last run " + fmtDateTime(D.generated)].filter(Boolean).join(" · ");
+  const chipDefs = [["Name", C.name], ["Job", [C.occupation, C.employer].filter(Boolean).join(" at ")], ...(C.usernames || []).map((u) => ["User", "@" + u]),
+    ["Email", C.email], ["Phone", C.phone], ["Location", C.location]];
+  for (const [k, v] of chipDefs) if (v) $("chips").append(el("span", { class: "chip" }, el("b", { text: k }), v, ["User", "Email", "Phone"].includes(k) ? copyBtn(v.replace(/^@/, ""), k.toLowerCase()) : null));
 
-  // ---------- scorecard
+  // ---------- checklist. auto() returns {text, card} when the checks spotted this item.
   const CHECKS = [
-    { id: "photo_other", w: 2, text: "Same photo found under a different name", auto: () => images.some((im) => state.photos[im.file] === "match") && "You marked a photo match" },
-    { id: "ai_photo", w: 2, text: "Photos look AI-generated", auto: () => (aiFlagged.length && aiFlagged.length + " photo(s) carry AI markers") || (aiWarn.length && aiWarn.length + " photo(s) have weaker AI signs") },
-    { id: "linked", w: 2, text: "Same photo, phone, email or handle shows up in another case", auto: () => linked.length && "Matches " + linked.length + " other case(s)" },
-    { id: "bio", w: 2, text: "Major contradiction in their story (job, location, age, timeline)", auto: () => (storyMiss && storyMiss.length && "No record found for the job they claim") || (nameClash && "A name, number or account doesn't match what they told you") },
-    { id: "video", w: 2, text: "Avoids or keeps cancelling a live video call", auto: () => pat("novideo") && pat("novideo").count + " excuse(s) about video or calls in the chat" },
-    { id: "money", w: 3, text: "Asks for money, gift cards, crypto, or \"investment\" help", auto: () => (pat("money") && "Money came up " + pat("money").count + " time(s) in the chat") || (pat("investment") && "Investment talk in the chat") || ((wallets.length || ibans.length) && "They gave you a wallet or bank account") },
-    { id: "sent", w: 2, text: "A link, wallet, account or document they sent fails checks", auto: () => sentBad && "See the red items under what they sent" },
-    { id: "hours", w: 1, text: "Their active hours don't fit where they say they live", auto: () => hoursOff && "Sleep pattern fits another time zone" },
-    { id: "offapp", w: 1, text: "Pushes to move off the app quickly (WhatsApp, Telegram, text)", auto: () => pat("offplatform") && "Mentioned in the chat, first on day " + pat("offplatform").first_day },
-    { id: "voip", w: 1, text: "Phone number is VoIP / virtual", auto: () => phone && phone.voip && (phone.twilio ? "Twilio: " + phone.twilio.line_type : "Detected from number range") },
-    { id: "reports", w: 1, text: "Scam reports found for their phone, email, username, or photos" },
-    { id: "handles", w: 1, text: "Username tied to unrelated identities or places" },
-    { id: "abroad", w: 1, text: "Claims overseas job (oil rig, military, doctor abroad, ship)", auto: () => (story && (story.kinds || []).some((k) => ["military", "oil", "sea"].includes(k)) && "Their stated job is a common scam persona") || (pat("persona") && "Persona keywords in the chat") },
-    { id: "lovebomb", w: 1, text: "Intense affection very early, talk of fate or marriage", auto: () => pat("lovebomb") && pat("lovebomb").first_day <= 7 && "Declarations of love by day " + pat("lovebomb").first_day },
-    { id: "live_ok", w: -2, text: "Completed a live video call that matched the photos" },
-    { id: "aligned", w: -1, text: "Several independent details check out (name, job, mutuals)" },
+    { id: "photo_other", w: 2, text: "A photo of theirs appears elsewhere under a different name", auto: () => images.some((im) => state.photos[im.file] === "match") && { text: "You marked a photo as found under another name", card: "photos-card" } },
+    { id: "photo_stock", w: 2, text: "A photo of theirs is a stock, model or AI-generated image", auto: () => (images.some((im) => state.photos[im.file] === "stock") && { text: "You marked a photo as stock or AI", card: "photos-card" }) || (aiFlagged.length && { text: plural(aiFlagged.length, "photo") + (aiFlagged.length === 1 ? " carries" : " carry") + " an AI label", card: "photos-card" }) || (aiWarn.length && { text: plural(aiWarn.length, "photo") + (aiWarn.length === 1 ? " has" : " have") + " weaker signs of AI", card: "photos-card" }) },
+    { id: "linked", w: 2, text: "The same photo, phone, email or handle shows up in another case", auto: () => linked.length && { text: "Matches " + plural(linked.length, "other case"), card: "linked-card" } },
+    { id: "bio", w: 2, text: "A major part of their story doesn't hold up (name, job, location, age)", auto: () => (nameIssues.length && { text: "A different name turned up in the checks", card: cross.some((c) => c.tag === "name") ? "cross-card" : "contact-card" }) || (placeIssues.length && { text: "Several findings point to another country", card: "cross-card" }) || (storyMiss.length && { text: "No record found for the registration they would need", card: "story-card" }) },
+    { id: "video", w: 2, text: "They avoid or keep cancelling a live video call", auto: () => pat("novideo") && { text: plural(pat("novideo").count, "message") + " in the chat " + (pat("novideo").count === 1 ? "matches" : "match") + " excuses about video or calls", card: "chat-card" } },
+    { id: "money", w: 3, text: "They asked for money, gift cards, crypto, or pitched an investment", auto: () => (pat("money") && { text: plural(pat("money").count, "message") + (pat("money").count === 1 ? " matches" : " match") + " money requests", card: "chat-card" }) || (pat("investment") && { text: "Messages match an investment pitch", card: "chat-card" }) || ((wallets.length || ibans.length) && { text: "They gave you a wallet or bank account", card: "sent-card" }) },
+    { id: "sent", w: 2, text: "A link, account or document they sent is reported, brand new or fails checks", auto: () => (hasLevel(sentAll, "bad") && { text: "See the red items", card: "sent-card" }) || (hasTag(sentAll, "edited") && { text: "A document shows signs of editing", card: "sent-card" }) },
+    { id: "hours", w: 1, text: "Their active hours don't fit where they say they live", auto: () => hoursIssue && { text: "Their clock points to another time zone", card: cross.some((c) => c.tag === "hours") ? "cross-card" : "chat-card" } },
+    { id: "offapp", w: 1, text: "They pushed to move off the app quickly (WhatsApp, Telegram, text)", auto: () => pat("offplatform") && { text: "Came up on day " + pat("offplatform").first_day + " of the chat", card: "chat-card" } },
+    { id: "voip", w: 1, text: "Their phone number is an app (internet) number", auto: () => isVoip && { text: phone.twilio ? "Confirmed by the phone lookup" : "The number is in an internet-phone range", card: "contact-card" } },
+    { id: "reports", w: 1, text: "Their phone, email, username, link or photos appear in scam reports", auto: () => reportHits && { text: "A reputation list or regulator list has an entry", card: hasTag(sentAll, "reports") ? "sent-card" : "contact-card" } },
+    { id: "handles", w: 1, text: "Their username belongs to accounts with other identities or places" },
+    { id: "abroad", w: 1, text: "They claim a job overseas (oil rig, military, doctor abroad, ship)", auto: () => (story && (story.kinds || []).some((k) => ["military", "oil", "sea"].includes(k)) && { text: "The job they gave is one scammers often claim", card: "story-card" }) || (pat("persona") && { text: "Mentioned in the chat", card: "chat-card" }) },
+    { id: "lovebomb", w: 1, text: "Intense affection very early, talk of fate or marriage", auto: () => pat("lovebomb") && pat("lovebomb").first_day <= 7 && { text: "Declarations of love by day " + pat("lovebomb").first_day, card: "chat-card" } },
+    { id: "live_ok", w: -2, text: "You had a live video call and they matched their photos" },
+    { id: "aligned", w: -1, text: "Several independent details check out (name, job, mutual friends)" },
   ];
   const maxScore = CHECKS.filter((c) => c.w > 0).reduce((a, c) => a + c.w, 0);
+  const suggestions = () => CHECKS.map((c) => ({ c, hint: c.auto && c.auto() })).filter((x) => x.hint);
+  const scoreNow = () => CHECKS.reduce((a, c) => a + (state.checks[c.id] ? c.w : 0), 0);
 
   function renderChecks() {
     const box = $("checks"); box.textContent = "";
@@ -480,361 +369,244 @@ const DATA = /*__CATFISH_DATA__*/null;
       const hint = c.auto && c.auto();
       const input = el("input", { type: "checkbox", id: "chk-" + c.id });
       input.checked = !!state.checks[c.id];
-      input.addEventListener("change", () => { state.checks[c.id] = input.checked; updateScore(); renderChecks(); });
+      input.addEventListener("change", () => { state.checks[c.id] = input.checked; update(); });
       box.append(el("label", { class: "check", for: "chk-" + c.id }, input,
-        el("span", null, c.text, hint && !input.checked ? el("span", { class: "auto", text: "Suggested: " + hint }) : null),
-        el("span", { class: "w " + (c.w > 0 ? "pos" : "neg"), text: (c.w > 0 ? "+" : "") + c.w })));
+        el("span", null, c.text, hint ? el("span", { class: "auto" }, (input.checked ? "Found: " : "Suggested: ") + hint.text + ". ",
+          el("a", { href: "#" + hint.card, text: "See why" })) : null),
+        el("span", { class: "w " + (c.w > 0 ? "pos" : "neg"), "data-tip": c.w > 0 ? "Adds " + c.w + " to the score" : "Takes " + -c.w + " off the score", text: (c.w > 0 ? "+" : "−") + Math.abs(c.w) })));
     });
   }
-  function scoreNow() { return CHECKS.reduce((a, c) => a + (state.checks[c.id] ? c.w : 0), 0); }
-  function updateScore() {
-    const s = scoreNow();
-    let v, sub, col;
-    if (s <= 0) { v = "Low concern"; sub = "Nothing strong so far. Keep verifying."; col = "var(--good)"; }
-    else if (s <= 2) { v = "Some caution"; sub = "Ask for a live video call before going further."; col = "var(--warn)"; }
-    else if (s <= 4) { v = "High risk"; sub = "Pause. Don't share money, photos, or personal details."; col = "var(--bad)"; }
-    else { v = "Very likely a scam"; sub = "Stop engaging, keep your evidence, and report the profile."; col = "var(--bad)"; }
-    $("score").textContent = s;
-    $("verdict").textContent = v; $("verdict").style.color = col;
-    $("verdict-sub").textContent = sub;
-    const g = $("gauge"); g.style.setProperty("--pct", Math.max(0, Math.min(100, (s / maxScore) * 100 * 2.2))); g.style.setProperty("--col", col);
-    const k = $("kpi-score"); if (k) { k.textContent = s; k.style.color = col; }
-    const ks = $("kpi-score-sub"); if (ks) ks.textContent = v;
-    state.score = s; state.verdict = v; // read by the all-cases overview
-    save();
-  }
-  $("reset").addEventListener("click", () => { state.checks = {}; renderChecks(); updateScore(); });
 
-  // ---------- kpis
+  // ---------- summary: verdict, reasons, next step
+  function reasons() {
+    const out = [];
+    const add = (level, text, card) => out.push({ level, text, card });
+    for (const l of linked) add("bad", "Shares " + l.matches.map((m) => m.kind).filter((v, i, a) => a.indexOf(v) === i).join(", ") + " with your case \"" + l.title + "\"", "linked-card");
+    for (const c of cross) if (c.level !== "info") add(c.level, c.text.split(". ")[0], "cross-card");
+    for (const s of (chat ? chat.signals : [])) if (s.level === "bad") add("bad", s.text.split(". ")[0], "chat-card");
+    for (const o of sentAll) for (const s of o.signals || []) if (s.level === "bad") add("bad", (o.domain || o.file || o.address || o.iban || "Item") + ": " + s.text.split(". ")[0], "sent-card");
+    if (aiFlagged.length) add("bad", plural(aiFlagged.length, "photo") + (aiFlagged.length === 1 ? " carries" : " carry") + " a label saying the image is AI-made", "photos-card");
+    if (isVoip) add("warn", "Their phone number is an app (internet) number", "contact-card");
+    for (const s of [...((email || {}).flags || []), ...((phone || {}).flags || [])]) if (s.level === "bad") add("bad", s.text.split(". ")[0], "contact-card");
+    for (const i of storyMiss) add("warn", i.title + ": no record found", "story-card");
+    return out.sort((a, b) => LEVEL_RANK[b.level] - LEVEL_RANK[a.level]);
+  }
+  function update() {
+    const s = scoreNow();
+    const ticked = CHECKS.filter((c) => state.checks[c.id]);
+    const sug = suggestions();
+    const pending = sug.filter((x) => !state.checks[x.c.id]);
+    const v = verdict(s, ticked.some((c) => c.w >= 2), ticked.length, pending.length);
+    $("summary-card").dataset.level = v.level;
+    $("score").textContent = s;
+    $("verdict").textContent = v.label;
+    $("verdict-sub").textContent = v.sub;
+    $("gauge").style.setProperty("--pct", Math.max(0, Math.min(100, (s / maxScore) * 220)));
+    const k = $("kpi-score"); if (k) { k.textContent = s; k.parentNode.classList.toggle("alert", v.level === "bad"); }
+    const ks = $("kpi-score-sub"); if (ks) ks.textContent = v.label;
+    const act = $("summary-actions"); act.textContent = "";
+    if (pending.length) act.append(el("a", { class: "btn sm", href: "#checklist-card", text: "Review " + plural(pending.length, "suggestion") }),
+      el("button", { type: "button", class: "sm", "data-tip": "Only do this once you've looked at the evidence for each one",
+        onclick: () => { if (confirm("Tick all " + pending.length + " suggested items? Only do this if you've looked at the evidence for each.")) { for (const x of pending) state.checks[x.c.id] = true; update(); } } }, "Tick all suggested"));
+    Object.assign(state, { score: s, verdict: v.key, label: v.label, level: v.level, ticked: ticked.length, pending: pending.length });
+    save();
+    renderChecks();
+  }
+  function renderReasons() {
+    const list = reasons().slice(0, 4);
+    const box = $("reasons");
+    if (!list.length) { box.append(el("li", null, badge("info", "Nothing flagged"), el("span", { text: "The automatic checks found no serious problems in what you gave them. The more you add, the more they can check." }))); return; }
+    for (const r of list) box.append(el("li", null, badge(r.level, r.level === "bad" ? "Serious" : "Caution"), el("a", { href: "#" + r.card, text: r.text })));
+  }
+  $("reset").addEventListener("click", () => { if (confirm("Clear every tick in the checklist?")) { state.checks = {}; update(); } });
+
+  // ---------- kpis (each tile jumps to its section)
   function kpi(label, value, sub, opts) {
     opts = opts || {};
-    return el("div", { class: "kpi" + (opts.alert ? " alert" : "") }, el("div", { class: "label", text: label }),
+    return el("a", { class: "kpi" + (opts.alert ? " alert" : ""), href: "#" + opts.card }, el("div", { class: "label", text: label }),
       el("div", { class: "value" + (opts.small ? " small" : ""), text: value, id: opts.id }),
       el("div", { class: "sub", text: sub || "", id: opts.subId }));
   }
   const localImgs = images.filter((i) => !i.url).length;
-  const ranAny = acc.ran && (acc.ran.sherlock || acc.ran.maigret);
-  const both = acc.rows.filter((r) => r.sources.length > 1).length;
-  const phoneType = phone ? (phone.parsed || phone.twilio ? phone.type : "Unparsed") : "–";
+  const ranAny = acc.ran && (acc.ran.sherlock || acc.ran.maigret || acc.ran.socialscan);
+  const multi = acc.rows.filter((r) => r.sources.length > 1).length;
   $("kpis").append(
-    kpi("Photos", String(images.length), aiFlagged.length ? aiFlagged.length + " with AI markers" : localImgs + " local · " + (images.length - localImgs) + " by URL", { alert: aiFlagged.length > 0 }),
-    kpi("Username hits", ranAny ? String(acc.rows.length) : "–", ranAny ? both + " confirmed by both · " + handles.length + " handle(s)" : "No username search run"),
-    kpi("Email services", email ? (email.probe_ran ? String(email.services.length) : "–") : "–", email ? (email.probe_ran ? "Registered accounts found" : "Probe not run") : "No email given"),
-    kpi("Phone", phoneType, phone ? ((phone.twilio && phone.twilio.caller_name) || [phone.region, phone.carrier].filter(Boolean).join(" · ") || "No carrier data") : "No phone given", { small: true, alert: phone && phone.voip }),
-    kpi("Linked cases", String(linked.length), linked.length ? "Shared evidence found" : "Checked against " + (D.other_cases || 0) + " other case(s)", { alert: linked.length > 0 }),
-    kpi("Red-flag score", "0", "", { id: "kpi-score", subId: "kpi-score-sub" }),
+    kpi("Photos", String(images.length), aiFlagged.length ? aiFlagged.length + " with an AI label" : images.length ? localImgs + " saved · " + (images.length - localImgs) + " by link" : "None added yet", { alert: aiFlagged.length > 0, card: "photos-card" }),
+    kpi("Accounts found", ranAny ? fmtNum(acc.rows.length) : "–", ranAny ? multi + " found by 2+ tools · " + plural(handles.length, "handle") : "No username search yet", { card: "accounts-card" }),
+    kpi("Email", email ? (email.probe_ran ? plural(email.services.length, "site") : "Checked") : "–", email ? (email.probe_ran ? "where the address has an account" : "Site check not run") : "No email given", { card: "contact-card", small: true, alert: hasLevel([email], "bad") }),
+    kpi("Phone", phone ? (phone.parsed || phone.twilio ? phone.type : "Not readable") : "–", phone ? ([phone.region, phone.carrier].filter(Boolean).join(" · ") || "No carrier data") : "No phone given", { small: true, alert: isVoip, card: "contact-card" }),
+    kpi("Linked cases", String(linked.length), linked.length ? "Share evidence with this one" : "Compared with " + plural(D.other_cases || 0, "other case"), { alert: linked.length > 0, card: linked.length ? "linked-card" : "summary-card" }),
+    kpi("Your score", "0", "", { id: "kpi-score", subId: "kpi-score-sub", card: "checklist-card" }),
   );
 
   // ---------- linked cases
+  const KIND = { photo: "Photo", phone: "Phone", email: "Email", username: "Username", profile: "Profile", account: "Accounts", wallet: "Wallet", bank: "Bank", link: "Link", document: "Document", script: "Script", name: "Name" };
   function renderLinked() {
     if (!linked.length) return;
     $("linked-card").hidden = false;
-    const icon = { photo: "Photo", phone: "Phone", email: "Email", username: "Username", profile: "Profile", account: "Accounts", wallet: "Wallet", bank: "Bank", link: "Link" };
     for (const l of linked) {
       $("linked").append(el("div", { class: "linked" },
         el("div", null,
           el("div", { class: "who" }, l.title, l.platform ? el("span", { class: "hint", text: " · " + l.platform }) : null),
           el("ul", null, l.matches.map((m) => el("li", null,
-            el("span", { class: "badge " + (m.strength === "strong" ? "bad" : "warn"), text: icon[m.kind] || m.kind }), el("span", { text: m.text }))))),
-        el("a", { class: "btn sm", href: l.href, text: "Open case →" })));
+            badge(m.strength === "strong" ? "bad" : "warn", KIND[m.kind] || m.kind, m.strength === "strong" ? "Strong evidence the cases are connected" : "Suggestive, not conclusive"),
+            el("span", null, m.text, m.a ? [" ", el("a", { href: "#photo-" + encodeURIComponent(m.a), text: "this photo" }), " · ", el("a", { href: l.href + "#photo-" + encodeURIComponent(m.b), text: "theirs" })] : null))))),
+        el("a", { class: "btn sm", href: l.href + "#linked-card", text: "Open case →" })));
     }
+  }
+
+  // ---------- cross checks
+  function renderCross() {
+    if (!cross.length) return;
+    $("cross-card").hidden = false;
+    $("cross").append(signalList(cross));
   }
 
   // ---------- photos
   const SEARCH = [
-    { name: "Lens", page: "https://lens.google.com/", byUrl: (u) => "https://lens.google.com/uploadbyurl?url=" + encodeURIComponent(u) },
+    { name: "Google Lens", page: "https://lens.google.com/", byUrl: (u) => "https://lens.google.com/uploadbyurl?url=" + encodeURIComponent(u) },
     { name: "Bing", page: "https://www.bing.com/visualsearch", byUrl: (u) => "https://www.bing.com/images/search?view=detailv2&iss=sbi&q=imgurl:" + encodeURIComponent(u) },
     { name: "Yandex", page: "https://yandex.com/images/", byUrl: (u) => "https://yandex.com/images/search?rpt=imageview&url=" + encodeURIComponent(u) },
     { name: "TinEye", page: "https://tineye.com/", byUrl: (u) => "https://tineye.com/search?url=" + encodeURIComponent(u) },
   ];
-  const AI_BADGE = { bad: ["bad", "AI markers"], warn: ["warn", "Possible AI"] };
+  const AI_BADGE = { bad: ["bad", "AI label", "The file carries a label or settings left by an AI image tool"], warn: ["warn", "Possible AI", "Weaker signs of AI. An automated estimate; it can be wrong"] };
+  const ORIGIN = { found: "found online", video: "video frame", provided: "original" };
   function renderPhotos() {
     const box = $("photos"); box.textContent = "";
-    if (!images.length) { box.append(el("div", { class: "empty", text: "No photos yet. Re-run with --images <folder> or --image-url <url>." })); return; }
-    const linkedFiles = new Set(linked.flatMap((l) => l.matches.filter((m) => m.kind === "photo").map((m) => m.a)));
+    if (!images.length) { box.append(empty("No photos yet. Add the ones they sent you. Your earlier results are kept.", D.command + " --images 'C:\\Users\\you\\Downloads\\their-photos'")); return; }
+    const linkedBy = {};
+    for (const l of linked) for (const m of l.matches) if (m.kind === "photo") linkedBy[m.a] = { href: l.href + "#photo-" + encodeURIComponent(m.b), title: l.title };
     const grid = el("div", { class: "photos" });
     for (const im of images) {
       const status = state.photos[im.file] || "";
-      const card = el("div", { class: "photo" + (status === "match" ? " status-match" : status === "clean" ? " status-clean" : "") });
-      const src = im.url ? safeUrl(im.src) : im.src;
-      const badge = AI_BADGE[im.ai_level];
+      const card = el("div", { class: "photo" + (status === "match" || status === "stock" ? " status-match" : status === "clean" ? " status-clean" : ""), id: "photo-" + encodeURIComponent(im.file) });
+      const src = im.url ? safeUrl(im.thumb) : im.thumb;
+      const b = AI_BADGE[im.ai_level];
+      const img = (cls, alt) => src ? el("img", { src, alt, class: cls, loading: "lazy", decoding: "async", referrerpolicy: "no-referrer",
+        onerror: (e) => e.target.replaceWith(el("div", { class: "empty", style: "height:100%;display:grid;place-items:center;border-radius:0", text: "Preview unavailable" })) }) : null;
       const frames = el("div", { class: "frames" + (im.flipped ? "" : " single") },
-        el("div", { class: "frame" },
-          src ? el("img", { src, alt: im.file, loading: "lazy", referrerpolicy: "no-referrer",
-            onerror: (e) => { e.target.replaceWith(el("div", { class: "empty", style: "height:100%;display:grid;place-items:center;border-radius:0", text: "Preview unavailable" })); } }) : null,
-          el("span", { class: "tag", text: im.origin === "found" ? "found online" : im.origin === "video" ? "video frame" : "original" }),
-          badge ? el("span", { class: "badge ai-tag " + badge[0], text: badge[1] }) : null),
-        im.flipped ? el("div", { class: "frame" }, el("img", { src: im.flipped, alt: "mirrored " + im.file, loading: "lazy" }), el("span", { class: "tag", text: "mirrored" })) : null);
+        el("div", { class: "frame" }, img("", im.file), el("span", { class: "tag", text: ORIGIN[im.origin] || "original" }), b ? el("span", { class: "badge ai-tag " + b[0], "data-tip": b[2], text: b[1] }) : null),
+        im.flipped ? el("div", { class: "frame" }, img("mirror", "Mirrored copy of " + im.file), el("span", { class: "tag", "data-tip": "A flipped copy. Scammers flip stolen photos so image search misses them", text: "mirrored" })) : null);
       const body = el("div", { class: "body" });
-      body.append(el("div", null, el("div", { class: "name", text: im.file }),
-        im.sha256 ? el("div", { class: "hash", title: "SHA-256", text: im.sha256.slice(0, 24) + "… · " + fmtBytes(im.bytes) }) : null));
-      if (linkedFiles.has(im.file)) body.append(el("div", { class: "flag bad" }, el("span", { text: "This photo appears in another case" })));
-      if (im.exif.length) body.append(el("dl", { class: "kv" }, im.exif.flatMap((f) => [el("dt", { text: f.label }), el("dd", { text: f.value })])));
-      if (im.flags.length) body.append(flagList(im.flags));
+      body.append(el("div", { class: "name" }, el("span", { text: im.file }), el("span", { class: "hint xs", text: fmtBytes(im.bytes) })));
+      if (linkedBy[im.file]) body.append(el("div", { class: "flag bad" }, el("span", null, "This photo also appears in your case \"" + linkedBy[im.file].title + "\". ", el("a", { href: linkedBy[im.file].href, text: "Show it there" }))));
+      if (im.exif.length) body.append(el("details", { class: "more" }, el("summary", { "data-tip": "Details the camera or editing app saved inside the photo file", text: "Details saved in the file (" + im.exif.length + ")" }), factList(im.exif)));
+      if (im.flags.length) body.append(signalList(im.flags));
 
       if (im.ai && im.ai.length) {
         const model = im.ai.find((s) => s.model_pct != null);
-        const det = el("details", im.ai_level !== "info" ? { open: true } : null, el("summary", { text: "AI-generated check" }));
-        if (model) det.append(el("div", { class: "hint", style: "font-size:12px" }, "Detector model" + (D.ai_model ? " (" + D.ai_model + ")" : "") + ": " + model.model_pct + "%",
-          el("div", { class: "meter" }, el("i", { style: "width:" + model.model_pct + "%;background:var(--" + (model.model_pct >= 85 ? "bad" : model.model_pct >= 60 ? "warn" : "info") + ")" }))));
-        det.append(flagList(im.ai.filter((s) => s.model_pct == null), "margin-top:8px"));
+        const det = el("details", { class: "more", open: im.ai_level !== "info" }, el("summary", { text: "AI-generated check" }));
+        if (model) det.append(el("div", { class: "hint xs", "data-tip": "An automated estimate from a detector model. It misses newer generators and sometimes flags filtered real photos" },
+          "Detector model" + (D.ai_model ? " (" + D.ai_model + ")" : "") + ": " + model.model_pct + "%",
+          el("div", { class: "meter" }, el("i", { style: "width:" + model.model_pct + "%;background:var(--" + (model.model_pct >= 60 ? "warn" : "info") + ")" }))));
+        det.append(signalList(im.ai.filter((s) => s.model_pct == null), "margin-top:8px"));
         body.append(det);
       }
 
+      const direct = im.url && safeUrl(im.url);
+      const howto = el("div", { class: "howto", hidden: true });
       const row = el("div", { class: "search-row" });
       for (const s of SEARCH) {
-        const direct = im.url && safeUrl(im.url);
-        row.append(el("a", { class: "btn sm", href: direct ? s.byUrl(im.url) : s.page, target: "_blank", rel: "noopener noreferrer",
-          onclick: () => { if (!direct) copy(im.win_path, "Path copied. Paste it into " + s.name + "'s upload dialog."); } }, s.name));
+        row.append(el("a", { class: "btn sm ext", href: direct ? s.byUrl(im.url) : s.page, target: "_blank", rel: "noopener noreferrer",
+          "data-tip": direct ? "Searches " + s.name + " for this image" : im.win_path ? "Opens " + s.name + " and copies this photo's location, ready to paste" : "Opens " + s.name + ". Upload the photo from the case's images folder",
+          onclick: () => {
+            if (direct) return;
+            if (im.win_path) copy(im.win_path, "the photo's location");
+            howto.textContent = ""; howto.hidden = false;
+            howto.append(el("b", { text: "In the " + s.name + " tab:" }), el("ol", null,
+              el("li", { text: "Click the camera or upload button, then choose a file." }),
+              el("li", { text: im.win_path ? "Paste (Ctrl+V) into the file name box and press Enter. The location is already copied." : "Pick " + im.file + " from the case's images folder." }),
+              el("li", { text: "Look for the same face under a different name, on a stock site, or on a model's page." })));
+          } }, s.name));
       }
-      if (im.win_path) row.append(el("button", { type: "button", class: "sm", onclick: () => copy(im.win_path, "Original path copied") }, "Copy path"));
-      if (im.win_path_flipped) row.append(el("button", { type: "button", class: "sm", onclick: () => copy(im.win_path_flipped, "Mirrored path copied") }, "Copy mirrored"));
-      body.append(row);
+      if (im.win_path) row.append(el("button", { type: "button", class: "sm", "data-tip": "Copy this photo's location on your computer", onclick: () => copy(im.win_path, "the photo's location") }, "Copy location"));
+      if (im.win_path_flipped) row.append(el("button", { type: "button", class: "sm", "data-tip": "Copy the flipped copy's location, to search that too", onclick: () => copy(im.win_path_flipped, "the mirrored copy's location") }, "Copy mirrored"));
+      body.append(row, howto);
 
-      const sel = el("select", { "aria-label": "Search result for " + im.file },
-        ...[["", "Not searched yet"], ["clean", "Searched: no matches elsewhere"], ["same", "Found, same name/person"], ["match", "Found under a DIFFERENT name"], ["stock", "Found as stock / model / AI image"]]
+      const sel = el("select", { "aria-label": "What the image search showed for " + im.file },
+        ...[["", "Not searched yet"], ["clean", "Searched: no matches elsewhere"], ["same", "Found, with the same name"], ["match", "Found under a different name"], ["stock", "Found as a stock, model or AI image"]]
           .map(([v, t]) => { const o = el("option", { value: v, text: t }); if (v === status) o.selected = true; return o; }));
       sel.addEventListener("change", () => {
         state.photos[im.file] = sel.value;
-        if (sel.value === "match" || sel.value === "stock") state.checks.photo_other = true;
-        renderPhotos(); renderChecks(); updateScore();
+        // These two ticks follow the photo results, in both directions.
+        state.checks.photo_other = images.some((x) => state.photos[x.file] === "match");
+        state.checks.photo_stock = images.some((x) => state.photos[x.file] === "stock") || (state.checks.photo_stock && aiFlagged.length > 0);
+        renderPhotos(); update();
       });
       body.append(sel);
       card.append(frames, body);
       grid.append(card);
     }
     box.append(grid);
+    if (location.hash.startsWith("#photo-")) { const t = document.getElementById(location.hash.slice(1)); if (t) t.scrollIntoView(); }
   }
 
   // ---------- accounts
+  const TOOL_TIP = "A tool that checks many websites for an account with this username";
   function renderAccounts() {
     const box = $("accounts");
     const ran = acc.ran || {};
-    $("acct-hint").textContent = handles.length
-      ? handles.length + " handle(s) · Sherlock " + (ran.sherlock ? "✓" : "not run") + " · Maigret " + (ran.maigret ? "✓" : "not run")
-      : "";
+    $("acct-hint").textContent = handles.length ? plural(handles.length, "handle") + " searched" + (ran.maigret ? "" : " (quick scan)") : "";
     if (!acc.rows.length) {
-      box.append(el("div", { class: "empty", text: handles.length ? (ranAny ? "No public accounts found for these handles." : "Username tools didn't produce results. Check the run log below.") : "No username given. Re-run with --username." }));
+      box.append(handles.length
+        ? empty(ranAny ? "No public accounts found for " + (handles.length === 1 ? "this handle" : "these handles") + ". Scammers often use fresh handles, and so do private people." : "The username search didn't finish. Open the run log at the bottom of the page to see why.")
+        : empty("No username yet. Add their handle from the app or from Instagram, Snapchat or Telegram.", D.command + " --username theirhandle"));
       return;
     }
     let handle = "";
-    const seg = el("div", { class: "seg", role: "group", "aria-label": "Filter by handle" });
+    const segBox = el("div", { class: "seg", style: "margin-bottom:12px", role: "group", "aria-label": "Show accounts for one handle" });
     function segBtn(value, label, n, variant) {
-      const b = el("button", { type: "button", class: "sm", "aria-pressed": String(value === handle) }, label, " ", el("span", { class: "n", text: n }),
-        variant ? el("span", { class: "badge info", text: "variant" }) : null);
-      b.addEventListener("click", () => { handle = value; seg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); draw(); });
+      const b = el("button", { type: "button", class: "sm", "aria-pressed": String(value === handle) }, label, " ", el("span", { class: "hint xs", text: fmtNum(n) }),
+        variant ? badge("info", "Variant", "A close spelling of their username that was also searched") : null);
+      b.addEventListener("click", () => { handle = value; segBox.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); draw(); });
       return b;
     }
-    seg.append(segBtn("", "All handles", acc.rows.length));
-    for (const h of handles) seg.append(segBtn(h.name.toLowerCase(), "@" + h.name, h.hits, h.variant));
-    if (handles.length > 1) box.append(seg);
+    segBox.append(segBtn("", "All handles", acc.rows.length));
+    for (const h of handles) segBox.append(segBtn(h.name.toLowerCase(), "@" + h.name, h.hits, h.variant));
+    if (handles.length > 1) box.append(segBox);
 
-    const filter = el("input", { type: "search", placeholder: "Filter by site or tag…", "aria-label": "Filter accounts" });
-    const onlyBoth = el("input", { type: "checkbox", id: "only-both" });
-    const onlyStar = el("input", { type: "checkbox", id: "only-star" });
+    const filter = el("input", { type: "search", placeholder: "Filter by site…", "aria-label": "Filter accounts by site" });
+    const only2 = el("button", { type: "button", class: "sm", "aria-pressed": "false", "data-tip": "Accounts that two separate tools found, which are less likely to be false hits", text: "Found by 2+ tools" });
+    const onlyStar = el("button", { type: "button", class: "sm", "aria-pressed": "false", text: "★ Starred" });
     const count = el("span", { class: "hint" });
-    box.append(el("div", { class: "toolbar" }, filter,
-      el("label", { class: "hint", for: "only-both" }, onlyBoth, " Found by both"),
-      el("label", { class: "hint", for: "only-star" }, onlyStar, " Starred"), count));
+    for (const b of [only2, onlyStar]) b.addEventListener("click", () => { b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true")); draw(); });
+    box.append(el("div", { class: "toolbar" }, filter, only2, onlyStar, count));
     const tbody = el("tbody");
-    box.append(el("div", { class: "table-wrap" }, el("table", null,
-      el("thead", null, el("tr", null, el("th", { text: "" }), el("th", { text: "Site" }), handles.length > 1 ? el("th", { text: "Handle" }) : null, el("th", { text: "Profile" }), el("th", { text: "Found by" }))), tbody)));
-    box.append(el("p", { class: "hint", style: "margin:10px 0 0", text: "★ = looks like the same person (same photos, bio, or location). A matching handle alone proves nothing: lots of people share usernames." }));
+    const showHandle = handles.length > 1;
+    box.append(el("div", { class: "table-wrap" }, el("table", { "aria-label": "Accounts found for their usernames" },
+      el("thead", null, el("tr", null, el("th", { scope: "col" }, el("span", { class: "sr", text: "Starred" })), el("th", { scope: "col", text: "Site" }),
+        showHandle ? el("th", { scope: "col", text: "Handle" }) : null, el("th", { scope: "col", text: "Profile" }), el("th", { scope: "col", text: "Found by" }))), tbody)));
+    box.append(el("p", { class: "hint", style: "margin:10px 0 0", text: "A matching handle alone proves little: many people share usernames. Stars are your own bookmarks for accounts that look like the same person (same photos, bio or location). They don't change the score." }));
 
+    // Rows are built once and shown or hidden, so filtering 300+ rows stays instant.
+    const rows = acc.rows.map((r) => {
+      const star = el("button", { type: "button", class: "star", "aria-label": "Star " + r.site, "aria-pressed": "false", text: "☆" });
+      const tr = el("tr", null,
+        el("td", null, star),
+        el("td", null, el("div", { text: r.site }), r.tags.length ? el("div", { class: "hint xs", text: r.tags.slice(0, 4).join(", ") }) : null),
+        showHandle ? el("td", { class: "mono", text: "@" + (r.username || "?") }) : null,
+        el("td", { class: "url" }, extLink(r.url)),
+        el("td", null, r.sources.map((s) => el("span", { class: "badge info", style: "margin:0 4px 2px 0", "data-tip": TOOL_TIP, text: s }))));
+      const paint = () => { const on = !!state.starred[r.url]; star.textContent = on ? "★" : "☆"; star.setAttribute("aria-pressed", String(on)); tr.classList.toggle("starred", on); };
+      star.addEventListener("click", () => { if (state.starred[r.url]) delete state.starred[r.url]; else state.starred[r.url] = true; paint(); save(); if (onlyStar.getAttribute("aria-pressed") === "true") draw(); });
+      paint();
+      tbody.append(tr);
+      return { r, tr, text: (r.site + " " + r.url + " " + r.tags.join(" ")).toLowerCase() };
+    });
+    const none = el("tr", { hidden: true }, el("td", { colspan: "5", class: "hint", text: "Nothing matches the filter." }));
+    tbody.append(none);
     function draw() {
-      const q = filter.value.trim().toLowerCase();
-      tbody.textContent = "";
+      const q = filter.value.trim().toLowerCase(), two = only2.getAttribute("aria-pressed") === "true", st = onlyStar.getAttribute("aria-pressed") === "true";
       let shown = 0;
-      for (const r of acc.rows) {
-        const starred = !!state.starred[r.url];
-        if (handle && (r.username || "").toLowerCase() !== handle) continue;
-        if (onlyBoth.checked && r.sources.length < 2) continue;
-        if (onlyStar.checked && !starred) continue;
-        if (q && !(r.site + " " + r.url + " " + r.tags.join(" ")).toLowerCase().includes(q)) continue;
-        shown++;
-        const star = el("button", { type: "button", class: "star", "aria-pressed": String(starred), title: "Mark as likely the same person", text: starred ? "★" : "☆" });
-        star.addEventListener("click", () => { if (starred) delete state.starred[r.url]; else state.starred[r.url] = true; save(); draw(); });
-        const u = safeUrl(r.url);
-        tbody.append(el("tr", { class: starred ? "starred" : "" },
-          el("td", null, star),
-          el("td", null, el("div", { text: r.site }), r.tags.length ? el("div", { class: "hint", style: "font-size:11px", text: r.tags.slice(0, 4).join(", ") }) : null),
-          handles.length > 1 ? el("td", { class: "mono", text: "@" + (r.username || "?") }) : null,
-          el("td", { class: "url" }, u ? el("a", { href: u, target: "_blank", rel: "noopener noreferrer", text: r.url }) : r.url),
-          el("td", null, r.sources.map((s) => el("span", { class: "badge " + (r.sources.length > 1 ? "accent" : "info"), style: "margin:0 4px 2px 0", text: s })))));
+      for (const x of rows) {
+        const show = (!handle || (x.r.username || "").toLowerCase() === handle) && (!two || x.r.sources.length > 1) && (!st || state.starred[x.r.url]) && (!q || x.text.includes(q));
+        x.tr.hidden = !show; if (show) shown++;
       }
-      count.textContent = shown + " of " + acc.rows.length;
-      if (!shown) tbody.append(el("tr", null, el("td", { colspan: "5", class: "hint", text: "Nothing matches the filter." })));
+      none.hidden = shown > 0;
+      count.textContent = fmtNum(shown) + " of " + fmtNum(acc.rows.length);
     }
-    filter.addEventListener("input", draw); onlyBoth.addEventListener("change", draw); onlyStar.addEventListener("change", draw);
+    filter.addEventListener("input", draw);
     draw();
-  }
-
-  // ---------- story
-  const factList = (facts) => facts && facts.length ? el("dl", { class: "kv" }, facts.flatMap((f) => [el("dt", { text: f.label }), el("dd", null, safeUrl(f.value) ? el("a", { href: f.value, target: "_blank", rel: "noopener noreferrer", text: f.value }) : f.value)])) : null;
-  const pills = (links) => links && links.length ? el("div", { class: "pill-links" }, links.filter((l) => safeUrl(l.url)).map((l) => el("a", { href: l.url, target: "_blank", rel: "noopener noreferrer", text: l.label }))) : null;
-  function renderStory() {
-    if (!story || !(story.items || []).length) return;
-    $("story-card").hidden = false;
-    $("story-hint").textContent = [story.occupation, story.employer].filter(Boolean).join(" at ");
-    const badge = { found: ["good", "Records found"], not_found: ["warn", "No record found"], manual: ["info", "Check by hand"], error: ["info", "Lookup failed"] };
-    for (const it of story.items) {
-      const b = badge[it.status] || badge.manual;
-      $("story").append(el("div", { class: "item" + (it.level === "warn" ? " warn" : "") },
-        el("div", { class: "head" }, el("span", { class: "title", text: it.title }), el("span", { class: "badge " + (it.status === "not_found" && it.level !== "warn" ? "info" : b[0]), text: b[1] })),
-        el("p", { class: "detail", text: it.detail }),
-        it.results.length ? el("ul", { class: "results" }, it.results.map((r) => el("li", null,
-          safeUrl(r.url) ? el("a", { href: r.url, target: "_blank", rel: "noopener noreferrer", text: r.label }) : r.label, r.sub ? el("div", { class: "sub", text: r.sub }) : null))) : null,
-        pills(it.links)));
-    }
-  }
-
-  // ---------- conversation
-  function hourChart(hours) {
-    const root = el("div", { class: "viz-root" });
-    let mode = hours.theirs ? "theirs" : "mine";
-    const title = el("div", { class: "viz-title" });
-    const head = el("div", { class: "viz-head" }, title);
-    if (hours.theirs) {
-      const seg = el("div", { class: "seg", style: "margin:0", role: "group", "aria-label": "Clock used for the chart" });
-      for (const [m, label] of [["theirs", "Their claimed time"], ["mine", "My time"]]) {
-        const b = el("button", { type: "button", class: "sm", "aria-pressed": String(m === mode), text: label });
-        b.addEventListener("click", () => { mode = m; seg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); draw(); });
-        seg.append(b);
-      }
-      head.append(seg);
-    }
-    const bars = el("div", { class: "bars", role: "img" });
-    const axis = el("div", { class: "axis", "aria-hidden": "true" }, Array.from({ length: 24 }, (_, h) => el("span", { text: h % 3 === 0 ? String(h).padStart(2, "0") : "" })));
-    const tbody = el("tbody");
-    const table = el("details", { style: "margin-top:8px" }, el("summary", { class: "hint", style: "font-weight:400", text: "Show as table" }),
-      el("div", { class: "table-wrap", style: "margin-top:8px" }, el("table", null, el("thead", null, el("tr", null, el("th", { text: "Hour" }), el("th", { text: "Messages" }))), tbody)));
-    function draw() {
-      const data = mode === "theirs" ? hours.theirs : hours.mine;
-      const zone = mode === "theirs" ? hours.their_zone : hours.my_zone;
-      const max = Math.max(1, ...data), total = data.reduce((a, b) => a + b, 0);
-      title.textContent = "Messages from them by hour of day (" + zone + ")";
-      bars.textContent = ""; tbody.textContent = "";
-      bars.setAttribute("aria-label", "Bar chart of " + total + " messages by hour of day, " + zone);
-      if (mode === "theirs") bars.append(el("div", { class: "night", style: "left:calc(100% / 24);width:calc(100% / 24 * 4)" }, el("span", { text: "1–5am there" })));
-      data.forEach((n, h) => {
-        const label = String(h).padStart(2, "0") + ":00–" + String(h).padStart(2, "0") + ":59 · " + n + " message" + (n === 1 ? "" : "s");
-        bars.append(el("div", { class: "col", tabindex: "0", "aria-label": label }, el("div", { class: "bar", style: "height:" + (n / max) * 100 + "%" }), el("span", { class: "tip", text: label })));
-        tbody.append(el("tr", null, el("td", { text: String(h).padStart(2, "0") + ":00" }), el("td", { text: String(n) })));
-      });
-    }
-    draw();
-    root.append(head, bars, axis, table);
-    return root;
-  }
-  function renderChat() {
-    if (!D.chat) return;
-    $("chat-card").hidden = false;
-    const box = $("chat");
-    if (D.chat.error) { box.append(el("div", { class: "empty", text: D.chat.error })); return; }
-    $("chat-hint").textContent = "Analysing messages from \"" + chat.them + "\" (" + chat.them_how + ")";
-    box.append(el("div", { class: "stats" },
-      el("span", null, el("b", { text: String(chat.count) }), " messages"), el("span", null, el("b", { text: String(chat.their_count) }), " from them"),
-      el("span", null, el("b", { text: String(chat.days) }), " day(s)"), el("span", null, fmtDate(chat.first).split(",")[0] + " → " + fmtDate(chat.last).split(",")[0])));
-    if (chat.signals.length) box.append(flagList(chat.signals, "margin-bottom:16px"));
-    if (chat.hours && chat.their_count) box.append(hourChart(chat.hours));
-
-    if (chat.review) {
-      box.append(el("div", { class: "sub-title", text: "Review by Claude" }));
-      const r = chat.review;
-      if (r.error) box.append(el("div", { class: "empty", text: r.error }));
-      else {
-        const cls = { low: "good", moderate: "warn", high: "bad", very_high: "bad" }[r.risk_level] || "info";
-        const list = (title, arr, fn) => arr && arr.length ? [el("h4", { text: title }), el("ul", null, arr.map((x) => el("li", null, fn ? fn(x) : x)))] : null;
-        box.append(el("div", { class: "review" },
-          el("div", { style: "margin-bottom:8px" }, el("span", { class: "badge " + cls, text: "Risk: " + String(r.risk_level).replace("_", " ") }), r.model ? el("span", { class: "hint", style: "font-size:12px", text: "  " + r.model }) : null),
-          el("p", { text: r.summary }),
-          list("Tactics seen", r.tactics, (t) => [el("b", { text: t.name + ": " }), "“" + t.quote + "”"]),
-          list("Things that don't add up", r.inconsistencies), list("In their favour", r.in_their_favour), list("What to do next", r.next_steps)));
-      }
-    }
-    if (chat.patterns.length) {
-      box.append(el("div", { class: "sub-title", text: "Patterns in their messages" }));
-      for (const p of chat.patterns) {
-        box.append(el("details", { class: "pattern", open: p.level === "bad" ? true : null },
-          el("summary", null, el("span", { class: "badge " + p.level, text: p.count + "×" }), p.label, el("span", { class: "n", text: "first on day " + p.first_day })),
-          p.examples.map((x) => el("blockquote", null, el("time", { text: fmtDate(x.at) }), x.text))));
-      }
-    } else box.append(el("p", { class: "hint", text: "No scam-pattern keywords in their messages." }));
-    if (chat.scripts.length) {
-      box.append(el("div", { class: "sub-title", text: "Search for reused scripts" }),
-        el("p", { class: "hint", style: "margin:0 0 8px", text: "Scammers copy and paste. If one of these sentences shows up word for word on a scam-report site, that settles it." }),
-        el("div", { class: "items" }, chat.scripts.map((sc) => el("div", { class: "item" }, el("div", { style: "font-size:13px;margin-bottom:6px", text: "“" + sc.text + "”" }), pills([{ label: "Search exact phrase", url: sc.url }])))));
-    }
-  }
-
-  // ---------- what they sent
-  function sentItem(title, chainOrSub, o, extra) {
-    const lvl = (o.signals || []).some((x) => x.level === "bad") ? " bad" : (o.signals || []).some((x) => x.level === "warn") ? " warn" : "";
-    return el("div", { class: "item" + lvl },
-      el("div", { class: "head" }, el("span", { class: "title mono", text: title }), chainOrSub ? el("span", { class: "badge info", text: chainOrSub }) : null),
-      extra || null, factList(o.facts || o.fields), flagList(o.signals, "margin:8px 0"), pills(o.links));
-  }
-  function renderSent() {
-    if (!(sentLinks.length || wallets.length || ibans.length || documents.length || mrz)) return;
-    $("sent-card").hidden = false;
-    const box = $("sent");
-    const group = (title, nodes) => { if (nodes.length) box.append(el("div", { class: "sub-title", style: box.childNodes.length ? "" : "margin-top:0", text: title }), el("div", { class: "items" }, nodes)); };
-    const wb = Object.fromEntries((D.wayback || []).map((w) => [w.url, w]));
-    group("Links", sentLinks.map((l) => {
-      const w = wb[l.domain];
-      const o = Object.assign({}, l, { facts: (l.facts || []).concat(w ? [{ label: "First archived", value: w.first ? w.first + " (" + w.age + ")" : "Never archived" }] : []) });
-      return sentItem(l.domain || l.input, l.hops && l.hops.length > 1 ? "short link" : "", o, l.input !== l.domain ? el("p", { class: "detail", text: l.input + (l.final !== l.input && l.hops.length > 1 ? " → " + l.final : "") }) : null);
-    }));
-    group("Crypto wallets", wallets.map((w) => sentItem(w.address, w.chain, w)));
-    group("Bank accounts", ibans.map((i) => sentItem(i.iban, i.country, i)));
-    group("Documents", documents.map((d) => sentItem(d.file, "", d)));
-    if (mrz) group("Passport / ID machine-readable zone", [sentItem(mrz.type || "MRZ", mrz.type ? (mrz.valid ? "check digits OK" : "check digits FAIL") : "", mrz)]);
-  }
-
-  // ---------- email / phone
-  function renderEmail() {
-    const box = $("email");
-    if (!email) { box.append(el("div", { class: "empty", text: "No email given. Re-run with --email." })); return; }
-    box.append(el("dl", { class: "kv" }, el("dt", { text: "Address" }), el("dd", { class: "mono", text: email.address }), el("dt", { text: "Domain" }), el("dd", { text: email.domain })));
-    if (!email.probe_ran) {
-      box.append(el("p", { class: "hint", text: "Service check not run. Add --email-probe to see which sites this address is registered on (Holehe, signup-endpoint checks only)." }));
-    } else if (!email.services.length) {
-      box.append(el("p", { class: "hint", text: "Holehe found no registered services. Brand-new or throwaway addresses often look like this." }));
-    } else {
-      box.append(el("h3", { style: "margin-top:14px", text: "Registered on (" + email.services.length + ")" }),
-        el("div", { style: "display:flex;flex-wrap:wrap;gap:6px" }, email.services.map((s) => el("span", { class: "badge accent", title: [s.domain, s.recovery && "recovery: " + s.recovery, s.phone && "phone: " + s.phone].filter(Boolean).join(" · "), text: s.name || s.domain }))));
-    }
-    if (email.facts && email.facts.length) box.append(el("div", { class: "sub-block" }, factList(email.facts)));
-    const f = flagList(email.flags, "margin-top:12px"); if (f) box.append(f);
-    if (D.headers) {
-      box.append(el("div", { class: "sub-block" }, el("h3", { text: "Headers of an email they sent" }), factList(D.headers.facts), flagList(D.headers.signals, "margin-top:10px"),
-        D.headers.hops && D.headers.hops.length ? el("details", { style: "margin-top:8px" }, el("summary", { class: "hint", style: "font-weight:400", text: "Mail server hops (" + D.headers.hops.length + ")" }),
-          D.headers.hops.map((h) => el("div", { class: "mono", style: "margin-top:6px", text: h }))) : null));
-    }
-  }
-  function renderPhone() {
-    const box = $("phone");
-    if (!phone) { box.append(el("div", { class: "empty", text: "No phone given. Re-run with --phone." })); return; }
-    $("phone-src").textContent = phone.twilio ? "Offline + Twilio Lookup" : "Offline analysis";
-    if (phone.parsed) {
-      const rows = [["Number", phone.international], ["Valid", phone.valid ? "Yes" : "No"], ["Type", phone.type], ["Country", phone.region + (phone.location ? " · " + phone.location : "")],
-        ["Carrier", phone.carrier || "Unknown"], ["Time zone", (phone.timezones || []).join(", ")]];
-      box.append(el("dl", { class: "kv" }, rows.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { text: v || "–" })])));
-    } else {
-      box.append(el("dl", { class: "kv" }, el("dt", { text: "Input" }), el("dd", { text: phone.input })));
-    }
-    if (phone.twilio) {
-      const t = phone.twilio;
-      const voipCls = t.raw_type === "nonFixedVoip" ? "bad" : t.raw_type === "fixedVoip" ? "warn" : t.raw_type === "mobile" ? "good" : "info";
-      box.append(el("div", { class: "sub-block" }, el("h3", { text: "Twilio Lookup" }),
-        el("dl", { class: "kv" },
-          el("dt", { text: "Line type" }), el("dd", null, el("span", { class: "badge " + voipCls, text: t.line_type })),
-          el("dt", { text: "Caller name" }), el("dd", { text: t.caller_name || "Not on file" }),
-          t.caller_type ? [el("dt", { text: "Caller type" }), el("dd", { text: t.caller_type })] : null,
-          el("dt", { text: "Carrier" }), el("dd", { text: t.carrier || "–" }))));
-    }
-    if (phone.facts && phone.facts.length) box.append(el("div", { class: "sub-block" }, factList(phone.facts)));
-    const f = flagList(phone.flags, "margin-top:12px"); if (f) box.append(f);
   }
 
   // ---------- profile details (shown under the username table)
@@ -842,41 +614,242 @@ const DATA = /*__CATFISH_DATA__*/null;
     const profiles = D.profiles || [];
     const pw = (D.wayback || []).filter((w) => C.profile_url && w.url === C.profile_url);
     if (!profiles.length && !pw.length) return;
-    const box = $("accounts");
-    box.append(el("div", { class: "sub-title", text: "Profile details" }), el("div", { class: "items" },
-      profiles.map((p) => el("div", { class: "item" + ((p.signals || []).some((x) => x.level === "warn") ? " warn" : "") },
-        el("div", { class: "head" }, el("span", { class: "title" }, p.platform + " · ", safeUrl(p.url) ? el("a", { href: p.url, target: "_blank", rel: "noopener noreferrer", text: "@" + p.handle }) : "@" + p.handle),
-          p.image ? el("span", { class: "badge accent", text: "photo saved for search" }) : null),
-        factList(p.facts), flagList(p.signals, "margin-top:8px"))),
-      pw.map((w) => el("div", { class: "item" + (w.first ? "" : " warn") }, el("div", { class: "head" }, el("span", { class: "title", text: "Dating profile history" })),
-        el("p", { class: "detail", text: w.first ? "First archived by the Wayback Machine on " + w.first + " (" + w.age + ")." : "The Wayback Machine has never archived this profile. Normal for app profiles; suspicious for a public page that claims to be years old." }),
-        w.link ? pills([{ label: "Open oldest copy", url: w.link }]) : null))));
+    $("accounts").append(el("div", { class: "sub-title", text: "Profile details" }), el("div", { class: "items" },
+      profiles.map((p) => el("div", { class: "item " + levelOf(p.signals) },
+        el("div", { class: "head" }, el("span", { class: "title" }, p.platform + " · ", extLink(p.url, "@" + p.handle)),
+          p.image ? el("a", { class: "badge info", href: "#photo-" + encodeURIComponent(p.image), "data-tip": "Its profile picture was saved to the photos above, so you can search it too", text: "Photo saved ↑" }) : null),
+        factList(p.facts), signalList(p.signals, "margin-top:8px"))),
+      pw.map((w) => el("div", { class: "item" }, el("div", { class: "head" }, el("span", { class: "title", text: "Dating profile history" })),
+        el("p", { class: "detail", text: w.first ? "First saved by the Wayback Machine on " + fmtDay(w.first) + " (" + w.age + ")." : "The Wayback Machine has never saved this profile. That is normal for app profiles." }),
+        w.link ? pills([{ label: "Open the oldest copy", url: w.link }]) : null))),
+      el("p", { class: "caution", text: "Accounts found by username may belong to someone else who uses the same handle. Don't contact them." }));
   }
 
-  // ---------- links, log, evidence
-  function renderLinks() {
-    const box = $("links");
-    for (const g of D.links || []) {
-      box.append(el("div", null, el("h3", { text: g.title }),
-        el("ul", null, g.links.map((l) => { const u = safeUrl(l.url); return el("li", null, u ? el("a", { href: u, target: "_blank", rel: "noopener noreferrer", text: l.label }) : l.label); }))));
+  // ---------- story
+  function renderStory() {
+    if (!story || !(story.items || []).length) return;
+    $("story-card").hidden = false;
+    $("story-hint").textContent = [story.occupation, story.employer].filter(Boolean).join(" at ");
+    const B = { found: ["info", "Same-name records exist", "People with this name are registered. That is not confirmation it is them"], not_found: ["warn", "No record found", "Nothing under this exact spelling"], manual: ["info", "Check by hand", "There is no automatic lookup for this"] };
+    for (const it of story.items) {
+      const b = B[it.status] || B.manual;
+      $("story").append(el("div", { class: "item" + (it.level === "warn" ? " warn" : "") },
+        el("div", { class: "head" }, el("span", { class: "title", text: it.title }), badge(it.status === "not_found" && it.level !== "warn" ? "info" : b[0], b[1], b[2])),
+        el("p", { class: "detail", text: it.detail }),
+        it.results.length ? el("ul", { class: "results" }, it.results.map((r) => el("li", null, extLink(r.url, r.label), r.sub ? el("div", { class: "sub", text: r.sub }) : null))) : null,
+        pills(it.links)));
     }
   }
+
+  // ---------- conversation
+  function hourChart(hours) {
+    const root = el("div");
+    let mode = hours.theirs ? "theirs" : "mine";
+    const title = el("div", { class: "viz-title" });
+    const head = el("div", { class: "viz-head" }, title);
+    if (hours.theirs) {
+      const seg = el("div", { class: "seg", role: "group", "aria-label": "Clock used for the chart" });
+      for (const [m, label] of [["theirs", "Their stated time zone"], ["mine", "My time"]]) {
+        const b = el("button", { type: "button", class: "sm", "aria-pressed": String(m === mode), text: label });
+        b.addEventListener("click", () => { mode = m; seg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); draw(); });
+        seg.append(b);
+      }
+      head.append(seg);
+    }
+    const bars = el("div", { class: "bars", role: "group" });
+    const axis = el("div", { class: "axis", "aria-hidden": "true" }, Array.from({ length: 24 }, (_, h) => el("span", { text: h % 3 === 0 ? String(h).padStart(2, "0") : "" })));
+    const tbody = el("tbody");
+    const table = el("details", { class: "more", style: "margin-top:8px" }, el("summary", { text: "Show as a table" }),
+      el("div", { class: "table-wrap", style: "margin-top:8px" }, el("table", { "aria-label": "Messages by hour" }, el("thead", null, el("tr", null, el("th", { scope: "col", text: "Hour" }), el("th", { scope: "col", text: "Messages" }))), tbody)));
+    function draw() {
+      const data = mode === "theirs" ? hours.theirs : hours.mine;
+      const zone = mode === "theirs" ? hours.their_zone : hours.my_zone;
+      const max = Math.max(1, ...data), total = data.reduce((a, b) => a + b, 0);
+      title.textContent = "Their messages by hour of day (" + zone + " time)";
+      bars.textContent = ""; tbody.textContent = "";
+      bars.setAttribute("aria-label", "Bar chart: " + plural(total, "message") + " by hour of day, " + zone + " time");
+      if (mode === "theirs") bars.append(el("div", { class: "night", style: "left:calc(100% / 24);width:calc(100% / 24 * 4)" }, el("span", { text: "1–5am there" })));
+      data.forEach((n, h) => {
+        const hh = String(h).padStart(2, "0"), label = hh + ":00 to " + hh + ":59 · " + plural(n, "message");
+        bars.append(el("div", { class: "col", tabindex: "0", role: "img", "aria-label": label, "data-tip": label }, el("div", { class: "bar", style: "height:" + (n / max) * 100 + "%" })));
+        tbody.append(el("tr", null, el("td", { text: hh + ":00" }), el("td", { text: fmtNum(n) })));
+      });
+    }
+    draw();
+    root.append(head, bars, axis, el("p", { class: "hint xs", style: "margin:6px 0 0", text: "Times assume the chat was exported on a device set to " + hours.my_zone + " time." + (hours.inferred_label ? " Their quiet hours suggest a clock around " + hours.inferred_label + ", give or take 2 hours." : "") }), table);
+    return root;
+  }
+  function renderChat() {
+    if (!D.chat) return;
+    $("chat-card").hidden = false;
+    const box = $("chat");
+    if (D.chat.error) { box.append(empty(D.chat.error)); return; }
+    if (D.chat.needs_them) {
+      const names = Object.entries(D.chat.senders || {});
+      box.append(el("div", { class: "flag warn" }, el("span", { text: D.chat.needs_them + " Tell the tool which one is the person you're checking, then it will analyse their messages only." })),
+        el("div", { class: "items", style: "margin-top:12px" }, names.map(([n, c]) => el("div", { class: "item" }, el("div", { class: "head" }, el("span", { class: "title", text: n }), el("span", { class: "hint", text: plural(c, "message") })),
+          el("code", { class: "mono" }, D.command + " --chat-them \"" + n + "\" ", copyBtn(D.command + " --chat-them \"" + n + "\"", "command"))))));
+      return;
+    }
+    $("chat-hint").textContent = "Analysing messages from \"" + chat.them + "\" (" + chat.them_how + ")";
+    box.append(el("div", { class: "stats" },
+      el("span", null, el("b", { text: fmtNum(chat.count) }), " messages"), el("span", null, el("b", { text: fmtNum(chat.their_count) }), " from them"),
+      el("span", null, el("b", { text: fmtNum(chat.days) }), chat.days === 1 ? " day" : " days"), el("span", { text: fmtDay(chat.first) + " to " + fmtDay(chat.last) })));
+    if (chat.signals.length) box.append(signalList(chat.signals, "margin-bottom:16px"));
+    if (chat.hours && chat.their_count) box.append(hourChart(chat.hours));
+
+    if (chat.review) {
+      box.append(el("div", { class: "sub-title", text: "Review by Claude" }));
+      const r = chat.review;
+      if (r.error) box.append(empty(r.error));
+      else {
+        const cls = { low: "good", moderate: "warn", high: "bad", very_high: "bad" }[r.risk_level] || "info";
+        const list = (title, arr, fn) => arr && arr.length ? [el("h3", { text: title }), el("ul", null, arr.map((x) => el("li", null, fn ? fn(x) : x)))] : null;
+        box.append(el("div", { class: "review" },
+          el("div", { style: "margin-bottom:8px" }, badge(cls, "Risk: " + String(r.risk_level).replace("_", " "), "An AI model's reading of the conversation. Treat it as a second opinion, not a ruling"), r.model ? el("span", { class: "hint xs", text: "  " + r.model }) : null),
+          el("p", { text: r.summary }),
+          list("Tactics seen", r.tactics, (t) => [el("b", { text: t.name + ": " }), "“" + t.quote + "”"]),
+          list("Things that don't add up", r.inconsistencies), list("In their favour", r.in_their_favour), list("What to do next", r.next_steps)));
+      }
+    }
+    if (chat.patterns.length) {
+      box.append(el("div", { class: "sub-title", text: "Keyword matches in their messages" }),
+        el("p", { class: "hint", style: "margin:0 0 8px", text: "These are word matches, so read each quote: an innocent message can match." }));
+      for (const p of chat.patterns) {
+        box.append(el("details", { class: "pattern", open: p.level === "bad" },
+          el("summary", null, badge(p.level, p.count + "×"), p.label, el("span", { class: "n", text: "first on day " + p.first_day })),
+          p.examples.map((x) => el("blockquote", null, el("span", { class: "when", text: fmtDateTime(x.at) + " · message " + fmtNum(x.n) + " of " + fmtNum(chat.count) }), x.text))));
+      }
+    } else box.append(el("p", { class: "hint", text: "No scam keywords in their messages. That alone doesn't clear them." }));
+    const found = chat.found || {};
+    const kinds = [["links", "Links"], ["wallets", "Crypto wallets"], ["emails", "Email addresses"], ["phones", "Phone numbers"], ["ibans", "Bank accounts"]].filter(([k]) => (found[k] || []).length);
+    if (kinds.length) {
+      box.append(el("div", { class: "sub-title", text: "Things they wrote in the chat" }),
+        el("p", { class: "hint", style: "margin:0 0 8px" }, "Links and wallets are checked automatically under ", el("a", { href: "#sent-card", text: "what they sent" }), ". Other emails and numbers can be checked in a run of their own."),
+        el("dl", { class: "kv" }, kinds.flatMap(([k, label]) => [el("dt", { text: label }), el("dd", null, found[k].map((x) => el("div", { class: "mono" }, x.value, " ", copyBtn(x.value, label.toLowerCase()), el("span", { class: "hint xs", text: "  " + fmtDay(x.at) }))))])));
+    }
+    if (chat.scripts.length) {
+      box.append(el("div", { class: "sub-title", text: "Search for reused scripts" }),
+        el("p", { class: "hint", style: "margin:0 0 8px", text: "Scammers copy and paste. One of these sentences turning up word for word on a scam-report site is strong evidence the text is a reused script." }),
+        el("div", { class: "items" }, chat.scripts.map((sc) => el("div", { class: "item" }, el("div", { style: "font-size:13px;margin-bottom:6px", text: "“" + sc.text + "”" }), pills([{ label: "Search for this exact sentence", url: sc.url }])))));
+    }
+  }
+
+  // ---------- what they sent
+  function sentItem(title, tag, o, extra, copyWhat) {
+    const lvl = levelOf(o.signals);
+    return el("div", { class: "item " + (lvl === "info" ? "" : lvl) },
+      el("div", { class: "head" }, el("span", { class: "title mono" }, title, copyWhat ? copyBtn(title.replace(/\s+/g, copyWhat === "account number" ? "" : " "), copyWhat) : null,
+        o.source === "chat" ? badge("info", "From the chat", "They wrote this in the chat, so it was checked automatically") : null), tag ? badge("info", tag) : null),
+      extra || null, factList(o.facts || o.fields), signalList(o.signals, "margin:8px 0"), pills(o.links));
+  }
+  function renderSent() {
+    if (!sentAll.length) return;
+    $("sent-card").hidden = false;
+    const box = $("sent");
+    const group = (title, nodes) => { if (nodes.length) box.append(el("div", { class: "sub-title", style: box.childNodes.length ? "" : "margin-top:0", text: title }), el("div", { class: "items" }, nodes)); };
+    const wb = Object.fromEntries((D.wayback || []).map((w) => [w.url, w]));
+    group("Links", sentLinks.map((l) => {
+      const w = wb[l.domain];
+      const o = Object.assign({}, l, { facts: (l.facts || []).concat(w ? [{ label: "First saved by the Wayback Machine", value: w.first ? fmtDay(w.first) + " (" + w.age + ")" : "Never" }] : []) });
+      return sentItem(l.domain || l.input, l.hops && l.hops.length > 1 ? "Short link" : "", o,
+        l.input !== l.domain ? el("p", { class: "detail", text: l.input + (l.final !== l.input && l.hops.length > 1 ? " → " + l.final : "") }) : null);
+    }));
+    group("Crypto wallets", wallets.map((w) => sentItem(w.address, w.chain, w, null, "wallet address")));
+    group("Bank accounts", ibans.map((i) => sentItem(i.iban, i.country, i, null, "account number")));
+    group("Documents", documents.map((d) => sentItem(d.file, "", d)));
+    if (mrz) group("Passport or ID code lines", [sentItem(mrz.type || "Code lines", mrz.type ? (mrz.valid ? "Checks add up" : "Checks don't add up") : "", mrz)]);
+  }
+
+  // ---------- timeline
+  function renderTimeline() {
+    const t = D.timeline || [];
+    if (t.length < 3) return;
+    $("timeline-card").hidden = false;
+    for (const e of t) $("timeline").append(el("li", { class: e.anchor ? "anchor" : e.flag === "new" ? "new" : "" }, el("span", { class: "d", text: fmtDay(e.date) }),
+      el("span", null, e.what, e.flag === "new" ? [" ", badge("warn", "Just before you met", "Created within 30 days before the first message")] : null)));
+  }
+
+  // ---------- email / phone
+  function renderEmail() {
+    const box = $("email");
+    if (!email) { box.append(empty("No email yet. Add it if they've given you one.", D.command + " --email them@example.com")); return; }
+    box.append(el("dl", { class: "kv" }, el("dt", { text: "Address" }), el("dd", { class: "mono" }, email.address, " ", copyBtn(email.address, "email")), el("dt", { text: "Provider" }), el("dd", { text: email.domain })));
+    if (!email.probe_ran) {
+      box.append(el("p", { class: "hint" }, "To see which sites this address has an account on, add --email-probe. ", copyBtn(D.command + " --email-probe", "command")));
+    } else if (!email.services.length) {
+      box.append(el("p", { class: "hint", text: "No accounts found on the sites checked. Brand-new or throwaway addresses often look like this." }));
+    } else {
+      box.append(el("h3", { style: "margin-top:14px", text: "Has an account on (" + email.services.length + ")" }),
+        el("div", { style: "display:flex;flex-wrap:wrap;gap:6px" }, email.services.map((s) => badge("info", s.name || s.domain, s.domain || null))));
+      const hints = email.services.filter((s) => s.recovery || s.phone);
+      if (hints.length) box.append(el("dl", { class: "kv", style: "margin-top:10px" }, hints.flatMap((s) => [el("dt", { text: s.name + " recovery hint" }), el("dd", { class: "mono", text: [s.recovery, s.phone].filter(Boolean).join(" · ") })])));
+    }
+    if (email.facts && email.facts.length) box.append(el("div", { class: "sub-block" }, factList(email.facts)));
+    const f = signalList(email.flags, "margin-top:12px"); if (f) box.append(f);
+    if (D.headers) {
+      box.append(el("div", { class: "sub-block" }, el("h3", { text: "The email they sent you" }), factList(D.headers.facts), signalList(D.headers.signals, "margin-top:10px"),
+        D.headers.hops && D.headers.hops.length ? el("details", { class: "more", style: "margin-top:8px" }, el("summary", { "data-tip": "The servers the email passed through, first to last", text: "Route the email took (" + D.headers.hops.length + " steps)" }),
+          D.headers.hops.map((h) => el("div", { class: "mono", style: "margin-top:6px", text: h }))) : null));
+    }
+  }
+  function renderPhone() {
+    const box = $("phone");
+    if (!phone) { box.append(empty("No phone number yet. Add it if you have one.", D.command + " --phone \"+1 415 555 0132\"")); return; }
+    $("phone-src").textContent = phone.twilio ? "Number analysis + paid lookup" : "Number analysis";
+    if (phone.parsed) {
+      const rows = [["Number", phone.international], ["Type", phone.type], ["Registered in", [phone.location, phone.region].filter(Boolean).join(" · ")],
+        ["Carrier", phone.carrier || "Unknown"], ["Time zone", (phone.timezones || []).join(", ")]];
+      box.append(el("dl", { class: "kv" }, rows.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", null, v || "–", k === "Number" ? [" ", copyBtn(phone.e164, "phone number")] : null)])));
+    } else {
+      box.append(el("dl", { class: "kv" }, el("dt", { text: "You entered" }), el("dd", { text: phone.input })));
+    }
+    if (phone.twilio) {
+      const t = phone.twilio;
+      const cls = t.raw_type === "nonFixedVoip" ? "warn" : "info";
+      box.append(el("div", { class: "sub-block" }, el("h3", { text: "Phone company lookup (Twilio)" }),
+        el("dl", { class: "kv" },
+          el("dt", { text: "Line type" }), el("dd", null, badge(cls, t.line_type)),
+          el("dt", { text: "Name on file" }), el("dd", { text: t.caller_name || "None" }),
+          t.caller_type ? [el("dt", { text: "Listed as" }), el("dd", { text: t.caller_type })] : null,
+          el("dt", { text: "Carrier" }), el("dd", { text: t.carrier || "–" }))));
+    }
+    if (phone.facts && phone.facts.length) box.append(el("div", { class: "sub-block" }, factList(phone.facts)));
+    const f = signalList(phone.flags, "margin-top:12px"); if (f) box.append(f);
+  }
+
+  // ---------- quick searches (collapsed groups; lookups about real people kept apart)
+  function renderLinks() {
+    const groups = D.links || [];
+    const draw = (box, list, open) => { for (const g of list) box.append(el("details", { open: open && list.indexOf(g) < 4 }, el("summary", { text: g.title + " (" + g.links.length + ")" }),
+      el("ul", null, g.links.map((l) => el("li", null, extLink(l.url, l.label)))))); };
+    draw($("links"), groups.filter((g) => !g.advanced), innerWidth > 640);
+    const adv = groups.filter((g) => g.advanced);
+    if (adv.length) { $("advanced").hidden = false; draw($("links-adv"), adv, false); }
+  }
   function renderLog() {
-    const tb = $("log");
-    const cls = { ok: "good", error: "bad", skipped: "info" };
-    if (!(D.log || []).length) tb.append(el("tr", null, el("td", { colspan: "4", class: "hint", text: "No tool runs recorded." })));
-    for (const r of D.log || []) {
-      tb.append(el("tr", null, el("td", { text: r.tool }), el("td", null, el("span", { class: "badge " + (cls[r.status] || "info"), text: r.status })),
-        el("td", { text: r.seconds ? r.seconds + "s" : "–" }), el("td", { class: "hint", text: r.detail + (r.at ? " · " + fmtDate(r.at) : "") })));
+    const cls = { ok: "good", error: "bad", skipped: "info" }, word = { ok: "Done", error: "Failed", skipped: "Skipped" };
+    const fill = (tb, rows, name) => {
+      if (!rows.length) tb.append(el("tr", null, el("td", { colspan: "4", class: "hint", text: "Nothing recorded." })));
+      for (const r of rows) tb.append(el("tr", null, el("td", { text: r[name] }), el("td", null, badge(cls[r.status] || "info", word[r.status] || r.status)),
+        el("td", { text: fmtSecs(r.seconds) }), el("td", { class: "hint", text: (r.detail || "") + (r.at ? " · " + fmtDateTime(r.at) : "") })));
+    };
+    fill($("log"), D.log || [], "tool"); fill($("lookups"), D.lookups || [], "name");
+    if (D.network_down) $("lookups").parentNode.parentNode.before(el("div", { class: "flag warn", style: "margin-bottom:10px" }, el("span", { text: "The internet couldn't be reached during the last run, so the online lookups were skipped. Run it again when you're connected." })));
+    for (const r of D.evidence || []) $("evidence").append(el("tr", null, el("td", { class: "mono", text: r.file }), el("td", { class: "mono" }, r.sha256, " ", copyBtn(r.sha256, "fingerprint")), el("td", { text: fmtBytes(r.bytes) })));
+  }
+
+  // ---------- jump bar: only sections that are showing, with a dot where something is serious
+  function renderJump() {
+    const defs = [["linked-card", "Linked cases", linked.length > 0], ["cross-card", "Doesn't add up", cross.some((c) => c.level === "bad")], ["photos-card", "Photos", aiFlagged.length > 0],
+      ["accounts-card", "Usernames", false], ["story-card", "Their story", false], ["chat-card", "Conversation", !!(pat("money") || pat("investment"))],
+      ["sent-card", "What they sent", hasLevel(sentAll, "bad")], ["timeline-card", "Timeline", false],
+      ["contact-card", "Email & phone", hasLevel([email, phone, D.headers], "bad")], ["links-card", "Quick searches", false]];
+    for (const [id, label, alert] of defs) {
+      const node = $(id);
+      if (!node || node.hidden) continue;
+      $("jump").append(el("a", { href: "#" + id }, label, alert ? [el("span", { class: "dot", "aria-hidden": "true" }), el("span", { class: "sr", text: " (has a serious warning)" })] : null));
     }
-    const lk = $("lookups");
-    if (!(D.lookups || []).length) lk.append(el("tr", null, el("td", { colspan: "4", class: "hint", text: "No online lookups recorded." })));
-    for (const r of D.lookups || []) {
-      lk.append(el("tr", null, el("td", { text: r.name }), el("td", null, el("span", { class: "badge " + (cls[r.status] || "info"), text: r.status })),
-        el("td", { text: r.seconds != null ? r.seconds + "s" : "–" }), el("td", { class: "hint", text: r.detail || "" })));
-    }
-    const ev = $("evidence");
-    for (const r of D.evidence || []) ev.append(el("tr", null, el("td", { class: "mono", text: r.file }), el("td", { class: "mono", text: r.sha256 }), el("td", { text: fmtBytes(r.bytes) })));
   }
 
   // ---------- notes + export
@@ -888,29 +861,20 @@ const DATA = /*__CATFISH_DATA__*/null;
     const out = {
       case: C, exported: new Date().toISOString(), score: scoreNow(), verdict: $("verdict").textContent,
       checklist: CHECKS.filter((c) => state.checks[c.id]).map((c) => ({ item: c.text, weight: c.w })),
+      suggested_not_ticked: suggestions().filter((x) => !state.checks[x.c.id]).map((x) => x.c.text),
       photos: Object.fromEntries(Object.entries(state.photos).filter(([, v]) => v)),
-      starred_accounts: Object.keys(state.starred), linked_cases: linked.map((l) => ({ id: l.id, matches: l.matches.map((m) => m.text) })),
-      notes: state.notes,
+      starred_accounts: Object.keys(state.starred), contradictions: cross.map((c) => c.text),
+      linked_cases: linked.map((l) => ({ id: l.id, matches: l.matches.map((m) => m.text) })), notes: state.notes,
     };
     const blob = new Blob([JSON.stringify(out, null, 2)], { type: "application/json" });
     const a = el("a", { href: URL.createObjectURL(blob), download: (C.id || "case") + "-review.json" });
     document.body.append(a); a.click(); a.remove();
-    toast("Review exported. Save it next to the case folder.");
+    toast("Review exported. Keep it with the case folder");
   });
 
-  // ---------- jump bar: only sections that are showing, with a dot where something is red
-  function renderJump() {
-    const defs = [["linked-card", "Linked cases", linked.length > 0], ["photos-card", "Photos", aiFlagged.length > 0], ["accounts-card", "Usernames", false],
-      ["story-card", "Their story", !!(storyMiss && storyMiss.length)], ["chat-card", "Conversation", !!(pat("money") || pat("investment"))],
-      ["sent-card", "What they sent", !!sentBad], ["contact-card", "Email & phone", !!(phone && phone.voip)], ["links-card", "Quick searches", false]];
-    for (const [id, label, alert] of defs) {
-      const node = $(id);
-      if (!node || node.hidden) continue;
-      $("jump").append(el("a", { href: "#" + id }, label, alert ? el("span", { class: "dot", title: "Has a red flag" }) : null));
-    }
-  }
-
-  renderLinked(); renderPhotos(); renderAccounts(); renderProfiles(); renderStory(); renderChat(); renderSent(); renderEmail(); renderPhone(); renderLinks(); renderLog(); renderJump(); renderChecks(); updateScore();
+  renderLinked(); renderCross(); renderPhotos(); renderAccounts(); renderProfiles(); renderStory(); renderChat(); renderSent(); renderTimeline();
+  renderEmail(); renderPhone(); renderLinks(); renderLog(); renderJump(); renderReasons(); update();
+  glossarize(document.querySelector("main"));
 })();
 </script>
 </body>

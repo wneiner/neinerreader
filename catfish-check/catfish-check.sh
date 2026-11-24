@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # catfish-check: free, consent-based dating-profile verification toolkit for WSL / Linux.
 #
-#   ./catfish-check.sh setup [--with-ai]
-#   ./catfish-check.sh twilio-setup      save Twilio Lookup credentials (optional, ~1 cent per check)
-#   ./catfish-check.sh run --case NAME [--username U ...] [--email E] [--phone P] [options]
-#   ./catfish-check.sh report NAME|--all rebuild dashboards from saved results
+#   ./catfish-check.sh                   guided mode: answers a few questions, then runs the check
+#   ./catfish-check.sh setup [--with-ai] install the tools (run this once)
+#   ./catfish-check.sh run NAME [flags]  check a profile, or add to a case you already have
+#   ./catfish-check.sh open NAME         open a case dashboard in your browser
 #   ./catfish-check.sh compare           cross-check every case and open the overview page
-#   ./catfish-check.sh open NAME         open a case dashboard in your Windows browser
 #   ./catfish-check.sh list              list cases
+#   ./catfish-check.sh report NAME|--all rebuild dashboards from saved results
+#   ./catfish-check.sh twilio-setup      save Twilio Lookup credentials (optional, about 2 cents a check)
+#   ./catfish-check.sh doctor            show what is installed
 #
 # Only checks public information. It never logs in, never scrapes behind a login,
 # and never sends anything to the person being checked.
@@ -19,10 +21,11 @@ CASES_HOME="${CATFISH_HOME:-$HOME/catfish-cases}"
 TOOLS_HOME="${CATFISH_TOOLS:-$HOME/.local/share/catfish-check}"
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}/catfish-check"
 VENV="$TOOLS_HOME/venv"
+SELF="./$(basename "$0")"
 export PATH="$HOME/.local/bin:$PATH"
 
-c_bold=$'\e[1m'; c_red=$'\e[31m'; c_green=$'\e[32m'; c_yellow=$'\e[33m'; c_off=$'\e[0m'
-[[ -t 1 ]] || { c_bold=; c_red=; c_green=; c_yellow=; c_off=; }
+c_bold=$'\e[1m'; c_dim=$'\e[2m'; c_red=$'\e[31m'; c_green=$'\e[32m'; c_yellow=$'\e[33m'; c_off=$'\e[0m'
+[[ -t 1 ]] || { c_bold=; c_dim=; c_red=; c_green=; c_yellow=; c_off=; }
 
 info()  { printf '%s==>%s %s\n' "$c_bold" "$c_off" "$*"; }
 ok()    { printf '  %s✓%s %s\n' "$c_green" "$c_off" "$*"; }
@@ -32,49 +35,78 @@ have()  { command -v "$1" >/dev/null 2>&1; }
 
 is_wsl() { grep -qi microsoft /proc/version 2>/dev/null; }
 
+RUN_FLAGS="--case --username --variants --email --phone --region --name --location --platform --profile-url --images
+--image-url --occupation --employer --their-timezone --my-timezone --link --wallet --iban --document --mrz --video
+--email-headers --chat --chat-them --chat-me --llm --offline --email-probe --twilio --ai-model --quick --refresh --no-open"
+
 usage() {
-  sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
   cat <<'EOF'
 
-run options:
-  --case NAME          case name (required); results go to ~/catfish-cases/NAME
-  --username U         handle to check (repeatable: --username a --username b)
-  --variants           also check spelling variants of each handle (. _ - swaps, digits dropped)
-  --email E            email address to research
-  --phone P            phone number, ideally with country code (+14155550123)
-  --region CC          default country for numbers without +code (default: US)
-  --name "N"           name the person claims
-  --location "L"       location they claim
-  --platform P         where you met (Hinge, Tinder, Instagram...)
-  --profile-url URL    public profile link
-  --images PATH        image file or folder (repeatable; Windows paths like C:\... work)
-  --image-url URL      public image URL for one-click reverse search (repeatable)
+The basics (everything is optional except the case name):
+  --username U         their handle (repeat for more than one)
+  --phone P            their phone number, with country code if you know it (+14155550123)
+  --email E            their email address
+  --name "N"           the name they gave you
+  --location "L"       where they say they live ("Houston, TX" or "Paris, France")
+  --images PATH        a photo or a folder of photos (Windows paths like C:\... work)
+  --chat FILE          exported chat (WhatsApp .txt, Telegram result.json)
+
+See every option:  ./catfish-check.sh run --help
+EOF
+}
+
+usage_run() {
+  cat <<'EOF'
+./catfish-check.sh run NAME [flags]      NAME is what you want to call this check, e.g. hinge-mark.
+Running it again with the same NAME adds to the case and keeps earlier results.
+
+Who they say they are
+  --name "N"           the name they gave you
+  --location "L"       where they say they live ("Houston, TX" or "Paris, France")
   --occupation "JOB"   job they claim (doctor, pilot, army, oil rig engineer, broker...)
   --employer "CO"      company or organisation they say they work for
-  --their-timezone TZ  where they say they are, as an IANA zone (America/Chicago)
-  --link URL           a link they sent you (repeatable). It is never opened
+  --platform P         where you met (Hinge, Tinder, Instagram...)
+  --profile-url URL    public profile link
+  --their-timezone TZ  their time zone, as an IANA name (America/Chicago)
+
+How you reach them
+  --username U         their handle (repeatable)
+  --variants           also check close spellings of each handle
+  --phone P            phone number, ideally with country code (+14155550123)
+  --region CC          country to assume for numbers without one (default: US)
+  --email E            email address
+
+What they sent you
+  --images PATH        photo or folder of photos (repeatable; Windows paths work)
+  --image-url URL      public image URL (repeatable)
+  --video FILE         video; frames are extracted and treated as photos (repeatable)
+  --chat FILE          exported chat (WhatsApp .txt, Telegram result.json)
+  --chat-them NAME     their name as it appears in the chat export
+  --chat-me NAME       your name as it appears in the chat export
+  --my-timezone TZ     time zone of the device that exported the chat (default: this computer's)
+  --link URL           a link they sent (repeatable). It is never opened
   --wallet ADDR        crypto address they gave you (repeatable)
   --iban IBAN          bank account they gave you (repeatable)
   --document FILE      PDF or image of a document they sent (repeatable)
-  --mrz "L1|L2"        the two machine-readable lines at the bottom of a passport photo
-  --video FILE         video they sent; frames are extracted and treated as photos (repeatable)
+  --mrz "L1|L2"        the two code lines at the bottom of a passport photo page
   --email-headers FILE raw headers or .eml of an email they sent you
-  --chat FILE          exported chat (WhatsApp .txt, Telegram result.json)
-  --chat-them NAME     their name as it appears in the chat export
-  --llm                have Claude review the chat (sends it to the Anthropic API; needs a key)
-  --offline            skip every online lookup in the extra checks
-  --email-probe        also run Holehe (which sites an email is registered on,
-                       signup endpoints only; password-reset modules disabled)
-  --twilio             Twilio Lookup: caller name + real VoIP detection (~$0.01-0.02)
-  --ai-model           run a local AI-image detector model (needs setup --with-ai)
+
+Extra checks
+  --twilio             real line type and caller name for the phone (about 2 cents; needs twilio-setup)
+  --email-probe        which sites the email is registered on (Holehe; password-reset checks disabled)
+  --ai-model           local AI-image detector (needs setup --with-ai)
+  --llm                have Claude review the chat (sends it to Anthropic; needs ANTHROPIC_API_KEY)
+
+Speed and control
   --quick              skip Maigret (much faster, fewer sites)
+  --refresh            redo the username and email scans even if nothing changed
+  --offline            skip every online lookup in the extra checks
   --no-open            don't open the dashboard when finished
 
-Environment: CATFISH_HOME (cases dir), CATFISH_TOOLS (tool install dir),
-             CATFISH_AI_MODEL (Hugging Face model id for --ai-model),
-             TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN (override twilio-setup)
-Optional keys: IPQS_KEY (phone/email fraud score), VT_API_KEY (VirusTotal),
-             CHAINABUSE_KEY (crypto scam reports), ANTHROPIC_API_KEY (--llm)
+Environment: CATFISH_HOME (cases folder), CATFISH_TOOLS (tool install folder),
+             CATFISH_AI_MODEL, TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN,
+             IPQS_KEY, VT_API_KEY, CHAINABUSE_KEY, ANTHROPIC_API_KEY (all optional)
 EOF
 }
 
@@ -82,7 +114,12 @@ EOF
 
 cmd_setup() {
   local with_ai=0
-  [[ "${1:-}" == "--with-ai" ]] && with_ai=1
+  case "${1:-}" in
+    -h|--help|help) echo "$SELF setup [--with-ai]   installs the tools (needs sudo). --with-ai adds the AI image detector (about 1 GB)."; return ;;
+    --with-ai) with_ai=1 ;;
+    "") ;;
+    *) die "unknown option for setup: $1 (try: $SELF setup --help)" ;;
+  esac
 
   info "Installing system packages (needs sudo)"
   sudo apt-get update -qq || die "apt-get update failed"
@@ -126,8 +163,8 @@ cmd_setup() {
   echo
   cmd_doctor
   echo
-  info "Done. Open a new terminal (so PATH picks up ~/.local/bin), then try:"
-  echo "    $0 run --case demo --username someuser --images ~/Downloads/profile-pics"
+  info "Done. Open a new terminal (so PATH picks up ~/.local/bin), then start a check with:"
+  echo "    $SELF"
 }
 
 cmd_doctor() {
@@ -148,16 +185,17 @@ cmd_doctor() {
     [[ -n "${!k:-}" ]] && ok "$k set"
   done
   if is_wsl; then ok "WSL detected"; fi
+  return 0
 }
 
 cmd_twilio_setup() {
   info "Twilio Lookup setup"
   echo "  Create a free account at twilio.com, then copy the Account SID and Auth Token"
-  echo "  from the console home page. Lookups cost about \$0.008 (line type) + \$0.01 (caller name)."
+  echo "  from the console home page. Each lookup costs about 2 cents."
   local sid token
   read -r -p "  Account SID: " sid
   read -r -s -p "  Auth Token (hidden): " token; echo
-  [[ "$sid" =~ ^AC[0-9a-fA-F]{32}$ ]] || die "that doesn't look like an Account SID (AC + 32 hex characters)"
+  [[ "$sid" =~ ^AC[0-9a-fA-F]{32}$ ]] || die "that doesn't look like an Account SID (AC followed by 32 letters and digits)"
   [[ -n "$token" ]] || die "empty token"
   mkdir -p "$CONFIG_HOME"; chmod 700 "$CONFIG_HOME"
   ( umask 077; printf 'TWILIO_ACCOUNT_SID=%s\nTWILIO_AUTH_TOKEN=%s\n' "$sid" "$token" >"$CONFIG_HOME/twilio.env" )
@@ -184,17 +222,18 @@ load_twilio() {
 slugify() {
   local s
   s="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9._-]+/-/g; s/^-+|-+$//g')"
-  [[ -n "$s" ]] || die "invalid case name: $1"
+  [[ -n "$s" ]] || die "that name has no letters or digits in it: $1"
   printf '%s' "$s"
 }
 
 # Accept Windows paths (C:\Users\me\Pictures) as well as Linux ones.
 to_linux_path() {
   local p="$1"
+  p="${p%\"}"; p="${p#\"}"
   if [[ "$p" =~ ^[A-Za-z]:[\\/] ]] && have wslpath; then
     wslpath -u "$p"
   else
-    printf '%s' "$p"
+    printf '%s' "${p/#\~/$HOME}"
   fi
 }
 
@@ -210,27 +249,49 @@ username_variants() {
   } | awk -v u="$u" 'length($0) > 2 && $0 != u' | sort -u | head -n 6
 }
 
+# The closest real flag to a mistyped one.
+suggest_flag() {
+  python3 - "$1" $RUN_FLAGS <<'PY' 2>/dev/null
+import difflib, sys
+m = difflib.get_close_matches(sys.argv[1], sys.argv[2:], n=1, cutoff=0.6)
+print(m[0] if m else "")
+PY
+}
+
 LOG_FILE=""
 log_run() { # tool status seconds detail
   jq -cn --arg tool "$1" --arg status "$2" --argjson seconds "$3" --arg detail "$4" \
     --arg at "$(date -Is)" '{tool:$tool,status:$status,seconds:$seconds,detail:$detail,at:$at}' >>"$LOG_FILE"
 }
 
-# run_step TOOL LOGFILE cmd...  (stdout+stderr to LOGFILE, records outcome)
+fmt_secs() { local s=$1; if (( s >= 60 )); then printf '%dm %02ds' $((s / 60)) $((s % 60)); else printf '%ds' "$s"; fi; }
+
+# run_step LABEL TOOL LOGFILE cmd...  Runs in the background with a live elapsed-time line.
 run_step() {
-  local tool="$1" out="$2"; shift 2
-  local start end rc
+  local label="$1" tool="$2" out="$3"; shift 3
+  local start pid rc elapsed last=0
   start=$(date +%s)
-  "$@" >"$out" 2>&1
-  rc=$?
-  end=$(date +%s)
+  "$@" >>"$out" 2>&1 &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    elapsed=$(( $(date +%s) - start ))
+    if [[ -t 1 ]]; then
+      printf '\r  %s… %s  %s(safe to leave running)%s ' "$label" "$(fmt_secs "$elapsed")" "$c_dim" "$c_off"
+    elif (( elapsed - last >= 30 )); then
+      last=$elapsed
+      printf '  %s… still working (%s)\n' "$label" "$(fmt_secs "$elapsed")"
+    fi
+    sleep 0.2
+  done
+  wait "$pid"; rc=$?
+  elapsed=$(( $(date +%s) - start ))
+  [[ -t 1 ]] && printf '\r\e[K'
   if (( rc == 0 )); then
-    ok "$tool finished in $((end - start))s"
-    log_run "$tool" ok "$((end - start))" "exit 0"
+    ok "$label ($(fmt_secs "$elapsed"))"
   else
-    warn "$tool exited with $rc (see ${out#"$CASE_DIR"/})"
-    log_run "$tool" error "$((end - start))" "exit $rc, see ${out#"$CASE_DIR"/}"
+    warn "$label stopped with an error (details in ${out#"$CASE_DIR"/})"
   fi
+  STEP_RC=$rc; STEP_SECS=$elapsed
   return 0
 }
 
@@ -248,62 +309,153 @@ open_file() {
   echo "Open this file in your browser: $f"
 }
 
+json_array() { printf '%s\n' "$@" | jq -R . | jq -sc 'map(select(length>0))'; }
+
+# ---------------------------------------------------------------- guided mode
+
+ask() { # ask VAR "question" ["hint"]
+  local __var="$1" answer
+  printf '%s%s%s' "$c_bold" "$2" "$c_off"
+  [[ -n "${3:-}" ]] && printf ' %s(%s)%s' "$c_dim" "$3" "$c_off"
+  printf '\n  > '
+  IFS= read -r answer || answer=""
+  printf -v "$__var" '%s' "$answer"
+}
+
+cmd_wizard() {
+  [[ -t 0 ]] || { usage; return; }
+  if [[ ! -x "$VENV/bin/python" ]] && ! have sherlock; then
+    echo "The tools aren't installed yet. Run this first (it takes a few minutes):"
+    echo "    $SELF setup"
+    return 1
+  fi
+  echo "${c_bold}Let's check a profile.${c_off} Answer what you can and press Enter to skip the rest."
+  echo "Nothing is sent to the person you're checking."
+  echo
+  local name="" title user phone email loc job photos chat
+  local -a args=()
+  ask title "What do you want to call this check?" "for example: mark from hinge"
+  [[ -n "$title" ]] || title="check-$(date +%Y%m%d-%H%M)"
+  if [[ -f "$CASES_HOME/$(slugify "$title")/case.json" ]]; then
+    echo "  You already have a case with that name. New details will be added to it."
+  fi
+  ask name "What name did they give you?"
+  ask user "Their username or handle?" "without the @; separate several with spaces"
+  ask phone "Their phone number?" "with country code if you know it, like +1 415 555 0132"
+  ask email "Their email address?"
+  ask loc "Where do they say they live?" "like Houston, TX or Paris, France"
+  ask job "What job do they say they have?"
+  ask photos "Folder with the photos they sent, or one photo file?" "you can paste a Windows path"
+  ask chat "Exported chat file?" "WhatsApp: open the chat, More, Export chat, Without media"
+  args=(--case "$title")
+  [[ -n "$name" ]] && args+=(--name "$name")
+  local u; for u in $user; do args+=(--username "$u"); done
+  [[ -n "$phone" ]] && args+=(--phone "$phone")
+  [[ -n "$email" ]] && args+=(--email "$email")
+  [[ -n "$loc" ]] && args+=(--location "$loc")
+  [[ -n "$job" ]] && args+=(--occupation "$job")
+  [[ -n "$photos" ]] && args+=(--images "$photos")
+  [[ -n "$chat" ]] && args+=(--chat "$chat")
+  echo
+  echo "${c_dim}To repeat this later without the questions:${c_off}"
+  printf '    %s run' "$SELF"; printf ' %q' "${args[@]}"; echo; echo
+  cmd_run "${args[@]}"
+}
+
 # ---------------------------------------------------------------- run
 
 cmd_run() {
-  local case_name="" email="" phone="" region="US" name="" location="" platform=""
-  local profile_url="" email_probe=0 quick=0 no_open=0 variants=0 twilio=0 ai_model=0 u=""
-  local occupation="" employer="" their_tz="" mrz="" headers_file="" chat_file="" chat_them="" llm=0 offline=0
-  local -a images=() image_urls=() usernames=() links=() wallets=() ibans=() documents=() videos=()
+  local case_name="" email="" phone="" region="" name="" location="" platform=""
+  local profile_url="" email_probe=0 quick=0 no_open=0 variants=0 twilio=0 ai_model=0 u="" refresh=0
+  local occupation="" employer="" their_tz="" my_tz="" mrz="" headers_file="" chat_file="" chat_them="" chat_me="" llm=0 offline=0
+  local -a images=() image_urls=() usernames=() links=() wallets=() ibans=() documents=() videos=() skipped=() done_steps=()
 
+  # A flag that takes a value must be followed by one.
+  need() { [[ $# -ge 2 && -n "$2" && "$2" != --* ]] || die "$1 needs a value after it. See: $SELF run --help"; }
+  once() { [[ -z "$2" ]] || warn "$1 was given twice; using the last one"; }
+
+  if (( $# )) && [[ "$1" != -* ]]; then case_name="$1"; shift; fi   # "run hinge-mark ..." works too
   while (($#)); do
     case "$1" in
-      --case) case_name="${2:-}"; shift 2 ;;
-      --username) u="${2:-}"; usernames+=("${u#@}"); shift 2 ;;
+      --case) need "$@"; case_name="$2"; shift 2 ;;
+      --username) need "$@"; u="$2"; usernames+=("${u#@}"); shift 2 ;;
       --variants) variants=1; shift ;;
-      --email) email="${2:-}"; shift 2 ;;
-      --phone) phone="${2:-}"; shift 2 ;;
-      --region) region="${2:-US}"; shift 2 ;;
-      --name) name="${2:-}"; shift 2 ;;
-      --location) location="${2:-}"; shift 2 ;;
-      --platform) platform="${2:-}"; shift 2 ;;
-      --profile-url) profile_url="${2:-}"; shift 2 ;;
-      --images) images+=("${2:-}"); shift 2 ;;
-      --image-url) image_urls+=("${2:-}"); shift 2 ;;
-      --occupation) occupation="${2:-}"; shift 2 ;;
-      --employer) employer="${2:-}"; shift 2 ;;
-      --their-timezone) their_tz="${2:-}"; shift 2 ;;
-      --link) links+=("${2:-}"); shift 2 ;;
-      --wallet) wallets+=("${2:-}"); shift 2 ;;
-      --iban) ibans+=("${2:-}"); shift 2 ;;
-      --document) documents+=("${2:-}"); shift 2 ;;
-      --video) videos+=("${2:-}"); shift 2 ;;
-      --mrz) mrz="${2:-}"; shift 2 ;;
-      --email-headers) headers_file="${2:-}"; shift 2 ;;
-      --chat) chat_file="${2:-}"; shift 2 ;;
-      --chat-them) chat_them="${2:-}"; shift 2 ;;
+      --email) need "$@"; once "$1" "$email"; email="$2"; shift 2 ;;
+      --phone) need "$@"; once "$1" "$phone"; phone="$2"; shift 2 ;;
+      --region) need "$@"; region="${2^^}"; shift 2 ;;
+      --name) need "$@"; name="$2"; shift 2 ;;
+      --location) need "$@"; location="$2"; shift 2 ;;
+      --platform) need "$@"; platform="$2"; shift 2 ;;
+      --profile-url) need "$@"; profile_url="$2"; shift 2 ;;
+      --images) need "$@"; images+=("$2"); shift 2 ;;
+      --image-url) need "$@"; image_urls+=("$2"); shift 2 ;;
+      --occupation) need "$@"; occupation="$2"; shift 2 ;;
+      --employer) need "$@"; employer="$2"; shift 2 ;;
+      --their-timezone) need "$@"; their_tz="$2"; shift 2 ;;
+      --my-timezone) need "$@"; my_tz="$2"; shift 2 ;;
+      --link) need "$@"; links+=("$2"); shift 2 ;;
+      --wallet) need "$@"; wallets+=("$2"); shift 2 ;;
+      --iban) need "$@"; ibans+=("$2"); shift 2 ;;
+      --document) need "$@"; documents+=("$2"); shift 2 ;;
+      --video) need "$@"; videos+=("$2"); shift 2 ;;
+      --mrz) need "$@"; mrz="$2"; shift 2 ;;
+      --email-headers) need "$@"; headers_file="$2"; shift 2 ;;
+      --chat) need "$@"; chat_file="$2"; shift 2 ;;
+      --chat-them) need "$@"; chat_them="$2"; shift 2 ;;
+      --chat-me) need "$@"; chat_me="$2"; shift 2 ;;
       --llm) llm=1; shift ;;
       --offline) offline=1; shift ;;
       --email-probe) email_probe=1; shift ;;
       --twilio) twilio=1; shift ;;
       --ai-model) ai_model=1; shift ;;
       --quick) quick=1; shift ;;
+      --refresh) refresh=1; shift ;;
       --no-open) no_open=1; shift ;;
-      -h|--help) usage; exit 0 ;;
-      *) die "unknown option: $1 (see --help)" ;;
+      -h|--help) usage_run; return 0 ;;
+      --*) local guess; guess="$(suggest_flag "$1")"
+           die "unknown option: $1${guess:+. Did you mean $guess?} (all options: $SELF run --help)" ;;
+      *) die "didn't expect \"$1\" here. Values with spaces need quotes, like --name \"Mark Williams\"" ;;
     esac
   done
-  [[ -n "$case_name" ]] || die "--case is required"
+  if [[ -z "$case_name" ]]; then
+    if [[ -t 0 ]]; then cmd_wizard; return; fi
+    die "give the check a name, for example: $SELF run hinge-mark --username someuser"
+  fi
+
+  local PY; PY="$(report_python)"
+  if [[ ! -x "$VENV/bin/python" ]] && ! have sherlock && ! have maigret; then
+    die "the tools aren't installed yet. Run this first: $SELF setup"
+  fi
+
+  # Catch typos before any long step starts.
+  if [[ -n "$email" && ! "$email" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]]; then
+    die "\"$email\" doesn't look like an email address"
+  fi
+  if [[ -n "$phone" ]] && (( $(printf '%s' "$phone" | tr -cd '0-9' | wc -c) < 7 )); then
+    die "\"$phone\" is too short to be a phone number. Include the area code, and the country code if you know it"
+  fi
+  local z
+  for z in "$their_tz" "$my_tz"; do
+    [[ -z "$z" ]] && continue
+    "$PY" -c 'import sys, zoneinfo; zoneinfo.ZoneInfo(sys.argv[1])' "$z" 2>/dev/null \
+      || die "\"$z\" isn't a time zone name. Use the form Region/City, for example America/Chicago, Europe/London or Africa/Lagos"
+  done
+  if (( twilio )) && ! load_twilio; then
+    die "--twilio needs credentials. Run this once: $SELF twilio-setup"
+  fi
+  if (( llm )) && [[ -z "${ANTHROPIC_API_KEY:-}${ANTHROPIC_AUTH_TOKEN:-}" ]]; then
+    warn "--llm needs ANTHROPIC_API_KEY to be set; the review will be skipped if no credentials are found"
+  fi
 
   local slug; slug="$(slugify "$case_name")"
   CASE_DIR="$CASES_HOME/$slug"
+  local is_new=1; [[ -f "$CASE_DIR/case.json" ]] && is_new=0
   mkdir -p "$CASE_DIR"/{images,results,evidence,documents,input}
   chmod 700 "$CASES_HOME" "$CASE_DIR" 2>/dev/null || true
   LOG_FILE="$CASE_DIR/results/runlog.jsonl"
   local R="$CASE_DIR/results"
-  local PY; PY="$(report_python)"
 
-  info "Case: $slug  ($CASE_DIR)"
+  if (( is_new )); then info "New case: $slug"; else info "Adding to case: $slug (earlier results are kept)"; fi
 
   # Variants are generated now so they're saved with the case.
   local -a gen=()
@@ -315,30 +467,31 @@ cmd_run() {
   fi
 
   # Merge inputs into case.json (only overwrite fields given on this run).
-  local arr_urls arr_users arr_vars arr_links arr_wallets arr_ibans new
-  arr_links="$(printf '%s\n' "${links[@]+"${links[@]}"}" | jq -R . | jq -sc 'map(select(length>0))')"
-  arr_wallets="$(printf '%s\n' "${wallets[@]+"${wallets[@]}"}" | jq -R . | jq -sc 'map(select(length>0))')"
-  arr_ibans="$(printf '%s\n' "${ibans[@]+"${ibans[@]}"}" | jq -R . | jq -sc 'map(select(length>0))')"
-  arr_urls="$(printf '%s\n' "${image_urls[@]+"${image_urls[@]}"}" | jq -R . | jq -sc 'map(select(length>0))')"
-  arr_users="$(printf '%s\n' "${usernames[@]+"${usernames[@]}"}" | jq -R . | jq -sc 'map(select(length>0))')"
-  arr_vars="$(printf '%s\n' "${gen[@]+"${gen[@]}"}" | jq -R . | jq -sc 'map(select(length>0))')"
+  local new
   new="$(jq -n --arg id "$slug" --arg title "$case_name" --arg email "$email" \
     --arg phone "$phone" --arg region "$region" --arg name "$name" --arg location "$location" \
-    --arg platform "$platform" --arg profile_url "$profile_url" --argjson image_urls "$arr_urls" \
-    --argjson usernames "$arr_users" --argjson variants "$arr_vars" --arg now "$(date -Is)" \
-    --arg occupation "$occupation" --arg employer "$employer" --arg their_timezone "$their_tz" --arg mrz "$mrz" \
-    --arg chat_them "$chat_them" --argjson links "$arr_links" --argjson wallets "$arr_wallets" --argjson ibans "$arr_ibans" \
+    --arg platform "$platform" --arg profile_url "$profile_url" --arg now "$(date -Is)" \
+    --arg occupation "$occupation" --arg employer "$employer" --arg their_timezone "$their_tz" --arg my_timezone "$my_tz" \
+    --arg mrz "$mrz" --arg chat_them "$chat_them" --arg chat_me "$chat_me" \
+    --argjson image_urls "$(json_array "${image_urls[@]+"${image_urls[@]}"}")" \
+    --argjson usernames "$(json_array "${usernames[@]+"${usernames[@]}"}")" \
+    --argjson variants "$(json_array "${gen[@]+"${gen[@]}"}")" \
+    --argjson links "$(json_array "${links[@]+"${links[@]}"}")" \
+    --argjson wallets "$(json_array "${wallets[@]+"${wallets[@]}"}")" \
+    --argjson ibans "$(json_array "${ibans[@]+"${ibans[@]}"}")" \
     '{id:$id,title:$title,email:$email,phone:$phone,region:$region,name:$name,location:$location,
       platform:$platform,profile_url:$profile_url,image_urls:$image_urls,usernames:$usernames,
       variants:$variants,occupation:$occupation,employer:$employer,their_timezone:$their_timezone,
-      mrz:$mrz,chat_them:$chat_them,links:$links,wallets:$wallets,ibans:$ibans,updated:$now}
+      my_timezone:$my_timezone,mrz:$mrz,chat_them:$chat_them,chat_me:$chat_me,links:$links,
+      wallets:$wallets,ibans:$ibans,updated:$now}
      | with_entries(select(.value != "" and .value != []))')"
-  if [[ -f "$CASE_DIR/case.json" ]]; then
+  if (( ! is_new )); then
     jq --argjson n "$new" '
       . as $o
       | (($o.usernames // []) + (if ($o.username // "") != "" then [$o.username] else [] end)) as $old_users
       | ($o * $n)
       | del(.username)
+      | .title = ($o.title // $n.title)
       | .image_urls = ((($o.image_urls // []) + ($n.image_urls // [])) | unique)
       | .links = ((($o.links // []) + ($n.links // [])) | unique)
       | .wallets = ((($o.wallets // []) + ($n.wallets // [])) | unique)
@@ -357,30 +510,32 @@ cmd_run() {
   phone="$(jq -r '.phone // ""' "$CASE_DIR/case.json")"
   region="$(jq -r '.region // "US"' "$CASE_DIR/case.json")"
 
-  # Images
+  # Files. Missing ones are collected and reported at the end, so they don't scroll out of sight.
   local src p f n=0
   copy_image() { [[ -e "$CASE_DIR/images/$(basename "$1")" ]] || cp "$1" "$CASE_DIR/images/"; }
   for src in "${images[@]+"${images[@]}"}"; do
     p="$(to_linux_path "$src")"
     if [[ -d "$p" ]]; then
+      local before=$n
       while IFS= read -r -d '' f; do copy_image "$f" && ((n++)); done \
         < <(find "$p" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.gif' -o -iname '*.heic' -o -iname '*.bmp' \) -print0)
+      (( n == before )) && [[ -z "$(find "$p" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.heic' \) -print -quit)" ]] \
+        && skipped+=("no photos found in folder: $src")
     elif [[ -f "$p" ]]; then
       copy_image "$p" && ((n++))
     else
-      warn "image path not found: $src"
+      skipped+=("photo path not found: $src")
     fi
   done
-  (( n > 0 )) && ok "copied $n image(s)"
+  (( n > 0 )) && { ok "added $n photo(s)"; done_steps+=("$n new photo(s)"); }
 
-  # Documents, email headers and chat export are copied into the case so reruns don't need the originals.
   for src in "${documents[@]+"${documents[@]}"}"; do
     p="$(to_linux_path "$src")"
-    if [[ -f "$p" ]]; then cp "$p" "$CASE_DIR/documents/" && ok "document: $(basename "$p")"; else warn "document not found: $src"; fi
+    if [[ -f "$p" ]]; then cp "$p" "$CASE_DIR/documents/" && done_steps+=("document $(basename "$p")"); else skipped+=("document not found: $src"); fi
   done
   if [[ -n "$headers_file" ]]; then
     p="$(to_linux_path "$headers_file")"
-    if [[ -f "$p" ]]; then cp "$p" "$CASE_DIR/input/headers.eml"; else warn "email headers file not found: $headers_file"; fi
+    if [[ -f "$p" ]]; then cp "$p" "$CASE_DIR/input/headers.eml"; done_steps+=("email headers"); else skipped+=("email headers file not found: $headers_file"); fi
   fi
   if [[ -n "$chat_file" ]]; then
     p="$(to_linux_path "$chat_file")"
@@ -388,75 +543,89 @@ cmd_run() {
       rm -f "$CASE_DIR"/input/chat.*
       case "$p" in *.json) cp "$p" "$CASE_DIR/input/chat.json" ;; *) cp "$p" "$CASE_DIR/input/chat.txt" ;; esac
     else
-      warn "chat file not found: $chat_file"
+      skipped+=("chat file not found: $chat_file")
     fi
   fi
 
   # Videos: pull a handful of frames so they can be reverse-searched like photos.
   for src in "${videos[@]+"${videos[@]}"}"; do
     p="$(to_linux_path "$src")"
-    if [[ ! -f "$p" ]]; then warn "video not found: $src"; continue; fi
-    if ! have ffmpeg; then warn "ffmpeg missing; skipping $src"; log_run ffmpeg skipped 0 "not installed"; continue; fi
+    if [[ ! -f "$p" ]]; then skipped+=("video not found: $src"); continue; fi
+    if ! have ffmpeg; then skipped+=("video (ffmpeg isn't installed; run setup)"); log_run ffmpeg skipped 0 "not installed"; continue; fi
     local stem dur step
     stem="video-$(basename "${p%.*}" | tr -c 'A-Za-z0-9._-' '_')"
     dur="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$p" 2>/dev/null | cut -d. -f1)"
     step=$(( ${dur:-6} / 6 )); (( step < 1 )) && step=1
     if ffmpeg -loglevel error -y -i "$p" -vf "fps=1/$step" -frames:v 6 -q:v 2 "$CASE_DIR/images/${stem}-frame%02d.jpg" 2>>"$R/ffmpeg.log"; then
-      ok "extracted frames from $(basename "$p")"; log_run ffmpeg ok 0 "$(basename "$p")"
+      ok "took frames from $(basename "$p")"; log_run ffmpeg ok 0 "$(basename "$p")"; done_steps+=("video frames")
     else
-      warn "could not read $(basename "$p") (see results/ffmpeg.log)"; log_run ffmpeg error 0 "$(basename "$p")"
+      skipped+=("video could not be read: $(basename "$p")"); log_run ffmpeg error 0 "$(basename "$p")"
     fi
   done
 
   local have_images=0
   compgen -G "$CASE_DIR/images/*.*" >/dev/null && have_images=1
 
-  # EXIF
-  if (( have_images )); then
-    if have exiftool; then
-      info "ExifTool"
-      exiftool -json -a -u "$CASE_DIR"/images/*.* >"$R/exif.json" 2>"$R/exif.log"
-      ok "metadata extracted"
-      log_run exiftool ok 0 "$(find "$CASE_DIR/images" -maxdepth 1 -type f | wc -l) file(s)"
-    else
-      warn "exiftool missing; skipping metadata"
-      log_run exiftool skipped 0 "not installed"
-    fi
-  fi
-
   # AI detector model (optional; marker and metadata checks always run in dashboard.py)
   if (( ai_model )); then
     if (( ! have_images )); then
       log_run ai-model skipped 0 "no local images"
     elif "$PY" -c "import transformers, torch" 2>/dev/null; then
-      info "AI-image detector model (first run downloads the model)"
-      run_step ai-model "$R/ai_model.log" "$PY" "$SCRIPT_DIR/ai_model.py" "$CASE_DIR"
+      : >"$R/ai_model.log"
+      run_step "AI-image detector (the first run downloads the model)" ai-model "$R/ai_model.log" "$PY" "$SCRIPT_DIR/ai_model.py" "$CASE_DIR"
+      log_run ai-model "$([[ $STEP_RC == 0 ]] && echo ok || echo error)" "$STEP_SECS" "exit $STEP_RC"
     else
-      warn "AI model support not installed (run: $0 setup --with-ai)"
+      skipped+=("AI detector model (install it with: $SELF setup --with-ai)")
       log_run ai-model skipped 0 "not installed (setup --with-ai)"
     fi
   fi
 
-  # Usernames
+  # Username scans are slow, so they only rerun when the handle list changed (or with --refresh).
   if (( ${#usernames[@]} )); then
     local -a all_handles=("${usernames[@]}" "${gen[@]+"${gen[@]}"}")
-    if have sherlock; then
-      info "Sherlock: ${all_handles[*]} (a few minutes per handle)"
-      rm -rf "$R/sherlock"
-      run_step sherlock "$R/sherlock.log" sherlock "${all_handles[@]}" --csv --folderoutput "$R/sherlock" --no-color --timeout 15
+    local want i total errs
+    want="$(printf '%s\n' "${all_handles[@]}" | sort)"
+    if (( ! refresh )) && [[ "$(cat "$R/sherlock/.handles" 2>/dev/null)" == "$want" ]]; then
+      ok "username scan (Sherlock) unchanged, reusing it. Add --refresh to redo"
+    elif have sherlock; then
+      total=${#all_handles[@]}
+      info "Checking ${total} handle(s) on hundreds of sites with Sherlock. About $(( total * 2 )) minutes."
+      rm -rf "$R/sherlock"; : >"$R/sherlock.log"; i=0; errs=0
+      local t0; t0=$(date +%s)
+      for u in "${all_handles[@]}"; do
+        ((i++))
+        run_step "Sherlock $i/$total @$u" sherlock "$R/sherlock.log" sherlock "$u" --csv --folderoutput "$R/sherlock" --no-color --timeout 15
+        (( STEP_RC != 0 )) && ((errs++))
+      done
+      log_run sherlock "$([[ $errs == 0 ]] && echo ok || echo error)" "$(( $(date +%s) - t0 ))" "$total handle(s), $errs failed"
+      (( errs < total )) && { mkdir -p "$R/sherlock"; printf '%s' "$want" >"$R/sherlock/.handles"; done_steps+=("username scan"); }
+      (( errs > 0 )) && skipped+=("Sherlock failed for $errs handle(s); see results/sherlock.log")
     else
-      warn "sherlock missing; skipping"; log_run sherlock skipped 0 "not installed"
+      skipped+=("username scan (Sherlock isn't installed; run setup)"); log_run sherlock skipped 0 "not installed"
     fi
+
+    want="$(printf '%s\n' "${usernames[@]}" | sort)"
     if (( quick )); then
       log_run maigret skipped 0 "--quick"
+    elif (( ! refresh )) && [[ "$(cat "$R/maigret/.handles" 2>/dev/null)" == "$want" ]]; then
+      ok "deep username scan (Maigret) unchanged, reusing it"
     elif have maigret; then
       # Variants only go through Sherlock; Maigret is slow enough on the main handles.
-      info "Maigret: ${usernames[*]} (can take 5+ minutes per handle)"
-      rm -rf "$R/maigret"
-      run_step maigret "$R/maigret.log" maigret "${usernames[@]}" -J simple --folderoutput "$R/maigret" \
-        --no-progressbar --no-recursion --timeout 15
+      total=${#usernames[@]}
+      info "Deep scan of ${total} handle(s) with Maigret. About $(( total * 6 )) minutes. Add --quick next time to skip this."
+      rm -rf "$R/maigret"; : >"$R/maigret.log"; i=0; errs=0
+      local t1; t1=$(date +%s)
+      for u in "${usernames[@]}"; do
+        ((i++))
+        run_step "Maigret $i/$total @$u" maigret "$R/maigret.log" maigret "$u" -J simple --folderoutput "$R/maigret" \
+          --no-progressbar --no-recursion --timeout 15
+        (( STEP_RC != 0 )) && ((errs++))
+      done
+      log_run maigret "$([[ $errs == 0 ]] && echo ok || echo error)" "$(( $(date +%s) - t1 ))" "$total handle(s), $errs failed"
+      (( errs < total )) && { mkdir -p "$R/maigret"; printf '%s' "$want" >"$R/maigret/.handles"; }
+      (( errs > 0 )) && skipped+=("Maigret failed for $errs handle(s); see results/maigret.log")
     else
-      warn "maigret missing; skipping"; log_run maigret skipped 0 "not installed"
+      skipped+=("deep username scan (Maigret isn't installed; run setup)"); log_run maigret skipped 0 "not installed"
     fi
   fi
 
@@ -464,21 +633,31 @@ cmd_run() {
   if have socialscan && { (( ${#usernames[@]} )) || [[ -n "$email" ]]; }; then
     local -a ss_q=("${usernames[@]+"${usernames[@]}"}")
     [[ -n "$email" ]] && ss_q+=("$email")
-    info "socialscan"
-    run_step socialscan "$R/socialscan.log" socialscan "${ss_q[@]}" --json "$R/socialscan.json"
+    local ss_want; ss_want="$(printf '%s\n' "${ss_q[@]}" | sort)"
+    if (( refresh )) || [[ "$(cat "$R/.socialscan" 2>/dev/null)" != "$ss_want" ]]; then
+      : >"$R/socialscan.log"
+      run_step "Big-platform check (socialscan)" socialscan "$R/socialscan.log" socialscan "${ss_q[@]}" --json "$R/socialscan.json"
+      log_run socialscan "$([[ $STEP_RC == 0 ]] && echo ok || echo error)" "$STEP_SECS" "exit $STEP_RC"
+      (( STEP_RC == 0 )) && printf '%s' "$ss_want" >"$R/.socialscan"
+    fi
   fi
 
   # Email
   if [[ -n "$email" ]]; then
     if (( email_probe )); then
-      if have holehe; then
-        info "Holehe: $email"
-        rm -rf "$R/holehe"; mkdir -p "$R/holehe"
-        (cd "$R/holehe" && run_step holehe "$R/holehe.log" holehe "$email" --only-used --no-color --no-clear -NP -C)
+      if (( ! refresh )) && [[ "$(cat "$R/holehe/.email" 2>/dev/null)" == "$email" ]]; then
+        ok "email service check unchanged, reusing it"
+      elif have holehe; then
+        rm -rf "$R/holehe"; mkdir -p "$R/holehe"; : >"$R/holehe.log"
+        ( cd "$R/holehe" && run_step "Email service check (Holehe)" holehe "$R/holehe.log" holehe "$email" --only-used --no-color --no-clear -NP -C
+          printf '%s %s' "$STEP_RC" "$STEP_SECS" >"$R/.holehe_rc" )
+        read -r STEP_RC STEP_SECS <"$R/.holehe_rc"; rm -f "$R/.holehe_rc"
+        log_run holehe "$([[ $STEP_RC == 0 ]] && echo ok || echo error)" "$STEP_SECS" "exit $STEP_RC"
+        (( STEP_RC == 0 )) && printf '%s' "$email" >"$R/holehe/.email"
       else
-        warn "holehe missing; skipping"; log_run holehe skipped 0 "not installed"
+        skipped+=("email service check (Holehe isn't installed; run setup)"); log_run holehe skipped 0 "not installed"
       fi
-    else
+    elif [[ ! -d "$R/holehe" ]]; then
       log_run holehe skipped 0 "not requested (--email-probe)"
     fi
   fi
@@ -486,39 +665,67 @@ cmd_run() {
   # Twilio Lookup
   if (( twilio )); then
     if [[ -z "$phone" ]]; then
-      log_run twilio skipped 0 "no phone number"
-    elif ! load_twilio; then
-      warn "Twilio not configured (run: $0 twilio-setup)"; log_run twilio skipped 0 "no credentials"
+      skipped+=("Twilio lookup (no phone number in this case)"); log_run twilio skipped 0 "no phone number"
     else
       twilio_lookup "$phone" "$region" "$R"
     fi
   fi
 
+  # Chat first: links and wallets written in the chat are passed on to the checks below.
+  if compgen -G "$CASE_DIR/input/chat.*" >/dev/null; then
+    info "Reading the chat"
+    "$PY" "$SCRIPT_DIR/chat.py" "$CASE_DIR" || skipped+=("chat analysis failed")
+    done_steps+=("chat")
+  fi
+
   # Extra checks: email, profiles, story, links, wallets, documents, headers
-  info "Extra checks (email, profiles, story, links, money, documents)"
+  info "Extra checks (email, profiles, their story, links, money, documents)"
   local -a enrich_args=("$CASE_DIR")
   (( offline )) && enrich_args+=(--offline)
-  "$PY" "$SCRIPT_DIR/enrich.py" "${enrich_args[@]}" || warn "extra checks failed; continuing"
-
-  if compgen -G "$CASE_DIR/input/chat.*" >/dev/null; then
-    info "Chat analysis"
-    local -a chat_args=("$CASE_DIR")
-    if (( llm )); then
-      chat_args+=(--llm)
-      echo "    Sending the conversation to the Anthropic API for review (--llm)."
-    fi
-    "$PY" "$SCRIPT_DIR/chat.py" "${chat_args[@]}" || warn "chat analysis failed; continuing"
+  "$PY" "$SCRIPT_DIR/enrich.py" "${enrich_args[@]}" || skipped+=("extra checks failed")
+  if [[ "$(jq -r '.network_down // false' "$R/enrich.json" 2>/dev/null)" == "true" ]]; then
+    skipped+=("online lookups: the internet couldn't be reached, so only offline checks ran")
   fi
-  # Profile pictures found online land in images/, so refresh EXIF for them too.
-  if have exiftool && compgen -G "$CASE_DIR/images/*.*" >/dev/null; then
-    exiftool -json -a -u "$CASE_DIR"/images/*.* >"$R/exif.json" 2>>"$R/exif.log"
+
+  # The review runs after the checks so Claude sees their findings.
+  if (( llm )) && compgen -G "$CASE_DIR/input/chat.*" >/dev/null; then
+    echo "  Sending the conversation to the Anthropic API for review (--llm)."
+    : >"$R/review.log"
+    run_step "Claude review of the chat" review "$R/review.log" "$PY" "$SCRIPT_DIR/chat.py" "$CASE_DIR" --llm
+    (( STEP_RC == 0 )) || skipped+=("Claude review failed; see results/review.log")
+  elif (( llm )); then
+    skipped+=("Claude review (there is no chat in this case; add one with --chat)")
+  fi
+
+  # Photo details, once, after any profile pictures found online have been saved.
+  if compgen -G "$CASE_DIR/images/*.*" >/dev/null; then
+    if have exiftool; then
+      exiftool -json -a -u "$CASE_DIR"/images/*.* >"$R/exif.json" 2>"$R/exif.log"
+      log_run exiftool ok 0 "$(find "$CASE_DIR/images" -maxdepth 1 -type f | wc -l) file(s)"
+    else
+      skipped+=("photo details (ExifTool isn't installed; run setup)"); log_run exiftool skipped 0 "not installed"
+    fi
   fi
 
   # Dashboard (also flips images, hashes evidence, cross-checks other cases)
-  info "Building dashboard"
+  info "Building the dashboard"
   "$PY" "$SCRIPT_DIR/dashboard.py" "$CASE_DIR" || die "dashboard build failed"
-  ok "$CASE_DIR/dashboard.html"
+
+  echo
+  if (( ${#skipped[@]} )); then
+    printf '%sSkipped or not found:%s\n' "$c_yellow" "$c_off"
+    local s; for s in "${skipped[@]}"; do echo "  - $s"; done
+    echo
+  fi
+  if [[ "$(jq -r '.needs_them // empty' "$R/chat.json" 2>/dev/null)" != "" ]]; then
+    printf '%sOne question:%s which person in the chat is them?\n' "$c_yellow" "$c_off"
+    jq -r '.senders | to_entries[] | "  - \"\(.key)\" (\(.value) messages)"' "$R/chat.json"
+    echo "  Tell me with:  $SELF run $slug --chat-them \"THEIR NAME\""
+    echo
+  fi
+  printf '%sDone.%s Your dashboard:\n    %s\n' "$c_green" "$c_off" "$CASE_DIR/dashboard.html"
   if is_wsl && have wslpath; then echo "    Windows path: $(wslpath -w "$CASE_DIR/dashboard.html")"; fi
+  echo "  Add more later with:  $SELF run $slug --phone ... --images ... (earlier results are kept)"
   (( no_open )) || open_file "$CASE_DIR/dashboard.html"
 }
 
@@ -528,7 +735,9 @@ twilio_lookup() {
 import sys
 try:
     import phonenumbers
-    n = phonenumbers.parse(sys.argv[1], sys.argv[2])
+    raw = sys.argv[1].strip()
+    raw = "+" + raw[2:] if raw.startswith("00") else raw
+    n = phonenumbers.parse(raw, sys.argv[2])
     print(phonenumbers.format_number(n, phonenumbers.PhoneNumberFormat.E164))
 except Exception:
     pass' "$phone" "$region")"
@@ -537,6 +746,10 @@ except Exception:
     [[ "$digits" == +* ]] && e164="$digits"
   fi
   [[ -n "$e164" ]] || { warn "could not format $phone for Twilio"; log_run twilio error 0 "unparseable number"; return; }
+  if [[ -f "$R/twilio.json" && "$(jq -r '.phone_number // ""' "$R/twilio.json" 2>/dev/null)" == "$e164" ]]; then
+    ok "Twilio lookup for $e164 already done, reusing it (no new charge)"
+    return
+  fi
 
   info "Twilio Lookup: $e164"
   start=$(date +%s)
@@ -557,18 +770,18 @@ except Exception:
 }
 
 cmd_report() {
-  [[ -n "${1:-}" ]] || die "usage: $0 report CASE | --all"
-  if [[ "$1" == "--all" ]]; then
-    "$(report_python)" "$SCRIPT_DIR/dashboard.py" --all "$CASES_HOME" || die "rebuild failed"
-    return
-  fi
+  case "${1:-}" in
+    ""|-h|--help) echo "$SELF report NAME    rebuild one case's dashboard"; echo "$SELF report --all   rebuild every case"; return ;;
+    --all) "$(report_python)" "$SCRIPT_DIR/dashboard.py" --all "$CASES_HOME" || die "rebuild failed"; return ;;
+  esac
   CASE_DIR="$CASES_HOME/$(slugify "$1")"
-  [[ -f "$CASE_DIR/case.json" ]] || die "no such case: $CASE_DIR"
+  [[ -f "$CASE_DIR/case.json" ]] || die "there is no case called \"$1\". See your cases with: $SELF list"
   "$(report_python)" "$SCRIPT_DIR/dashboard.py" "$CASE_DIR" && ok "$CASE_DIR/dashboard.html"
 }
 
 cmd_compare() {
-  [[ -d "$CASES_HOME" ]] || die "no cases yet"
+  case "${1:-}" in -h|--help) echo "$SELF compare [--no-open]   cross-check every case and open the overview"; return ;; esac
+  [[ -d "$CASES_HOME" ]] && compgen -G "$CASES_HOME/*/case.json" >/dev/null || die "no cases yet. Start one with: $SELF"
   info "Rebuilding every case and cross-checking"
   "$(report_python)" "$SCRIPT_DIR/dashboard.py" --all "$CASES_HOME" || die "compare failed"
   ok "$CASES_HOME/overview.html"
@@ -576,22 +789,30 @@ cmd_compare() {
 }
 
 cmd_open() {
-  [[ -n "${1:-}" ]] || die "usage: $0 open CASE"
+  case "${1:-}" in ""|-h|--help) echo "$SELF open NAME   open a case's dashboard. See names with: $SELF list"; return ;; esac
   local f="$CASES_HOME/$(slugify "$1")/dashboard.html"
-  [[ -f "$f" ]] || die "no dashboard at $f (run report first)"
+  [[ -f "$f" ]] || die "there is no case called \"$1\". See your cases with: $SELF list"
   open_file "$f"
 }
 
 cmd_list() {
-  [[ -d "$CASES_HOME" ]] || { echo "no cases yet"; return; }
+  if ! compgen -G "$CASES_HOME/*/case.json" >/dev/null; then
+    echo "No cases yet. Start one with: $SELF"
+    return
+  fi
   local d
-  for d in "$CASES_HOME"/*/; do
-    [[ -f "$d/case.json" ]] || continue
-    jq -r '"\(.id)\t\(.updated // .created)\t\((.usernames // []) | join(","))\t\(.name // "")"' "$d/case.json"
-  done | if have column; then column -t -s $'\t'; else cat; fi
+  {
+    printf 'NAME\tUPDATED\tUSERNAMES\tTHEY SAY THEY ARE\n'
+    for d in "$CASES_HOME"/*/; do
+      [[ -f "$d/case.json" ]] || continue
+      jq -r '"\(.id)\t\((.updated // .created // "")[0:10])\t\((.usernames // []) | join(","))\t\(.name // "")"' "$d/case.json"
+    done
+  } | if have column; then column -t -s $'\t'; else cat; fi
 }
 
 case "${1:-}" in
+  "") cmd_wizard ;;
+  new|start) shift; cmd_wizard ;;
   setup) shift; cmd_setup "$@" ;;
   twilio-setup) shift; cmd_twilio_setup ;;
   doctor) shift; cmd_doctor ;;
@@ -600,6 +821,6 @@ case "${1:-}" in
   compare) shift; cmd_compare "$@" ;;
   open) shift; cmd_open "$@" ;;
   list) shift; cmd_list ;;
-  ""|-h|--help|help) usage ;;
-  *) die "unknown command: $1 (see --help)" ;;
+  -h|--help|help) usage ;;
+  *) die "unknown command: $1. Run $SELF --help to see the commands" ;;
 esac
