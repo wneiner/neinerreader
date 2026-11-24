@@ -1,0 +1,675 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catfish Check: __CATFISH_TITLE__</title>
+<style>
+:root {
+  --bg: #f5f6f8; --surface: #ffffff; --surface-2: #f0f2f5; --text: #14171c; --muted: #5c6573;
+  --border: #e1e4e9; --accent: #3452d0; --accent-soft: #e8ecfc; --on-accent: #ffffff;
+  --good: #1d7f47; --good-soft: #e3f4ea; --warn: #a15f00; --warn-soft: #fcf0d9;
+  --bad: #bf3128; --bad-soft: #fbe6e4; --info: #52606f; --info-soft: #eceff3;
+  --shadow: 0 1px 2px rgba(16,24,40,.05), 0 1px 3px rgba(16,24,40,.06);
+  --radius: 12px;
+  --mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1216; --surface: #171b21; --surface-2: #1e232b; --text: #e7eaee; --muted: #98a2b1;
+    --border: #2a3039; --accent: #8ea2ff; --accent-soft: #232b4a; --on-accent: #0f1216;
+    --good: #5fd08f; --good-soft: #17301f; --warn: #f0b458; --warn-soft: #33270f;
+    --bad: #ff8078; --bad-soft: #3a1917; --info: #a9b3c1; --info-soft: #242a33;
+    --shadow: none; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1216; --surface: #171b21; --surface-2: #1e232b; --text: #e7eaee; --muted: #98a2b1;
+  --border: #2a3039; --accent: #8ea2ff; --accent-soft: #232b4a; --on-accent: #0f1216;
+  --good: #5fd08f; --good-soft: #17301f; --warn: #f0b458; --warn-soft: #33270f;
+  --bad: #ff8078; --bad-soft: #3a1917; --info: #a9b3c1; --info-soft: #242a33;
+  --shadow: none; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg); color: var(--text);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--accent); }
+.wrap { max-width: 1280px; margin: 0 auto; padding: 20px 16px 64px; }
+
+/* header */
+.crumb { font-size: 13px; margin-bottom: 10px; }
+.crumb a { text-decoration: none; }
+.top { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-start; justify-content: space-between; margin-bottom: 18px; }
+.eyebrow { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+h1 { font-size: 26px; line-height: 1.2; margin: 4px 0 8px; letter-spacing: -.01em; }
+.meta { color: var(--muted); font-size: 13px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.chip { display: inline-flex; gap: 6px; align-items: center; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 999px; padding: 3px 10px; font-size: 13px; max-width: 100%; overflow-wrap: anywhere; }
+.chip b { font-weight: 600; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+button, .btn {
+  font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; text-decoration: none;
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text); white-space: nowrap;
+}
+button:hover, .btn:hover { border-color: var(--accent); color: var(--accent); }
+button:focus-visible, .btn:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.primary:hover { color: var(--on-accent); opacity: .9; }
+.btn.sm, button.sm { padding: 4px 9px; font-size: 12px; }
+
+/* kpis */
+.kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
+.kpi { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow); min-width: 0; }
+.kpi .label { font-size: 12px; color: var(--muted); font-weight: 500; }
+.kpi .value { font-size: 26px; font-weight: 650; line-height: 1.2; margin-top: 4px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.kpi .value.small { font-size: 17px; padding-top: 6px; }
+.kpi .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.kpi.alert { border-color: var(--bad); }
+.kpi.alert .value { color: var(--bad); }
+
+/* layout */
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
+.main { display: grid; gap: 20px; min-width: 0; }
+aside { position: sticky; top: 16px; display: grid; gap: 20px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px; min-width: 0; }
+.card > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
+.card.alert { border-color: var(--bad); background: linear-gradient(var(--bad-soft), var(--surface) 90px); }
+h2 { font-size: 16px; margin: 0; letter-spacing: -.005em; }
+h3 { font-size: 12px; margin: 0 0 8px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+.hint { color: var(--muted); font-size: 13px; }
+.empty { color: var(--muted); font-size: 14px; padding: 18px; text-align: center; background: var(--surface-2); border-radius: 8px; }
+
+/* badges & flags */
+.badge { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.badge.good { color: var(--good); background: var(--good-soft); }
+.badge.warn { color: var(--warn); background: var(--warn-soft); }
+.badge.bad { color: var(--bad); background: var(--bad-soft); }
+.badge.info { color: var(--info); background: var(--info-soft); }
+.badge.accent { color: var(--accent); background: var(--accent-soft); }
+.flags { display: flex; flex-direction: column; gap: 6px; }
+.flag { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; padding: 6px 10px; border-radius: 8px; }
+.flag::before { content: ""; flex: 0 0 8px; height: 8px; border-radius: 50%; margin-top: 6px; background: currentColor; }
+.flag.info { background: var(--info-soft); color: var(--info); }
+.flag.warn { background: var(--warn-soft); color: var(--warn); }
+.flag.bad { background: var(--bad-soft); color: var(--bad); }
+.flag span { color: var(--text); }
+
+/* linked cases */
+.links-list { display: grid; gap: 10px; }
+.linked { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: start; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.linked .who { font-weight: 600; }
+.linked ul { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.linked li { font-size: 13px; display: flex; gap: 8px; align-items: baseline; }
+
+/* photos */
+.photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+.photo { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; background: var(--surface); }
+.photo .frames { display: grid; grid-template-columns: 2fr 1fr; gap: 2px; background: var(--border); }
+.photo .frames.single { grid-template-columns: 1fr; }
+.photo .frame { position: relative; background: var(--surface-2); aspect-ratio: 4 / 5; }
+.photo .frames:not(.single) .frame:nth-child(2) { aspect-ratio: auto; }
+.photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.photo .frame .tag { position: absolute; left: 6px; bottom: 6px; font-size: 11px; background: rgba(0,0,0,.6); color: #fff; padding: 1px 6px; border-radius: 4px; }
+.photo .frame .ai-tag { position: absolute; right: 6px; top: 6px; }
+.photo .body { padding: 12px; display: grid; gap: 10px; }
+.photo .name { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+.photo .hash { font-family: var(--mono); font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.photo details summary { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.photo details[open] summary { margin-bottom: 8px; }
+dl.kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; font-size: 13px; }
+dl.kv dt { color: var(--muted); }
+dl.kv dd { margin: 0; overflow-wrap: anywhere; }
+.meter { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin-top: 4px; }
+.meter > i { display: block; height: 100%; background: var(--warn); }
+.search-row { display: flex; flex-wrap: wrap; gap: 6px; }
+select { font: inherit; font-size: 13px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); width: 100%; }
+.photo.status-match { border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad); }
+.photo.status-clean { border-color: var(--good); }
+
+/* accounts */
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.seg { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.seg .n { font-variant-numeric: tabular-nums; color: var(--muted); }
+input[type="search"], textarea { font: inherit; font-size: 14px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+input[type="search"] { flex: 1 1 200px; min-width: 0; }
+.table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; max-height: 480px; overflow-y: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { position: sticky; top: 0; background: var(--surface-2); font-weight: 600; color: var(--muted); font-size: 12px; z-index: 1; }
+tr:last-child td { border-bottom: 0; }
+td.url { overflow-wrap: anywhere; min-width: 200px; }
+td.mono, .mono { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+.star { border: 0; background: none; padding: 2px 4px; font-size: 16px; line-height: 1; color: var(--muted); }
+.star[aria-pressed="true"] { color: var(--warn); }
+tr.starred td { background: var(--warn-soft); }
+
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.sub-block { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+
+/* links */
+.link-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+.link-groups ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.link-groups a { display: block; padding: 6px 10px; border-radius: 8px; background: var(--surface-2); text-decoration: none; font-size: 13px; overflow-wrap: anywhere; }
+.link-groups a:hover { background: var(--accent-soft); }
+.link-groups a::after { content: " \2197"; color: var(--muted); }
+
+/* scorecard */
+.score-head { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+.gauge { --pct: 0; --col: var(--good); width: 72px; height: 72px; border-radius: 50%; flex: 0 0 72px;
+  background: conic-gradient(var(--col) calc(var(--pct) * 1%), var(--surface-2) 0); display: grid; place-items: center; }
+.gauge span { width: 56px; height: 56px; border-radius: 50%; background: var(--surface); display: grid; place-items: center; font-weight: 700; font-size: 20px; font-variant-numeric: tabular-nums; }
+.verdict { font-weight: 650; font-size: 15px; }
+.checks { display: grid; gap: 2px; }
+.check { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: start; padding: 7px 8px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+.check:hover { background: var(--surface-2); }
+.check input { margin: 2px 0 0; width: 16px; height: 16px; accent-color: var(--accent); }
+.check .w { font-family: var(--mono); font-size: 12px; font-weight: 600; }
+.check .w.pos { color: var(--bad); } .check .w.neg { color: var(--good); }
+.check .auto { display: block; font-size: 11px; color: var(--warn); margin-top: 2px; }
+.divider { height: 1px; background: var(--border); margin: 6px 0; }
+textarea { width: 100%; min-height: 140px; resize: vertical; }
+.saved { font-size: 12px; color: var(--muted); }
+details > summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+.card > details[open] > summary { margin-bottom: 10px; }
+.toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(20px); background: var(--text); color: var(--bg);
+  padding: 8px 14px; border-radius: 8px; font-size: 13px; opacity: 0; transition: .2s; pointer-events: none; max-width: calc(100% - 32px); z-index: 10; }
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+@media (max-width: 1180px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1080px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  aside { position: static; order: -1; }
+}
+@media (max-width: 640px) {
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .two { grid-template-columns: 1fr; }
+  .linked { grid-template-columns: 1fr; }
+  h1 { font-size: 22px; }
+}
+@media print {
+  body { background: #fff; }
+  .actions, .search-row, .toolbar, .seg, .no-print, .star, .crumb { display: none !important; }
+  .layout { grid-template-columns: 1fr; }
+  aside { position: static; }
+  .card, .kpi { box-shadow: none; break-inside: avoid; }
+  .table-wrap { max-height: none; overflow: visible; }
+  a::after { content: none !important; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="crumb"><a href="../overview.html">← All cases</a></div>
+  <div class="top">
+    <div>
+      <div class="eyebrow">Catfish Check · case file</div>
+      <h1 id="title"></h1>
+      <div class="meta" id="meta"></div>
+      <div class="chips" id="chips"></div>
+    </div>
+    <div class="actions">
+      <button id="theme" type="button" title="Toggle light / dark">◐ Theme</button>
+      <button id="export" type="button">⭳ Export review</button>
+      <button id="print" type="button" class="btn primary">⎙ Print / PDF</button>
+    </div>
+  </div>
+
+  <section class="kpis" id="kpis" aria-label="Summary"></section>
+
+  <div class="layout">
+    <div class="main">
+      <section class="card alert" id="linked-card" hidden>
+        <header>
+          <h2>Matches with your other cases</h2>
+          <span class="hint">The same evidence showing up under different profiles is a strong scam signal.</span>
+        </header>
+        <div class="links-list" id="linked"></div>
+      </section>
+
+      <section class="card" id="photos-card">
+        <header>
+          <h2>Profile photos</h2>
+          <span class="hint">Search each photo and its mirrored copy. Search buttons copy the file path so you can paste it into the upload dialog.</span>
+        </header>
+        <div id="photos"></div>
+      </section>
+
+      <section class="card">
+        <header>
+          <h2>Username footprint</h2>
+          <span class="hint" id="acct-hint"></span>
+        </header>
+        <div id="accounts"></div>
+      </section>
+
+      <div class="two">
+        <section class="card"><header><h2>Email</h2></header><div id="email"></div></section>
+        <section class="card"><header><h2>Phone</h2><span id="phone-src" class="hint"></span></header><div id="phone"></div></section>
+      </div>
+
+      <section class="card">
+        <header><h2>Quick searches</h2><span class="hint">Opens in a new tab. Nothing is sent from this page on its own.</span></header>
+        <div class="link-groups" id="links"></div>
+      </section>
+
+      <section class="card">
+        <details>
+          <summary>Evidence hashes &amp; run log</summary>
+          <h3>Tool runs</h3>
+          <div class="table-wrap" style="margin-bottom:16px"><table><thead><tr><th>Tool</th><th>Status</th><th>Time</th><th>Detail</th></tr></thead><tbody id="log"></tbody></table></div>
+          <h3>SHA-256 (also in evidence/sha256.txt)</h3>
+          <div class="table-wrap"><table><thead><tr><th>File</th><th>SHA-256</th><th>Size</th></tr></thead><tbody id="evidence"></tbody></table></div>
+        </details>
+      </section>
+    </div>
+
+    <aside>
+      <section class="card">
+        <header><h2>Red-flag score</h2><button type="button" class="sm" id="reset">Reset</button></header>
+        <div class="score-head">
+          <div class="gauge" id="gauge"><span id="score">0</span></div>
+          <div>
+            <div class="verdict" id="verdict"></div>
+            <div class="hint" id="verdict-sub"></div>
+          </div>
+        </div>
+        <div class="checks" id="checks"></div>
+        <p class="hint" style="margin:12px 0 0">A score is a reason to slow down, not proof. Don't accuse anyone from this alone.</p>
+      </section>
+      <section class="card">
+        <header><h2>Notes</h2><span class="saved" id="saved"></span></header>
+        <textarea id="notes" placeholder="Timeline, what they told you, what didn't add up..."></textarea>
+      </section>
+    </aside>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+const DATA = /*__CATFISH_DATA__*/null;
+
+(function () {
+  "use strict";
+  const D = DATA || {};
+  const C = D.case || {};
+  const $ = (id) => document.getElementById(id);
+
+  function el(tag, attrs, ...kids) {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v == null || v === false) continue;
+      if (k === "class") n.className = v;
+      else if (k === "text") n.textContent = v;
+      else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+      else n.setAttribute(k, v === true ? "" : v);
+    }
+    for (const kid of kids.flat()) if (kid != null && kid !== false) n.append(kid.nodeType ? kid : String(kid));
+    return n;
+  }
+  const safeUrl = (u) => /^https?:\/\//i.test(u || "") ? u : null;
+  const fmtBytes = (b) => !b ? "" : b < 1024 ? b + " B" : b < 1048576 ? (b / 1024).toFixed(0) + " KB" : (b / 1048576).toFixed(1) + " MB";
+  const fmtDate = (s) => { const d = new Date(s); return isNaN(d) ? (s || "") : d.toLocaleString(); };
+  const flagList = (flags, style) => flags && flags.length ? el("div", { class: "flags", style }, flags.map((f) => el("div", { class: "flag " + f.level }, el("span", { text: f.text })))) : null;
+
+  // ---------- per-viewer state (browser storage; page works without it)
+  const KEY = "catfish-check:" + (C.id || "case");
+  let state = { checks: {}, photos: {}, starred: {}, notes: "" };
+  try { const s = JSON.parse(localStorage.getItem(KEY) || "null"); if (s) state = Object.assign(state, s); } catch (e) {}
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); $("saved").textContent = "Saved in this browser"; }
+    catch (e) { $("saved").textContent = "Not saved (storage blocked)"; }
+  }
+
+  let toastTimer;
+  function toast(msg) {
+    const t = $("toast"); t.textContent = msg; t.classList.add("show");
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 2600);
+  }
+  async function copy(text, msg) {
+    if (!text) return false;
+    try { await navigator.clipboard.writeText(text); toast(msg || "Copied"); return true; }
+    catch (e) {
+      const ta = el("textarea", { style: "position:fixed;opacity:0" }); ta.value = text; document.body.append(ta); ta.select();
+      let ok = false; try { ok = document.execCommand("copy"); } catch (_) {} ta.remove();
+      toast(ok ? (msg || "Copied") : "Copy failed: " + text); return ok;
+    }
+  }
+
+  // ---------- theme
+  try { const t = localStorage.getItem("catfish-check:theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  $("theme").addEventListener("click", () => {
+    const root = document.documentElement;
+    const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    root.dataset.theme = dark ? "light" : "dark";
+    try { localStorage.setItem("catfish-check:theme", root.dataset.theme); } catch (e) {}
+  });
+  $("print").addEventListener("click", () => window.print());
+
+  // ---------- derived facts
+  const images = D.images || [];
+  const acc = D.accounts || { rows: [], ran: {}, handles: [] };
+  const phone = D.phone;
+  const email = D.email;
+  const linked = D.linked || [];
+  const handles = acc.handles || [];
+  const aiFlagged = images.filter((im) => im.ai_level === "bad");
+  const aiWarn = images.filter((im) => im.ai_level === "warn");
+
+  // ---------- header
+  $("title").textContent = C.title || C.id || "Untitled case";
+  const metaBits = [];
+  if (C.platform) metaBits.push("Met on " + C.platform);
+  if (C.created) metaBits.push("Opened " + fmtDate(C.created));
+  if (D.generated) metaBits.push("Report built " + fmtDate(D.generated));
+  $("meta").textContent = metaBits.join(" · ");
+  const chipDefs = [["Name", C.name], ...(C.usernames || []).map((u) => ["User", "@" + u]), ["Email", C.email], ["Phone", C.phone], ["Location", C.location]];
+  for (const [k, v] of chipDefs) if (v) $("chips").append(el("span", { class: "chip" }, el("b", { text: k }), v));
+
+  // ---------- scorecard
+  const CHECKS = [
+    { id: "photo_other", w: 2, text: "Same photo found under a different name", auto: () => images.some((im) => state.photos[im.file] === "match") && "You marked a photo match" },
+    { id: "ai_photo", w: 2, text: "Photos look AI-generated", auto: () => (aiFlagged.length && aiFlagged.length + " photo(s) carry AI markers") || (aiWarn.length && aiWarn.length + " photo(s) have weaker AI signs") },
+    { id: "linked", w: 2, text: "Same photo, phone, email or handle shows up in another case", auto: () => linked.length && "Matches " + linked.length + " other case(s)" },
+    { id: "bio", w: 2, text: "Major contradiction in their story (job, location, age, timeline)" },
+    { id: "video", w: 2, text: "Avoids or keeps cancelling a live video call" },
+    { id: "money", w: 3, text: "Asks for money, gift cards, crypto, or \"investment\" help" },
+    { id: "offapp", w: 1, text: "Pushes to move off the app quickly (WhatsApp, Telegram, text)" },
+    { id: "voip", w: 1, text: "Phone number is VoIP / virtual", auto: () => phone && phone.voip && (phone.twilio ? "Twilio: " + phone.twilio.line_type : "Detected from number range") },
+    { id: "reports", w: 1, text: "Scam reports found for their phone, email, username, or photos" },
+    { id: "handles", w: 1, text: "Username tied to unrelated identities or places" },
+    { id: "abroad", w: 1, text: "Claims overseas job (oil rig, military, doctor abroad, ship)" },
+    { id: "lovebomb", w: 1, text: "Intense affection very early, talk of fate or marriage" },
+    { id: "live_ok", w: -2, text: "Completed a live video call that matched the photos" },
+    { id: "aligned", w: -1, text: "Several independent details check out (name, job, mutuals)" },
+  ];
+  const maxScore = CHECKS.filter((c) => c.w > 0).reduce((a, c) => a + c.w, 0);
+
+  function renderChecks() {
+    const box = $("checks"); box.textContent = "";
+    CHECKS.forEach((c, i) => {
+      if (i > 0 && c.w < 0 && CHECKS[i - 1].w > 0) box.append(el("div", { class: "divider" }));
+      const hint = c.auto && c.auto();
+      const input = el("input", { type: "checkbox", id: "chk-" + c.id });
+      input.checked = !!state.checks[c.id];
+      input.addEventListener("change", () => { state.checks[c.id] = input.checked; updateScore(); renderChecks(); });
+      box.append(el("label", { class: "check", for: "chk-" + c.id }, input,
+        el("span", null, c.text, hint && !input.checked ? el("span", { class: "auto", text: "Suggested: " + hint }) : null),
+        el("span", { class: "w " + (c.w > 0 ? "pos" : "neg"), text: (c.w > 0 ? "+" : "") + c.w })));
+    });
+  }
+  function scoreNow() { return CHECKS.reduce((a, c) => a + (state.checks[c.id] ? c.w : 0), 0); }
+  function updateScore() {
+    const s = scoreNow();
+    let v, sub, col;
+    if (s <= 0) { v = "Low concern"; sub = "Nothing strong so far. Keep verifying."; col = "var(--good)"; }
+    else if (s <= 2) { v = "Some caution"; sub = "Ask for a live video call before going further."; col = "var(--warn)"; }
+    else if (s <= 4) { v = "High risk"; sub = "Pause. Don't share money, photos, or personal details."; col = "var(--bad)"; }
+    else { v = "Very likely a scam"; sub = "Stop engaging, keep your evidence, and report the profile."; col = "var(--bad)"; }
+    $("score").textContent = s;
+    $("verdict").textContent = v; $("verdict").style.color = col;
+    $("verdict-sub").textContent = sub;
+    const g = $("gauge"); g.style.setProperty("--pct", Math.max(0, Math.min(100, (s / maxScore) * 100 * 2.2))); g.style.setProperty("--col", col);
+    const k = $("kpi-score"); if (k) { k.textContent = s; k.style.color = col; }
+    const ks = $("kpi-score-sub"); if (ks) ks.textContent = v;
+    state.score = s; state.verdict = v; // read by the all-cases overview
+    save();
+  }
+  $("reset").addEventListener("click", () => { state.checks = {}; renderChecks(); updateScore(); });
+
+  // ---------- kpis
+  function kpi(label, value, sub, opts) {
+    opts = opts || {};
+    return el("div", { class: "kpi" + (opts.alert ? " alert" : "") }, el("div", { class: "label", text: label }),
+      el("div", { class: "value" + (opts.small ? " small" : ""), text: value, id: opts.id }),
+      el("div", { class: "sub", text: sub || "", id: opts.subId }));
+  }
+  const localImgs = images.filter((i) => !i.url).length;
+  const ranAny = acc.ran && (acc.ran.sherlock || acc.ran.maigret);
+  const both = acc.rows.filter((r) => r.sources.length > 1).length;
+  const phoneType = phone ? (phone.parsed || phone.twilio ? phone.type : "Unparsed") : "–";
+  $("kpis").append(
+    kpi("Photos", String(images.length), aiFlagged.length ? aiFlagged.length + " with AI markers" : localImgs + " local · " + (images.length - localImgs) + " by URL", { alert: aiFlagged.length > 0 }),
+    kpi("Username hits", ranAny ? String(acc.rows.length) : "–", ranAny ? both + " confirmed by both · " + handles.length + " handle(s)" : "No username search run"),
+    kpi("Email services", email ? (email.probe_ran ? String(email.services.length) : "–") : "–", email ? (email.probe_ran ? "Registered accounts found" : "Probe not run") : "No email given"),
+    kpi("Phone", phoneType, phone ? ((phone.twilio && phone.twilio.caller_name) || [phone.region, phone.carrier].filter(Boolean).join(" · ") || "No carrier data") : "No phone given", { small: true, alert: phone && phone.voip }),
+    kpi("Linked cases", String(linked.length), linked.length ? "Shared evidence found" : "Checked against " + (D.other_cases || 0) + " other case(s)", { alert: linked.length > 0 }),
+    kpi("Red-flag score", "0", "", { id: "kpi-score", subId: "kpi-score-sub" }),
+  );
+
+  // ---------- linked cases
+  function renderLinked() {
+    if (!linked.length) return;
+    $("linked-card").hidden = false;
+    const icon = { photo: "Photo", phone: "Phone", email: "Email", username: "Username", profile: "Profile", account: "Accounts" };
+    for (const l of linked) {
+      $("linked").append(el("div", { class: "linked" },
+        el("div", null,
+          el("div", { class: "who" }, l.title, l.platform ? el("span", { class: "hint", text: " · " + l.platform }) : null),
+          el("ul", null, l.matches.map((m) => el("li", null,
+            el("span", { class: "badge " + (m.strength === "strong" ? "bad" : "warn"), text: icon[m.kind] || m.kind }), el("span", { text: m.text }))))),
+        el("a", { class: "btn sm", href: l.href, text: "Open case →" })));
+    }
+  }
+
+  // ---------- photos
+  const SEARCH = [
+    { name: "Lens", page: "https://lens.google.com/", byUrl: (u) => "https://lens.google.com/uploadbyurl?url=" + encodeURIComponent(u) },
+    { name: "Bing", page: "https://www.bing.com/visualsearch", byUrl: (u) => "https://www.bing.com/images/search?view=detailv2&iss=sbi&q=imgurl:" + encodeURIComponent(u) },
+    { name: "Yandex", page: "https://yandex.com/images/", byUrl: (u) => "https://yandex.com/images/search?rpt=imageview&url=" + encodeURIComponent(u) },
+    { name: "TinEye", page: "https://tineye.com/", byUrl: (u) => "https://tineye.com/search?url=" + encodeURIComponent(u) },
+  ];
+  const AI_BADGE = { bad: ["bad", "AI markers"], warn: ["warn", "Possible AI"] };
+  function renderPhotos() {
+    const box = $("photos"); box.textContent = "";
+    if (!images.length) { box.append(el("div", { class: "empty", text: "No photos yet. Re-run with --images <folder> or --image-url <url>." })); return; }
+    const linkedFiles = new Set(linked.flatMap((l) => l.matches.filter((m) => m.kind === "photo").map((m) => m.a)));
+    const grid = el("div", { class: "photos" });
+    for (const im of images) {
+      const status = state.photos[im.file] || "";
+      const card = el("div", { class: "photo" + (status === "match" ? " status-match" : status === "clean" ? " status-clean" : "") });
+      const src = im.url ? safeUrl(im.src) : im.src;
+      const badge = AI_BADGE[im.ai_level];
+      const frames = el("div", { class: "frames" + (im.flipped ? "" : " single") },
+        el("div", { class: "frame" },
+          src ? el("img", { src, alt: im.file, loading: "lazy", referrerpolicy: "no-referrer",
+            onerror: (e) => { e.target.replaceWith(el("div", { class: "empty", style: "height:100%;display:grid;place-items:center;border-radius:0", text: "Preview unavailable" })); } }) : null,
+          el("span", { class: "tag", text: "original" }),
+          badge ? el("span", { class: "badge ai-tag " + badge[0], text: badge[1] }) : null),
+        im.flipped ? el("div", { class: "frame" }, el("img", { src: im.flipped, alt: "mirrored " + im.file, loading: "lazy" }), el("span", { class: "tag", text: "mirrored" })) : null);
+      const body = el("div", { class: "body" });
+      body.append(el("div", null, el("div", { class: "name", text: im.file }),
+        im.sha256 ? el("div", { class: "hash", title: "SHA-256", text: im.sha256.slice(0, 24) + "… · " + fmtBytes(im.bytes) }) : null));
+      if (linkedFiles.has(im.file)) body.append(el("div", { class: "flag bad" }, el("span", { text: "This photo appears in another case" })));
+      if (im.exif.length) body.append(el("dl", { class: "kv" }, im.exif.flatMap((f) => [el("dt", { text: f.label }), el("dd", { text: f.value })])));
+      if (im.flags.length) body.append(flagList(im.flags));
+
+      if (im.ai && im.ai.length) {
+        const model = im.ai.find((s) => s.model_pct != null);
+        const det = el("details", im.ai_level !== "info" ? { open: true } : null, el("summary", { text: "AI-generated check" }));
+        if (model) det.append(el("div", { class: "hint", style: "font-size:12px" }, "Detector model" + (D.ai_model ? " (" + D.ai_model + ")" : "") + ": " + model.model_pct + "%",
+          el("div", { class: "meter" }, el("i", { style: "width:" + model.model_pct + "%;background:var(--" + (model.model_pct >= 85 ? "bad" : model.model_pct >= 60 ? "warn" : "info") + ")" }))));
+        det.append(flagList(im.ai.filter((s) => s.model_pct == null), "margin-top:8px"));
+        body.append(det);
+      }
+
+      const row = el("div", { class: "search-row" });
+      for (const s of SEARCH) {
+        const direct = im.url && safeUrl(im.url);
+        row.append(el("a", { class: "btn sm", href: direct ? s.byUrl(im.url) : s.page, target: "_blank", rel: "noopener noreferrer",
+          onclick: () => { if (!direct) copy(im.win_path, "Path copied. Paste it into " + s.name + "'s upload dialog."); } }, s.name));
+      }
+      if (im.win_path) row.append(el("button", { type: "button", class: "sm", onclick: () => copy(im.win_path, "Original path copied") }, "Copy path"));
+      if (im.win_path_flipped) row.append(el("button", { type: "button", class: "sm", onclick: () => copy(im.win_path_flipped, "Mirrored path copied") }, "Copy mirrored"));
+      body.append(row);
+
+      const sel = el("select", { "aria-label": "Search result for " + im.file },
+        ...[["", "Not searched yet"], ["clean", "Searched: no matches elsewhere"], ["same", "Found, same name/person"], ["match", "Found under a DIFFERENT name"], ["stock", "Found as stock / model / AI image"]]
+          .map(([v, t]) => { const o = el("option", { value: v, text: t }); if (v === status) o.selected = true; return o; }));
+      sel.addEventListener("change", () => {
+        state.photos[im.file] = sel.value;
+        if (sel.value === "match" || sel.value === "stock") state.checks.photo_other = true;
+        renderPhotos(); renderChecks(); updateScore();
+      });
+      body.append(sel);
+      card.append(frames, body);
+      grid.append(card);
+    }
+    box.append(grid);
+  }
+
+  // ---------- accounts
+  function renderAccounts() {
+    const box = $("accounts");
+    const ran = acc.ran || {};
+    $("acct-hint").textContent = handles.length
+      ? handles.length + " handle(s) · Sherlock " + (ran.sherlock ? "✓" : "not run") + " · Maigret " + (ran.maigret ? "✓" : "not run")
+      : "";
+    if (!acc.rows.length) {
+      box.append(el("div", { class: "empty", text: handles.length ? (ranAny ? "No public accounts found for these handles." : "Username tools didn't produce results. Check the run log below.") : "No username given. Re-run with --username." }));
+      return;
+    }
+    let handle = "";
+    const seg = el("div", { class: "seg", role: "group", "aria-label": "Filter by handle" });
+    function segBtn(value, label, n, variant) {
+      const b = el("button", { type: "button", class: "sm", "aria-pressed": String(value === handle) }, label, " ", el("span", { class: "n", text: n }),
+        variant ? el("span", { class: "badge info", text: "variant" }) : null);
+      b.addEventListener("click", () => { handle = value; seg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); draw(); });
+      return b;
+    }
+    seg.append(segBtn("", "All handles", acc.rows.length));
+    for (const h of handles) seg.append(segBtn(h.name.toLowerCase(), "@" + h.name, h.hits, h.variant));
+    if (handles.length > 1) box.append(seg);
+
+    const filter = el("input", { type: "search", placeholder: "Filter by site or tag…", "aria-label": "Filter accounts" });
+    const onlyBoth = el("input", { type: "checkbox", id: "only-both" });
+    const onlyStar = el("input", { type: "checkbox", id: "only-star" });
+    const count = el("span", { class: "hint" });
+    box.append(el("div", { class: "toolbar" }, filter,
+      el("label", { class: "hint", for: "only-both" }, onlyBoth, " Found by both"),
+      el("label", { class: "hint", for: "only-star" }, onlyStar, " Starred"), count));
+    const tbody = el("tbody");
+    box.append(el("div", { class: "table-wrap" }, el("table", null,
+      el("thead", null, el("tr", null, el("th", { text: "" }), el("th", { text: "Site" }), handles.length > 1 ? el("th", { text: "Handle" }) : null, el("th", { text: "Profile" }), el("th", { text: "Found by" }))), tbody)));
+    box.append(el("p", { class: "hint", style: "margin:10px 0 0", text: "★ = looks like the same person (same photos, bio, or location). A matching handle alone proves nothing: lots of people share usernames." }));
+
+    function draw() {
+      const q = filter.value.trim().toLowerCase();
+      tbody.textContent = "";
+      let shown = 0;
+      for (const r of acc.rows) {
+        const starred = !!state.starred[r.url];
+        if (handle && (r.username || "").toLowerCase() !== handle) continue;
+        if (onlyBoth.checked && r.sources.length < 2) continue;
+        if (onlyStar.checked && !starred) continue;
+        if (q && !(r.site + " " + r.url + " " + r.tags.join(" ")).toLowerCase().includes(q)) continue;
+        shown++;
+        const star = el("button", { type: "button", class: "star", "aria-pressed": String(starred), title: "Mark as likely the same person", text: starred ? "★" : "☆" });
+        star.addEventListener("click", () => { if (starred) delete state.starred[r.url]; else state.starred[r.url] = true; save(); draw(); });
+        const u = safeUrl(r.url);
+        tbody.append(el("tr", { class: starred ? "starred" : "" },
+          el("td", null, star),
+          el("td", null, el("div", { text: r.site }), r.tags.length ? el("div", { class: "hint", style: "font-size:11px", text: r.tags.slice(0, 4).join(", ") }) : null),
+          handles.length > 1 ? el("td", { class: "mono", text: "@" + (r.username || "?") }) : null,
+          el("td", { class: "url" }, u ? el("a", { href: u, target: "_blank", rel: "noopener noreferrer", text: r.url }) : r.url),
+          el("td", null, r.sources.map((s) => el("span", { class: "badge " + (r.sources.length > 1 ? "accent" : "info"), style: "margin:0 4px 2px 0", text: s })))));
+      }
+      count.textContent = shown + " of " + acc.rows.length;
+      if (!shown) tbody.append(el("tr", null, el("td", { colspan: "5", class: "hint", text: "Nothing matches the filter." })));
+    }
+    filter.addEventListener("input", draw); onlyBoth.addEventListener("change", draw); onlyStar.addEventListener("change", draw);
+    draw();
+  }
+
+  // ---------- email / phone
+  function renderEmail() {
+    const box = $("email");
+    if (!email) { box.append(el("div", { class: "empty", text: "No email given. Re-run with --email." })); return; }
+    box.append(el("dl", { class: "kv" }, el("dt", { text: "Address" }), el("dd", { class: "mono", text: email.address }), el("dt", { text: "Domain" }), el("dd", { text: email.domain })));
+    if (!email.probe_ran) {
+      box.append(el("p", { class: "hint", text: "Service check not run. Add --email-probe to see which sites this address is registered on (Holehe, signup-endpoint checks only)." }));
+    } else if (!email.services.length) {
+      box.append(el("p", { class: "hint", text: "Holehe found no registered services. Brand-new or throwaway addresses often look like this." }));
+    } else {
+      box.append(el("h3", { style: "margin-top:14px", text: "Registered on (" + email.services.length + ")" }),
+        el("div", { style: "display:flex;flex-wrap:wrap;gap:6px" }, email.services.map((s) => el("span", { class: "badge accent", title: [s.domain, s.recovery && "recovery: " + s.recovery, s.phone && "phone: " + s.phone].filter(Boolean).join(" · "), text: s.name || s.domain }))));
+    }
+    const f = flagList(email.flags, "margin-top:12px"); if (f) box.append(f);
+  }
+  function renderPhone() {
+    const box = $("phone");
+    if (!phone) { box.append(el("div", { class: "empty", text: "No phone given. Re-run with --phone." })); return; }
+    $("phone-src").textContent = phone.twilio ? "Offline + Twilio Lookup" : "Offline analysis";
+    if (phone.parsed) {
+      const rows = [["Number", phone.international], ["Valid", phone.valid ? "Yes" : "No"], ["Type", phone.type], ["Country", phone.region + (phone.location ? " · " + phone.location : "")],
+        ["Carrier", phone.carrier || "Unknown"], ["Time zone", (phone.timezones || []).join(", ")]];
+      box.append(el("dl", { class: "kv" }, rows.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { text: v || "–" })])));
+    } else {
+      box.append(el("dl", { class: "kv" }, el("dt", { text: "Input" }), el("dd", { text: phone.input })));
+    }
+    if (phone.twilio) {
+      const t = phone.twilio;
+      const voipCls = t.raw_type === "nonFixedVoip" ? "bad" : t.raw_type === "fixedVoip" ? "warn" : t.raw_type === "mobile" ? "good" : "info";
+      box.append(el("div", { class: "sub-block" }, el("h3", { text: "Twilio Lookup" }),
+        el("dl", { class: "kv" },
+          el("dt", { text: "Line type" }), el("dd", null, el("span", { class: "badge " + voipCls, text: t.line_type })),
+          el("dt", { text: "Caller name" }), el("dd", { text: t.caller_name || "Not on file" }),
+          t.caller_type ? [el("dt", { text: "Caller type" }), el("dd", { text: t.caller_type })] : null,
+          el("dt", { text: "Carrier" }), el("dd", { text: t.carrier || "–" }))));
+    }
+    const f = flagList(phone.flags, "margin-top:12px"); if (f) box.append(f);
+  }
+
+  // ---------- links, log, evidence
+  function renderLinks() {
+    const box = $("links");
+    for (const g of D.links || []) {
+      box.append(el("div", null, el("h3", { text: g.title }),
+        el("ul", null, g.links.map((l) => { const u = safeUrl(l.url); return el("li", null, u ? el("a", { href: u, target: "_blank", rel: "noopener noreferrer", text: l.label }) : l.label); }))));
+    }
+  }
+  function renderLog() {
+    const tb = $("log");
+    const cls = { ok: "good", error: "bad", skipped: "info" };
+    if (!(D.log || []).length) tb.append(el("tr", null, el("td", { colspan: "4", class: "hint", text: "No tool runs recorded." })));
+    for (const r of D.log || []) {
+      tb.append(el("tr", null, el("td", { text: r.tool }), el("td", null, el("span", { class: "badge " + (cls[r.status] || "info"), text: r.status })),
+        el("td", { text: r.seconds ? r.seconds + "s" : "–" }), el("td", { class: "hint", text: r.detail + (r.at ? " · " + fmtDate(r.at) : "") })));
+    }
+    const ev = $("evidence");
+    for (const r of D.evidence || []) ev.append(el("tr", null, el("td", { class: "mono", text: r.file }), el("td", { class: "mono", text: r.sha256 }), el("td", { text: fmtBytes(r.bytes) })));
+  }
+
+  // ---------- notes + export
+  const notes = $("notes");
+  notes.value = state.notes || "";
+  let noteTimer;
+  notes.addEventListener("input", () => { state.notes = notes.value; clearTimeout(noteTimer); noteTimer = setTimeout(save, 400); });
+  $("export").addEventListener("click", () => {
+    const out = {
+      case: C, exported: new Date().toISOString(), score: scoreNow(), verdict: $("verdict").textContent,
+      checklist: CHECKS.filter((c) => state.checks[c.id]).map((c) => ({ item: c.text, weight: c.w })),
+      photos: Object.fromEntries(Object.entries(state.photos).filter(([, v]) => v)),
+      starred_accounts: Object.keys(state.starred), linked_cases: linked.map((l) => ({ id: l.id, matches: l.matches.map((m) => m.text) })),
+      notes: state.notes,
+    };
+    const blob = new Blob([JSON.stringify(out, null, 2)], { type: "application/json" });
+    const a = el("a", { href: URL.createObjectURL(blob), download: (C.id || "case") + "-review.json" });
+    document.body.append(a); a.click(); a.remove();
+    toast("Review exported. Save it next to the case folder.");
+  });
+
+  renderLinked(); renderPhotos(); renderAccounts(); renderEmail(); renderPhone(); renderLinks(); renderLog(); renderChecks(); updateScore();
+})();
+</script>
+</body>
+</html>
