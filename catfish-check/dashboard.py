@@ -212,8 +212,14 @@ def build_images(case_dir, case):
                 print(f"  ! could not process {name}: {exc}", file=sys.stderr)
 
         ai, ai_level = ai_signals(path, size, png_info, model_results.get(name))
+        origin = "found" if name.startswith("found-") else "video" if name.startswith("video-") else "provided"
+        if origin == "found":
+            flags.insert(0, {"level": "info", "text": "Profile picture found online by the tool, not one they sent you"})
+        elif origin == "video":
+            flags.insert(0, {"level": "info", "text": "Frame extracted from a video they sent"})
         images.append({
             "file": name,
+            "origin": origin,
             "src": "images/" + quote(name),
             "flipped": "images/flipped/" + quote(flipped) if flipped else "",
             "win_path": win_path(path),
@@ -237,6 +243,25 @@ def build_images(case_dir, case):
 
 
 # ---------------------------------------------------------------- usernames
+
+def socialscan_hits(results):
+    """Queries socialscan found to be taken (an account exists) on a platform."""
+    data = load_json(os.path.join(results, "socialscan.json"))
+    if isinstance(data, dict):
+        rows = [dict(r, query=r.get("query", q)) for q, lst in data.items() if isinstance(lst, list) for r in lst if isinstance(r, dict)]
+    elif isinstance(data, list):
+        rows = [r for r in data if isinstance(r, dict)]
+    else:
+        return []
+    truthy = lambda v: str(v).strip().lower() == "true"
+    out = []
+    for r in rows:
+        if truthy(r.get("success", True)) and truthy(r.get("valid", True)) and not truthy(r.get("available", True)):
+            q = str(r.get("query", ""))
+            out.append({"platform": str(r.get("platform", "")), "query": q, "link": r.get("link") or "",
+                        "type": "email" if "@" in q else "username"})
+    return out
+
 
 def build_accounts(results, case):
     accounts = {}
@@ -278,6 +303,11 @@ def build_accounts(results, case):
             add(site, d.get("url_user") or status.get("url") or "", "Maigret",
                 d.get("username") or fallback, [t for t in tags if isinstance(t, str)])
 
+    for hit in socialscan_hits(results):
+        if hit["type"] != "email" and hit.get("link"):
+            ran["socialscan"] = True
+            add(hit["platform"], hit["link"], "socialscan", hit["query"])
+
     rows = sorted(accounts.values(), key=lambda a: (-len(a["sources"]), a["site"].lower()))
     handles = case_usernames(case) + [v for v in case.get("variants", []) if v not in case_usernames(case)]
     counts = {h: sum(1 for r in rows if r["username"].lower() == h.lower()) for h in handles}
@@ -288,7 +318,7 @@ def build_accounts(results, case):
 
 # ---------------------------------------------------------------- email / phone
 
-def build_email(case, results):
+def build_email(case, results, enrich=None):
     address = case.get("email", "")
     if not address:
         return None
@@ -307,7 +337,14 @@ def build_email(case, results):
     flags = []
     if domain in free:
         flags.append({"level": "info", "text": "Free webmail provider (common, not suspicious by itself)"})
-    return {"address": address, "domain": domain, "probe_ran": ran, "services": hits, "flags": flags}
+    seen = {h["name"].lower() for h in hits}
+    for hit in socialscan_hits(results):
+        if hit["type"] == "email" and hit["platform"].lower() not in seen:
+            ran = True
+            hits.append({"name": hit["platform"], "domain": "", "recovery": "", "phone": ""})
+    extra = (enrich or {}).get("email") or {}
+    return {"address": address, "domain": domain, "probe_ran": ran, "services": hits,
+            "facts": extra.get("facts", []), "flags": extra.get("signals", []) + flags}
 
 
 TWILIO_TYPES = {
@@ -469,32 +506,132 @@ def build_links(case, phone):
             {"label": "Open profile", "url": p},
             {"label": "Wayback Machine", "url": "https://web.archive.org/web/*/" + p},
         ]})
+    if n:
+        first, last = (n.split() + [""])[0], (n.split() + [""])[-1] if len(n.split()) > 1 else ""
+        slug = "-".join(n.lower().split())
+        m = re.match(r"\s*([^,]+),\s*([A-Za-z]{2})\b", loc or "")
+        city, st = (m.group(1).strip(), m.group(2).upper()) if m else ("", "")
+        where = f"{city}, {st}" if m else ""
+        groups.append({"title": "People search (free, US)", "links": [
+            {"label": "TruePeopleSearch", "url": "https://www.truepeoplesearch.com/results?name=" + quote_plus(n) + ("&citystatezip=" + quote_plus(where) if where else "")},
+            {"label": "FastPeopleSearch", "url": f"https://www.fastpeoplesearch.com/name/{quote(slug)}" + (f"_{quote('-'.join(city.lower().split()))}-{st.lower()}" if where else "")},
+            {"label": "That's Them", "url": "https://thatsthem.com/name/" + quote("-".join(n.split())) + ("/" + quote("-".join(city.split()) + "-" + st) if where else "")},
+            {"label": "CyberBackgroundChecks", "url": f"https://www.cyberbackgroundchecks.com/people/{quote(slug)}" + (f"/{st.lower()}/{quote('-'.join(city.lower().split()))}" if where else "")},
+            {"label": "VoterRecords", "url": "https://voterrecords.com/voters/" + quote(slug) + "/1"},
+            {"label": "FamilyTreeNow", "url": "https://www.familytreenow.com/search/genealogy/results?first=" + quote_plus(first) + "&last=" + quote_plus(last)},
+        ]})
+        groups.append({"title": "Records & safety", "links": [
+            {"label": "Sex offender registry (NSOPW)", "url": "https://www.nsopw.gov/search-public-sex-offender-registries"},
+            {"label": "Court cases (CourtListener)", "url": "https://www.courtlistener.com/?q=" + quote_plus(f'"{n}"')},
+            {"label": "Court records (JudyRecords)", "url": "https://www.judyrecords.com/getSearchResults/?search=" + quote_plus(f'"{n}"')},
+            {"label": "Federal inmate locator", "url": "https://www.bop.gov/inmateloc/"},
+            {"label": "VINELink custody status", "url": "https://vinelink.vineapps.com/search/persons"},
+            {"label": "Obituaries (claims of a late spouse)", "url": google(f'"{last}" obituary {loc}'.strip())},
+            {"label": "Facebook people search", "url": "https://www.facebook.com/search/people/?q=" + quote_plus(n)},
+        ]})
+    if phone and phone.get("parsed") and phone.get("region") in ("US", "CA"):
+        d = phone["e164"].lstrip("+")[-10:]
+        dash = f"{d[0:3]}-{d[3:6]}-{d[6:]}"
+        groups.append({"title": "Who owns the number", "links": [
+            {"label": "TruePeopleSearch phone", "url": "https://www.truepeoplesearch.com/resultphone?phoneno=" + quote_plus(f"({d[0:3]}){d[3:6]}-{d[6:]}")},
+            {"label": "FastPeopleSearch phone", "url": "https://www.fastpeoplesearch.com/" + dash},
+            {"label": "That's Them phone", "url": "https://thatsthem.com/phone/" + dash},
+            {"label": "Truecaller (sign-in)", "url": "https://www.truecaller.com/search/us/" + d},
+            {"label": "Sync.me", "url": "https://sync.me/search/?number=" + phone["e164"].lstrip("+")},
+            {"label": "Tellows", "url": "https://www.tellows.com/num/" + d},
+            {"label": "WhoCallsMe", "url": "https://whocallsme.com/Phone-Number.aspx/" + d},
+        ]})
+    elif phone and phone.get("parsed"):
+        num = phone["e164"].lstrip("+")
+        groups.append({"title": "Who owns the number", "links": [
+            {"label": "Truecaller (sign-in)", "url": "https://www.truecaller.com/search/" + phone.get("region", "").lower() + "/" + num},
+            {"label": "Sync.me", "url": "https://sync.me/search/?number=" + num},
+            {"label": "Tellows", "url": "https://www.tellows.com/num/%2B" + num},
+        ]})
+    if phone:
+        groups.append({"title": "Phone: check by hand", "links": [
+            {"label": "How: WhatsApp / Telegram photo check", "url": google("check whatsapp profile photo by saving number as contact")},
+            {"label": "How: Zelle / Cash App name preview", "url": google("zelle shows recipient name before sending")},
+        ]})
+    if e:
+        groups.append({"title": "Who owns the email", "links": [
+            {"label": "That's Them email", "url": "https://thatsthem.com/email/" + quote(e)},
+            {"label": "Epieos (free preview)", "url": "https://epieos.com/?q=" + quote_plus(e)},
+            {"label": "OSINT Industries (paid)", "url": "https://www.osint.industries/"},
+        ]})
     groups.append({"title": "Reverse image & face search", "links": [
         {"label": "Google Lens", "url": "https://lens.google.com/"},
         {"label": "Bing Visual Search", "url": "https://www.bing.com/visualsearch"},
         {"label": "Yandex Images", "url": "https://yandex.com/images/"},
         {"label": "TinEye", "url": "https://tineye.com/"},
+        {"label": "Lenso.ai", "url": "https://lenso.ai/"},
+        {"label": "Copyseeker", "url": "https://copyseeker.net/"},
+        {"label": "Baidu Images", "url": "https://image.baidu.com/"},
         {"label": "PimEyes (free tier)", "url": "https://pimeyes.com/"},
         {"label": "FaceCheck.ID (free tier)", "url": "https://facecheck.id/"},
+        {"label": "Search4faces (VK, TikTok)", "url": "https://search4faces.com/"},
+    ]})
+    groups.append({"title": "Stock & edited photo checks", "links": [
+        {"label": "Shutterstock reverse search", "url": "https://www.shutterstock.com/search-by-image"},
+        {"label": "Getty Images search by image", "url": "https://www.gettyimages.com/search-by-image"},
+        {"label": "Adobe Stock visual search", "url": "https://stock.adobe.com/search/images"},
+        {"label": "Pinterest visual search", "url": "https://www.pinterest.com/"},
+        {"label": "FotoForensics (edit detection)", "url": "https://fotoforensics.com/"},
+        {"label": "Forensically", "url": "https://29a.ch/photo-forensics/"},
+        {"label": "GeoSpy (where was it taken)", "url": "https://geospy.ai/"},
+        {"label": "SunCalc (check shadows)", "url": "https://www.suncalc.org/"},
+    ]})
+    groups.append({"title": "Video & voice", "links": [
+        {"label": "Deepware deepfake scanner", "url": "https://scanner.deepware.ai/"},
+        {"label": "Hive AI detector", "url": "https://hivemoderation.com/ai-generated-content-detection"},
+        {"label": "ElevenLabs AI speech classifier", "url": "https://elevenlabs.io/ai-speech-classifier"},
+        {"label": "InVID verification plugin", "url": "https://www.invid-project.eu/tools-and-services/invid-verification-plugin/"},
+    ]})
+    groups.append({"title": "Account age & authenticity", "links": [
+        {"label": "How: Instagram \"About this account\"", "url": google("instagram about this account date joined former usernames")},
+        {"label": "How: Facebook Page transparency", "url": google("facebook page transparency name changes creation date")},
+        {"label": "Social Blade (follower history)", "url": "https://socialblade.com/"},
+        {"label": "HypeAuditor fake-follower check", "url": "https://hypeauditor.com/free-tools/instagram-audit/"},
     ]})
     groups.append({"title": "AI image checks", "links": [
         {"label": "Content Credentials verify", "url": "https://contentcredentials.org/verify"},
         {"label": "Hive AI detector", "url": "https://hivemoderation.com/ai-generated-content-detection"},
         {"label": "Illuminarty", "url": "https://illuminarty.ai/"},
         {"label": "AI or Not", "url": "https://www.aiornot.com/"},
+        {"label": "Sightengine", "url": "https://sightengine.com/detect-ai-generated-images"},
     ]})
-    groups.append({"title": "Scam databases & reporting", "links": [
+    groups.append({"title": "Scam databases", "links": [
+        {"label": "ScamDigger", "url": "https://www.scamdigger.com/"},
         {"label": "ScamWarners forum", "url": "https://www.scamwarners.com/forum/"},
         {"label": "RomanceScam.org", "url": "https://www.romancescam.org/"},
-        {"label": "Report to FTC", "url": "https://reportfraud.ftc.gov/"},
-        {"label": "Report to FBI IC3", "url": "https://www.ic3.gov/"},
+        {"label": "ScamSurvivors", "url": "https://www.scamsurvivors.com/"},
+        {"label": "Stop-Scammers", "url": "https://www.stop-scammers.com/"},
+        {"label": "Scamalytics", "url": "https://scamalytics.com/"},
+        {"label": "BBB Scam Tracker", "url": "https://www.bbb.org/scamtracker"},
+        {"label": "Reddit r/Scams", "url": "https://www.reddit.com/r/Scams/"},
+    ]})
+    groups.append({"title": "Investment & crypto warnings", "links": [
+        {"label": "California DFPI scam tracker", "url": "https://dfpi.ca.gov/consumers/crypto/crypto-scam-tracker/"},
+        {"label": "CFTC RED list", "url": "https://www.cftc.gov/RED"},
+        {"label": "SEC PAUSE list", "url": "https://www.sec.gov/enforce/public-alerts"},
+        {"label": "UK FCA warning list", "url": "https://www.fca.org.uk/scamsmart/warning-list"},
+        {"label": "IOSCO I-SCAN", "url": "https://www.iosco.org/i-scan/"},
+        {"label": "Chainabuse", "url": "https://www.chainabuse.com/"},
+    ]})
+    groups.append({"title": "Report it", "links": [
+        {"label": "FTC (US)", "url": "https://reportfraud.ftc.gov/"},
+        {"label": "FBI IC3 (US)", "url": "https://www.ic3.gov/"},
+        {"label": "AARP Fraud Watch helpline", "url": "https://www.aarp.org/money/scams-fraud/helpline/"},
+        {"label": "Action Fraud (UK)", "url": "https://www.actionfraud.police.uk/"},
+        {"label": "Scamwatch (Australia)", "url": "https://www.scamwatch.gov.au/report-a-scam"},
+        {"label": "Canadian Anti-Fraud Centre", "url": "https://antifraudcentre-centreantifraude.ca/report-signalez-eng.htm"},
     ]})
     return groups
 
 
 # ---------------------------------------------------------------- cross-case index
 
-def build_index(case, images, phone, accounts):
+def build_index(case, images, phone, accounts, enrich=None):
     return {
         "id": case.get("id"),
         "title": case.get("title") or case.get("id"),
@@ -508,6 +645,9 @@ def build_index(case, images, phone, accounts):
         "images": [{k: im.get(k) for k in ("file", "src", "sha256", "dhash", "dhash_mirror")}
                    for im in images if im.get("sha256")],
         "account_urls": [r["url"].rstrip("/").lower() for r in accounts["rows"]],
+        "wallets": [w.strip() for w in case.get("wallets", [])],
+        "ibans": ["".join(ch for ch in i.upper() if ch.isalnum()) for i in case.get("ibans", [])],
+        "domains": sorted({l.get("domain") for l in (enrich or {}).get("links", []) if l.get("domain")}),
         "hits": len(accounts["rows"]),
         "voip": bool(phone and phone.get("voip")),
         "ai_flag": any(im.get("ai_level") == "bad" for im in images),
@@ -535,6 +675,13 @@ def compare_index(a, b):
         m.append({"kind": "phone", "strength": "strong", "text": "Same phone number " + a["phone"]})
     if a["email"] and a["email"] == b["email"]:
         m.append({"kind": "email", "strength": "strong", "text": "Same email " + a["email"]})
+    theirs = {w.lower() for w in b.get("wallets", [])}
+    for w in sorted(w for w in a.get("wallets", []) if w.lower() in theirs):
+        m.append({"kind": "wallet", "strength": "strong", "text": "Same crypto wallet " + w[:10] + "…" + w[-6:]})
+    for i in sorted(set(a.get("ibans", [])) & set(b.get("ibans", []))):
+        m.append({"kind": "bank", "strength": "strong", "text": "Same bank account " + i[:4] + "…" + i[-4:]})
+    for d in sorted(set(a.get("domains", [])) & set(b.get("domains", []))):
+        m.append({"kind": "link", "strength": "strong", "text": "Sent the same site: " + d})
     for u in sorted(set(a["usernames"]) & set(b["usernames"])):
         m.append({"kind": "username", "strength": "medium", "text": "Same username @" + u})
     if a["profile_url"] and a["profile_url"] == b["profile_url"]:
@@ -622,10 +769,16 @@ def build_case(case_dir):
     results = os.path.join(case_dir, "results")
     os.makedirs(results, exist_ok=True)
 
+    enrich = load_json(os.path.join(results, "enrich.json"), {}) or {}
+    chat = load_json(os.path.join(results, "chat.json"))
     phone = build_phone(case, results)
+    if phone and enrich.get("phone"):
+        phone["facts"] = enrich["phone"].get("facts", [])
+        phone["flags"] += enrich["phone"].get("signals", [])
+        phone["voip"] = phone.get("voip") or bool(enrich["phone"].get("voip"))
     images, ai_model = build_images(case_dir, case)
     accounts = build_accounts(results, case)
-    index = build_index(case, images, phone, accounts)
+    index = build_index(case, images, phone, accounts, enrich)
     with open(os.path.join(results, "index.json"), "w", encoding="utf-8") as f:
         json.dump(index, f)
     linked = find_links(case_dir, index)
@@ -636,7 +789,18 @@ def build_case(case_dir):
         "images": images,
         "ai_model": ai_model,
         "accounts": accounts,
-        "email": build_email(case, results),
+        "email": build_email(case, results, enrich),
+        "headers": enrich.get("headers"),
+        "profiles": enrich.get("profiles", []),
+        "wayback": enrich.get("wayback", []),
+        "story": enrich.get("story"),
+        "sent_links": enrich.get("links", []),
+        "wallets": enrich.get("wallets", []),
+        "ibans": enrich.get("ibans", []),
+        "documents": enrich.get("documents", []),
+        "mrz": enrich.get("mrz"),
+        "chat": chat,
+        "lookups": enrich.get("checks", []),
         "phone": phone,
         "links": build_links(case, phone),
         "linked": linked,

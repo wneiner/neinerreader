@@ -76,10 +76,16 @@ button:focus-visible, .btn:focus-visible, input:focus-visible, select:focus-visi
 .kpi.alert { border-color: var(--bad); }
 .kpi.alert .value { color: var(--bad); }
 
+.jump { display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 18px; position: sticky; top: 0; z-index: 5; padding: 8px 0; background: var(--bg); }
+.jump a { font-size: 13px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); text-decoration: none; color: var(--text); white-space: nowrap; }
+.jump a:hover { border-color: var(--accent); color: var(--accent); }
+.jump a .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); margin-left: 6px; vertical-align: middle; }
+section[id] { scroll-margin-top: 56px; }
+
 /* layout */
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
 .main { display: grid; gap: 20px; min-width: 0; }
-aside { position: sticky; top: 16px; display: grid; gap: 20px; }
+aside { position: sticky; top: 56px; display: grid; gap: 20px; max-height: calc(100vh - 72px); overflow-y: auto; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px; min-width: 0; }
 .card > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
 .card.alert { border-color: var(--bad); background: linear-gradient(var(--bad-soft), var(--surface) 90px); }
@@ -154,6 +160,49 @@ td.mono, .mono { font-family: var(--mono); font-size: 12px; overflow-wrap: anywh
 tr.starred td { background: var(--warn-soft); }
 
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+
+/* story, sent items, conversation */
+.items { display: grid; gap: 12px; }
+.item { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; min-width: 0; }
+.item.warn { border-left: 3px solid var(--warn); } .item.bad { border-left: 3px solid var(--bad); }
+.item > .head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; justify-content: space-between; margin-bottom: 6px; }
+.item .title { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+.item .detail { font-size: 13px; color: var(--muted); margin: 0 0 8px; }
+.item ul.results { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
+.item ul.results li { font-size: 13px; padding: 6px 10px; background: var(--surface-2); border-radius: 8px; overflow-wrap: anywhere; }
+.item ul.results .sub { color: var(--muted); font-size: 12px; }
+.pill-links { display: flex; flex-wrap: wrap; gap: 6px; }
+.pill-links a { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: var(--accent-soft); text-decoration: none; }
+.pill-links a::after { content: " \2197"; }
+.sub-title { font-size: 12px; margin: 18px 0 8px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+.stats { display: flex; flex-wrap: wrap; gap: 8px 24px; font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+.stats b { color: var(--text); font-size: 15px; font-variant-numeric: tabular-nums; }
+blockquote { margin: 4px 0; padding: 6px 10px; border-left: 3px solid var(--border); font-size: 13px; background: var(--surface-2); border-radius: 0 8px 8px 0; overflow-wrap: anywhere; }
+blockquote time { display: block; font-size: 11px; color: var(--muted); }
+.pattern > summary { display: flex; gap: 8px; align-items: center; font-weight: 500; font-size: 13px; padding: 6px 0; }
+.pattern > summary .n { margin-left: auto; color: var(--muted); font-weight: 400; font-size: 12px; }
+.review { border: 1px solid var(--border); border-radius: 10px; padding: 14px; background: var(--surface-2); }
+.review h4 { margin: 12px 0 4px; font-size: 13px; }
+.review ul { margin: 0; padding-left: 18px; font-size: 13px; }
+.review p { margin: 0; font-size: 14px; }
+
+/* activity chart */
+.viz-root { --series-1: #2a78d6; --night: rgba(20, 23, 28, .06); }
+@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) .viz-root { --series-1: #3987e5; --night: rgba(255, 255, 255, .07); } }
+:root[data-theme="dark"] .viz-root { --series-1: #3987e5; --night: rgba(255, 255, 255, .07); }
+.viz-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.viz-title { font-size: 13px; font-weight: 600; }
+.bars { position: relative; display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; height: 150px; align-items: end; border-bottom: 1px solid var(--border); }
+.bars .night { position: absolute; top: 0; bottom: 0; background: var(--night); border-radius: 4px 4px 0 0; pointer-events: none; }
+.bars .night span { position: absolute; top: 3px; left: 6px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.bars .col { position: relative; height: calc(100% - 20px); display: flex; align-items: flex-end; z-index: 1; }
+.bars .bar { width: 100%; background: var(--series-1); border-radius: 4px 4px 0 0; min-height: 0; }
+.bars .col:hover .bar, .bars .col:focus-visible .bar { filter: brightness(1.15); }
+.bars .tip { display: none; position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg);
+  font-size: 12px; padding: 3px 8px; border-radius: 6px; white-space: nowrap; z-index: 3; }
+.bars .col:hover .tip, .bars .col:focus-visible .tip { display: block; }
+.bars .col:nth-child(-n+4) .tip { left: 0; transform: none; } .bars .col:nth-last-child(-n+3) .tip { left: auto; right: 0; transform: none; }
+.axis { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; font-size: 11px; color: var(--muted); margin-top: 4px; text-align: center; font-variant-numeric: tabular-nums; }
 .sub-block { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
 
 /* links */
@@ -188,7 +237,8 @@ details > summary { cursor: pointer; font-weight: 600; font-size: 14px; }
 @media (max-width: 1180px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 1080px) {
   .layout { grid-template-columns: minmax(0, 1fr); }
-  aside { position: static; order: -1; }
+  aside { position: static; order: -1; max-height: none; overflow: visible; }
+  .jump { flex-wrap: nowrap; overflow-x: auto; }
 }
 @media (max-width: 640px) {
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -198,9 +248,9 @@ details > summary { cursor: pointer; font-weight: 600; font-size: 14px; }
 }
 @media print {
   body { background: #fff; }
-  .actions, .search-row, .toolbar, .seg, .no-print, .star, .crumb { display: none !important; }
+  .actions, .search-row, .toolbar, .seg, .no-print, .star, .crumb, .bars .tip { display: none !important; }
   .layout { grid-template-columns: 1fr; }
-  aside { position: static; }
+  aside { position: static; max-height: none; overflow: visible; }
   .card, .kpi { box-shadow: none; break-inside: avoid; }
   .table-wrap { max-height: none; overflow: visible; }
   a::after { content: none !important; }
@@ -226,6 +276,8 @@ details > summary { cursor: pointer; font-weight: 600; font-size: 14px; }
 
   <section class="kpis" id="kpis" aria-label="Summary"></section>
 
+  <nav class="jump no-print" id="jump" aria-label="Sections"></nav>
+
   <div class="layout">
     <div class="main">
       <section class="card alert" id="linked-card" hidden>
@@ -244,7 +296,7 @@ details > summary { cursor: pointer; font-weight: 600; font-size: 14px; }
         <div id="photos"></div>
       </section>
 
-      <section class="card">
+      <section class="card" id="accounts-card">
         <header>
           <h2>Username footprint</h2>
           <span class="hint" id="acct-hint"></span>
@@ -252,12 +304,27 @@ details > summary { cursor: pointer; font-weight: 600; font-size: 14px; }
         <div id="accounts"></div>
       </section>
 
-      <div class="two">
+      <section class="card" id="story-card" hidden>
+        <header><h2>Their story</h2><span class="hint" id="story-hint"></span></header>
+        <div class="items" id="story"></div>
+      </section>
+
+      <section class="card" id="chat-card" hidden>
+        <header><h2>Conversation</h2><span class="hint" id="chat-hint"></span></header>
+        <div id="chat"></div>
+      </section>
+
+      <section class="card" id="sent-card" hidden>
+        <header><h2>Links, money &amp; documents they sent</h2><span class="hint">Links are checked from the outside. They are never opened.</span></header>
+        <div id="sent"></div>
+      </section>
+
+      <div class="two" id="contact-card">
         <section class="card"><header><h2>Email</h2></header><div id="email"></div></section>
         <section class="card"><header><h2>Phone</h2><span id="phone-src" class="hint"></span></header><div id="phone"></div></section>
       </div>
 
-      <section class="card">
+      <section class="card" id="links-card">
         <header><h2>Quick searches</h2><span class="hint">Opens in a new tab. Nothing is sent from this page on its own.</span></header>
         <div class="link-groups" id="links"></div>
       </section>
@@ -267,6 +334,8 @@ details > summary { cursor: pointer; font-weight: 600; font-size: 14px; }
           <summary>Evidence hashes &amp; run log</summary>
           <h3>Tool runs</h3>
           <div class="table-wrap" style="margin-bottom:16px"><table><thead><tr><th>Tool</th><th>Status</th><th>Time</th><th>Detail</th></tr></thead><tbody id="log"></tbody></table></div>
+          <h3>Online lookups</h3>
+          <div class="table-wrap" style="margin-bottom:16px"><table><thead><tr><th>Lookup</th><th>Status</th><th>Time</th><th>Detail</th></tr></thead><tbody id="lookups"></tbody></table></div>
           <h3>SHA-256 (also in evidence/sha256.txt)</h3>
           <div class="table-wrap"><table><thead><tr><th>File</th><th>SHA-256</th><th>Size</th></tr></thead><tbody id="evidence"></tbody></table></div>
         </details>
@@ -362,6 +431,14 @@ const DATA = /*__CATFISH_DATA__*/null;
   const email = D.email;
   const linked = D.linked || [];
   const handles = acc.handles || [];
+  const story = D.story, chat = D.chat && !D.chat.error ? D.chat : null;
+  const sentLinks = D.sent_links || [], wallets = D.wallets || [], ibans = D.ibans || [], documents = D.documents || [], mrz = D.mrz;
+  const hasLevel = (list, level) => (list || []).some((x) => (x.signals || x.flags || []).some((f) => f.level === level));
+  const pat = (key) => chat && (chat.patterns || []).find((p) => p.key === key);
+  const sentBad = hasLevel(sentLinks, "bad") || hasLevel(wallets, "bad") || hasLevel(ibans, "bad") || hasLevel(documents, "bad") || (mrz && hasLevel([mrz], "bad"));
+  const storyMiss = story && (story.items || []).filter((i) => i.status === "not_found" && i.level === "warn");
+  const nameClash = hasLevel([D.email || {}], "warn") || hasLevel(D.profiles, "warn") || hasLevel(D.phone ? [D.phone] : [], "warn");
+  const hoursOff = chat && (chat.signals || []).find((x) => x.level === "warn" && /sleep pattern/.test(x.text));
   const aiFlagged = images.filter((im) => im.ai_level === "bad");
   const aiWarn = images.filter((im) => im.ai_level === "warn");
 
@@ -372,7 +449,7 @@ const DATA = /*__CATFISH_DATA__*/null;
   if (C.created) metaBits.push("Opened " + fmtDate(C.created));
   if (D.generated) metaBits.push("Report built " + fmtDate(D.generated));
   $("meta").textContent = metaBits.join(" · ");
-  const chipDefs = [["Name", C.name], ...(C.usernames || []).map((u) => ["User", "@" + u]), ["Email", C.email], ["Phone", C.phone], ["Location", C.location]];
+  const chipDefs = [["Name", C.name], ["Job", [C.occupation, C.employer].filter(Boolean).join(" at ")], ...(C.usernames || []).map((u) => ["User", "@" + u]), ["Email", C.email], ["Phone", C.phone], ["Location", C.location]];
   for (const [k, v] of chipDefs) if (v) $("chips").append(el("span", { class: "chip" }, el("b", { text: k }), v));
 
   // ---------- scorecard
@@ -380,15 +457,17 @@ const DATA = /*__CATFISH_DATA__*/null;
     { id: "photo_other", w: 2, text: "Same photo found under a different name", auto: () => images.some((im) => state.photos[im.file] === "match") && "You marked a photo match" },
     { id: "ai_photo", w: 2, text: "Photos look AI-generated", auto: () => (aiFlagged.length && aiFlagged.length + " photo(s) carry AI markers") || (aiWarn.length && aiWarn.length + " photo(s) have weaker AI signs") },
     { id: "linked", w: 2, text: "Same photo, phone, email or handle shows up in another case", auto: () => linked.length && "Matches " + linked.length + " other case(s)" },
-    { id: "bio", w: 2, text: "Major contradiction in their story (job, location, age, timeline)" },
-    { id: "video", w: 2, text: "Avoids or keeps cancelling a live video call" },
-    { id: "money", w: 3, text: "Asks for money, gift cards, crypto, or \"investment\" help" },
-    { id: "offapp", w: 1, text: "Pushes to move off the app quickly (WhatsApp, Telegram, text)" },
+    { id: "bio", w: 2, text: "Major contradiction in their story (job, location, age, timeline)", auto: () => (storyMiss && storyMiss.length && "No record found for the job they claim") || (nameClash && "A name, number or account doesn't match what they told you") },
+    { id: "video", w: 2, text: "Avoids or keeps cancelling a live video call", auto: () => pat("novideo") && pat("novideo").count + " excuse(s) about video or calls in the chat" },
+    { id: "money", w: 3, text: "Asks for money, gift cards, crypto, or \"investment\" help", auto: () => (pat("money") && "Money came up " + pat("money").count + " time(s) in the chat") || (pat("investment") && "Investment talk in the chat") || ((wallets.length || ibans.length) && "They gave you a wallet or bank account") },
+    { id: "sent", w: 2, text: "A link, wallet, account or document they sent fails checks", auto: () => sentBad && "See the red items under what they sent" },
+    { id: "hours", w: 1, text: "Their active hours don't fit where they say they live", auto: () => hoursOff && "Sleep pattern fits another time zone" },
+    { id: "offapp", w: 1, text: "Pushes to move off the app quickly (WhatsApp, Telegram, text)", auto: () => pat("offplatform") && "Mentioned in the chat, first on day " + pat("offplatform").first_day },
     { id: "voip", w: 1, text: "Phone number is VoIP / virtual", auto: () => phone && phone.voip && (phone.twilio ? "Twilio: " + phone.twilio.line_type : "Detected from number range") },
     { id: "reports", w: 1, text: "Scam reports found for their phone, email, username, or photos" },
     { id: "handles", w: 1, text: "Username tied to unrelated identities or places" },
-    { id: "abroad", w: 1, text: "Claims overseas job (oil rig, military, doctor abroad, ship)" },
-    { id: "lovebomb", w: 1, text: "Intense affection very early, talk of fate or marriage" },
+    { id: "abroad", w: 1, text: "Claims overseas job (oil rig, military, doctor abroad, ship)", auto: () => (story && (story.kinds || []).some((k) => ["military", "oil", "sea"].includes(k)) && "Their stated job is a common scam persona") || (pat("persona") && "Persona keywords in the chat") },
+    { id: "lovebomb", w: 1, text: "Intense affection very early, talk of fate or marriage", auto: () => pat("lovebomb") && pat("lovebomb").first_day <= 7 && "Declarations of love by day " + pat("lovebomb").first_day },
     { id: "live_ok", w: -2, text: "Completed a live video call that matched the photos" },
     { id: "aligned", w: -1, text: "Several independent details check out (name, job, mutuals)" },
   ];
@@ -450,7 +529,7 @@ const DATA = /*__CATFISH_DATA__*/null;
   function renderLinked() {
     if (!linked.length) return;
     $("linked-card").hidden = false;
-    const icon = { photo: "Photo", phone: "Phone", email: "Email", username: "Username", profile: "Profile", account: "Accounts" };
+    const icon = { photo: "Photo", phone: "Phone", email: "Email", username: "Username", profile: "Profile", account: "Accounts", wallet: "Wallet", bank: "Bank", link: "Link" };
     for (const l of linked) {
       $("linked").append(el("div", { class: "linked" },
         el("div", null,
@@ -483,7 +562,7 @@ const DATA = /*__CATFISH_DATA__*/null;
         el("div", { class: "frame" },
           src ? el("img", { src, alt: im.file, loading: "lazy", referrerpolicy: "no-referrer",
             onerror: (e) => { e.target.replaceWith(el("div", { class: "empty", style: "height:100%;display:grid;place-items:center;border-radius:0", text: "Preview unavailable" })); } }) : null,
-          el("span", { class: "tag", text: "original" }),
+          el("span", { class: "tag", text: im.origin === "found" ? "found online" : im.origin === "video" ? "video frame" : "original" }),
           badge ? el("span", { class: "badge ai-tag " + badge[0], text: badge[1] }) : null),
         im.flipped ? el("div", { class: "frame" }, el("img", { src: im.flipped, alt: "mirrored " + im.file, loading: "lazy" }), el("span", { class: "tag", text: "mirrored" })) : null);
       const body = el("div", { class: "body" });
@@ -590,6 +669,128 @@ const DATA = /*__CATFISH_DATA__*/null;
     draw();
   }
 
+  // ---------- story
+  const factList = (facts) => facts && facts.length ? el("dl", { class: "kv" }, facts.flatMap((f) => [el("dt", { text: f.label }), el("dd", null, safeUrl(f.value) ? el("a", { href: f.value, target: "_blank", rel: "noopener noreferrer", text: f.value }) : f.value)])) : null;
+  const pills = (links) => links && links.length ? el("div", { class: "pill-links" }, links.filter((l) => safeUrl(l.url)).map((l) => el("a", { href: l.url, target: "_blank", rel: "noopener noreferrer", text: l.label }))) : null;
+  function renderStory() {
+    if (!story || !(story.items || []).length) return;
+    $("story-card").hidden = false;
+    $("story-hint").textContent = [story.occupation, story.employer].filter(Boolean).join(" at ");
+    const badge = { found: ["good", "Records found"], not_found: ["warn", "No record found"], manual: ["info", "Check by hand"], error: ["info", "Lookup failed"] };
+    for (const it of story.items) {
+      const b = badge[it.status] || badge.manual;
+      $("story").append(el("div", { class: "item" + (it.level === "warn" ? " warn" : "") },
+        el("div", { class: "head" }, el("span", { class: "title", text: it.title }), el("span", { class: "badge " + (it.status === "not_found" && it.level !== "warn" ? "info" : b[0]), text: b[1] })),
+        el("p", { class: "detail", text: it.detail }),
+        it.results.length ? el("ul", { class: "results" }, it.results.map((r) => el("li", null,
+          safeUrl(r.url) ? el("a", { href: r.url, target: "_blank", rel: "noopener noreferrer", text: r.label }) : r.label, r.sub ? el("div", { class: "sub", text: r.sub }) : null))) : null,
+        pills(it.links)));
+    }
+  }
+
+  // ---------- conversation
+  function hourChart(hours) {
+    const root = el("div", { class: "viz-root" });
+    let mode = hours.theirs ? "theirs" : "mine";
+    const title = el("div", { class: "viz-title" });
+    const head = el("div", { class: "viz-head" }, title);
+    if (hours.theirs) {
+      const seg = el("div", { class: "seg", style: "margin:0", role: "group", "aria-label": "Clock used for the chart" });
+      for (const [m, label] of [["theirs", "Their claimed time"], ["mine", "My time"]]) {
+        const b = el("button", { type: "button", class: "sm", "aria-pressed": String(m === mode), text: label });
+        b.addEventListener("click", () => { mode = m; seg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); draw(); });
+        seg.append(b);
+      }
+      head.append(seg);
+    }
+    const bars = el("div", { class: "bars", role: "img" });
+    const axis = el("div", { class: "axis", "aria-hidden": "true" }, Array.from({ length: 24 }, (_, h) => el("span", { text: h % 3 === 0 ? String(h).padStart(2, "0") : "" })));
+    const tbody = el("tbody");
+    const table = el("details", { style: "margin-top:8px" }, el("summary", { class: "hint", style: "font-weight:400", text: "Show as table" }),
+      el("div", { class: "table-wrap", style: "margin-top:8px" }, el("table", null, el("thead", null, el("tr", null, el("th", { text: "Hour" }), el("th", { text: "Messages" }))), tbody)));
+    function draw() {
+      const data = mode === "theirs" ? hours.theirs : hours.mine;
+      const zone = mode === "theirs" ? hours.their_zone : hours.my_zone;
+      const max = Math.max(1, ...data), total = data.reduce((a, b) => a + b, 0);
+      title.textContent = "Messages from them by hour of day (" + zone + ")";
+      bars.textContent = ""; tbody.textContent = "";
+      bars.setAttribute("aria-label", "Bar chart of " + total + " messages by hour of day, " + zone);
+      if (mode === "theirs") bars.append(el("div", { class: "night", style: "left:calc(100% / 24);width:calc(100% / 24 * 4)" }, el("span", { text: "1–5am there" })));
+      data.forEach((n, h) => {
+        const label = String(h).padStart(2, "0") + ":00–" + String(h).padStart(2, "0") + ":59 · " + n + " message" + (n === 1 ? "" : "s");
+        bars.append(el("div", { class: "col", tabindex: "0", "aria-label": label }, el("div", { class: "bar", style: "height:" + (n / max) * 100 + "%" }), el("span", { class: "tip", text: label })));
+        tbody.append(el("tr", null, el("td", { text: String(h).padStart(2, "0") + ":00" }), el("td", { text: String(n) })));
+      });
+    }
+    draw();
+    root.append(head, bars, axis, table);
+    return root;
+  }
+  function renderChat() {
+    if (!D.chat) return;
+    $("chat-card").hidden = false;
+    const box = $("chat");
+    if (D.chat.error) { box.append(el("div", { class: "empty", text: D.chat.error })); return; }
+    $("chat-hint").textContent = "Analysing messages from \"" + chat.them + "\" (" + chat.them_how + ")";
+    box.append(el("div", { class: "stats" },
+      el("span", null, el("b", { text: String(chat.count) }), " messages"), el("span", null, el("b", { text: String(chat.their_count) }), " from them"),
+      el("span", null, el("b", { text: String(chat.days) }), " day(s)"), el("span", null, fmtDate(chat.first).split(",")[0] + " → " + fmtDate(chat.last).split(",")[0])));
+    if (chat.signals.length) box.append(flagList(chat.signals, "margin-bottom:16px"));
+    if (chat.hours && chat.their_count) box.append(hourChart(chat.hours));
+
+    if (chat.review) {
+      box.append(el("div", { class: "sub-title", text: "Review by Claude" }));
+      const r = chat.review;
+      if (r.error) box.append(el("div", { class: "empty", text: r.error }));
+      else {
+        const cls = { low: "good", moderate: "warn", high: "bad", very_high: "bad" }[r.risk_level] || "info";
+        const list = (title, arr, fn) => arr && arr.length ? [el("h4", { text: title }), el("ul", null, arr.map((x) => el("li", null, fn ? fn(x) : x)))] : null;
+        box.append(el("div", { class: "review" },
+          el("div", { style: "margin-bottom:8px" }, el("span", { class: "badge " + cls, text: "Risk: " + String(r.risk_level).replace("_", " ") }), r.model ? el("span", { class: "hint", style: "font-size:12px", text: "  " + r.model }) : null),
+          el("p", { text: r.summary }),
+          list("Tactics seen", r.tactics, (t) => [el("b", { text: t.name + ": " }), "“" + t.quote + "”"]),
+          list("Things that don't add up", r.inconsistencies), list("In their favour", r.in_their_favour), list("What to do next", r.next_steps)));
+      }
+    }
+    if (chat.patterns.length) {
+      box.append(el("div", { class: "sub-title", text: "Patterns in their messages" }));
+      for (const p of chat.patterns) {
+        box.append(el("details", { class: "pattern", open: p.level === "bad" ? true : null },
+          el("summary", null, el("span", { class: "badge " + p.level, text: p.count + "×" }), p.label, el("span", { class: "n", text: "first on day " + p.first_day })),
+          p.examples.map((x) => el("blockquote", null, el("time", { text: fmtDate(x.at) }), x.text))));
+      }
+    } else box.append(el("p", { class: "hint", text: "No scam-pattern keywords in their messages." }));
+    if (chat.scripts.length) {
+      box.append(el("div", { class: "sub-title", text: "Search for reused scripts" }),
+        el("p", { class: "hint", style: "margin:0 0 8px", text: "Scammers copy and paste. If one of these sentences shows up word for word on a scam-report site, that settles it." }),
+        el("div", { class: "items" }, chat.scripts.map((sc) => el("div", { class: "item" }, el("div", { style: "font-size:13px;margin-bottom:6px", text: "“" + sc.text + "”" }), pills([{ label: "Search exact phrase", url: sc.url }])))));
+    }
+  }
+
+  // ---------- what they sent
+  function sentItem(title, chainOrSub, o, extra) {
+    const lvl = (o.signals || []).some((x) => x.level === "bad") ? " bad" : (o.signals || []).some((x) => x.level === "warn") ? " warn" : "";
+    return el("div", { class: "item" + lvl },
+      el("div", { class: "head" }, el("span", { class: "title mono", text: title }), chainOrSub ? el("span", { class: "badge info", text: chainOrSub }) : null),
+      extra || null, factList(o.facts || o.fields), flagList(o.signals, "margin:8px 0"), pills(o.links));
+  }
+  function renderSent() {
+    if (!(sentLinks.length || wallets.length || ibans.length || documents.length || mrz)) return;
+    $("sent-card").hidden = false;
+    const box = $("sent");
+    const group = (title, nodes) => { if (nodes.length) box.append(el("div", { class: "sub-title", style: box.childNodes.length ? "" : "margin-top:0", text: title }), el("div", { class: "items" }, nodes)); };
+    const wb = Object.fromEntries((D.wayback || []).map((w) => [w.url, w]));
+    group("Links", sentLinks.map((l) => {
+      const w = wb[l.domain];
+      const o = Object.assign({}, l, { facts: (l.facts || []).concat(w ? [{ label: "First archived", value: w.first ? w.first + " (" + w.age + ")" : "Never archived" }] : []) });
+      return sentItem(l.domain || l.input, l.hops && l.hops.length > 1 ? "short link" : "", o, l.input !== l.domain ? el("p", { class: "detail", text: l.input + (l.final !== l.input && l.hops.length > 1 ? " → " + l.final : "") }) : null);
+    }));
+    group("Crypto wallets", wallets.map((w) => sentItem(w.address, w.chain, w)));
+    group("Bank accounts", ibans.map((i) => sentItem(i.iban, i.country, i)));
+    group("Documents", documents.map((d) => sentItem(d.file, "", d)));
+    if (mrz) group("Passport / ID machine-readable zone", [sentItem(mrz.type || "MRZ", mrz.type ? (mrz.valid ? "check digits OK" : "check digits FAIL") : "", mrz)]);
+  }
+
   // ---------- email / phone
   function renderEmail() {
     const box = $("email");
@@ -603,7 +804,13 @@ const DATA = /*__CATFISH_DATA__*/null;
       box.append(el("h3", { style: "margin-top:14px", text: "Registered on (" + email.services.length + ")" }),
         el("div", { style: "display:flex;flex-wrap:wrap;gap:6px" }, email.services.map((s) => el("span", { class: "badge accent", title: [s.domain, s.recovery && "recovery: " + s.recovery, s.phone && "phone: " + s.phone].filter(Boolean).join(" · "), text: s.name || s.domain }))));
     }
+    if (email.facts && email.facts.length) box.append(el("div", { class: "sub-block" }, factList(email.facts)));
     const f = flagList(email.flags, "margin-top:12px"); if (f) box.append(f);
+    if (D.headers) {
+      box.append(el("div", { class: "sub-block" }, el("h3", { text: "Headers of an email they sent" }), factList(D.headers.facts), flagList(D.headers.signals, "margin-top:10px"),
+        D.headers.hops && D.headers.hops.length ? el("details", { style: "margin-top:8px" }, el("summary", { class: "hint", style: "font-weight:400", text: "Mail server hops (" + D.headers.hops.length + ")" }),
+          D.headers.hops.map((h) => el("div", { class: "mono", style: "margin-top:6px", text: h }))) : null));
+    }
   }
   function renderPhone() {
     const box = $("phone");
@@ -626,7 +833,24 @@ const DATA = /*__CATFISH_DATA__*/null;
           t.caller_type ? [el("dt", { text: "Caller type" }), el("dd", { text: t.caller_type })] : null,
           el("dt", { text: "Carrier" }), el("dd", { text: t.carrier || "–" }))));
     }
+    if (phone.facts && phone.facts.length) box.append(el("div", { class: "sub-block" }, factList(phone.facts)));
     const f = flagList(phone.flags, "margin-top:12px"); if (f) box.append(f);
+  }
+
+  // ---------- profile details (shown under the username table)
+  function renderProfiles() {
+    const profiles = D.profiles || [];
+    const pw = (D.wayback || []).filter((w) => C.profile_url && w.url === C.profile_url);
+    if (!profiles.length && !pw.length) return;
+    const box = $("accounts");
+    box.append(el("div", { class: "sub-title", text: "Profile details" }), el("div", { class: "items" },
+      profiles.map((p) => el("div", { class: "item" + ((p.signals || []).some((x) => x.level === "warn") ? " warn" : "") },
+        el("div", { class: "head" }, el("span", { class: "title" }, p.platform + " · ", safeUrl(p.url) ? el("a", { href: p.url, target: "_blank", rel: "noopener noreferrer", text: "@" + p.handle }) : "@" + p.handle),
+          p.image ? el("span", { class: "badge accent", text: "photo saved for search" }) : null),
+        factList(p.facts), flagList(p.signals, "margin-top:8px"))),
+      pw.map((w) => el("div", { class: "item" + (w.first ? "" : " warn") }, el("div", { class: "head" }, el("span", { class: "title", text: "Dating profile history" })),
+        el("p", { class: "detail", text: w.first ? "First archived by the Wayback Machine on " + w.first + " (" + w.age + ")." : "The Wayback Machine has never archived this profile. Normal for app profiles; suspicious for a public page that claims to be years old." }),
+        w.link ? pills([{ label: "Open oldest copy", url: w.link }]) : null))));
   }
 
   // ---------- links, log, evidence
@@ -644,6 +868,12 @@ const DATA = /*__CATFISH_DATA__*/null;
     for (const r of D.log || []) {
       tb.append(el("tr", null, el("td", { text: r.tool }), el("td", null, el("span", { class: "badge " + (cls[r.status] || "info"), text: r.status })),
         el("td", { text: r.seconds ? r.seconds + "s" : "–" }), el("td", { class: "hint", text: r.detail + (r.at ? " · " + fmtDate(r.at) : "") })));
+    }
+    const lk = $("lookups");
+    if (!(D.lookups || []).length) lk.append(el("tr", null, el("td", { colspan: "4", class: "hint", text: "No online lookups recorded." })));
+    for (const r of D.lookups || []) {
+      lk.append(el("tr", null, el("td", { text: r.name }), el("td", null, el("span", { class: "badge " + (cls[r.status] || "info"), text: r.status })),
+        el("td", { text: r.seconds != null ? r.seconds + "s" : "–" }), el("td", { class: "hint", text: r.detail || "" })));
     }
     const ev = $("evidence");
     for (const r of D.evidence || []) ev.append(el("tr", null, el("td", { class: "mono", text: r.file }), el("td", { class: "mono", text: r.sha256 }), el("td", { text: fmtBytes(r.bytes) })));
@@ -668,7 +898,19 @@ const DATA = /*__CATFISH_DATA__*/null;
     toast("Review exported. Save it next to the case folder.");
   });
 
-  renderLinked(); renderPhotos(); renderAccounts(); renderEmail(); renderPhone(); renderLinks(); renderLog(); renderChecks(); updateScore();
+  // ---------- jump bar: only sections that are showing, with a dot where something is red
+  function renderJump() {
+    const defs = [["linked-card", "Linked cases", linked.length > 0], ["photos-card", "Photos", aiFlagged.length > 0], ["accounts-card", "Usernames", false],
+      ["story-card", "Their story", !!(storyMiss && storyMiss.length)], ["chat-card", "Conversation", !!(pat("money") || pat("investment"))],
+      ["sent-card", "What they sent", !!sentBad], ["contact-card", "Email & phone", !!(phone && phone.voip)], ["links-card", "Quick searches", false]];
+    for (const [id, label, alert] of defs) {
+      const node = $(id);
+      if (!node || node.hidden) continue;
+      $("jump").append(el("a", { href: "#" + id }, label, alert ? el("span", { class: "dot", title: "Has a red flag" }) : null));
+    }
+  }
+
+  renderLinked(); renderPhotos(); renderAccounts(); renderProfiles(); renderStory(); renderChat(); renderSent(); renderEmail(); renderPhone(); renderLinks(); renderLog(); renderJump(); renderChecks(); updateScore();
 })();
 </script>
 </body>

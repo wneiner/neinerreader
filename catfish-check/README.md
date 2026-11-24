@@ -21,8 +21,20 @@ contact the person. Use it on profiles that are talking to you, not to track peo
 | Reverse image search | Google Lens, Bing, Yandex, TinEye buttons per photo | Free, one click each |
 | Phone | Offline: validity, type, region. With `--twilio`: real line type (VoIP), carrier, caller name | Free / ~$0.02 |
 | Email services | Holehe, password-reset modules disabled | Free, opt-in |
-| Cross-case matching | Same photo (even resized, re-saved or mirrored), phone, email, handle or profile URL | Free |
+| Cross-case matching | Same photo (even resized, re-saved or mirrored), phone, email, handle, profile URL, wallet, bank account or link | Free |
 | Evidence | SHA-256 of every image and result file | Free |
+| Their job | NPI Registry (doctors, nurses), FINRA BrokerCheck (brokers), ORCID (academics); links for military, pilots, lawyers, engineers, companies, ships | Free |
+| Links they send | Short-link expansion, IP-logger detection, domain age, hosting country, urlscan.io, regulator scam lists (DFPI, CFTC, SEC). The link is never opened | Free |
+| Crypto wallets | Chain, activity, total received, collection-wallet pattern | Free |
+| Bank accounts | IBAN checksum and country | Free, offline |
+| Documents | Author, software and edit history of PDFs and images they send | Free, offline |
+| Passports / IDs | Check digits of the machine-readable lines, name and expiry | Free, offline |
+| Videos | Frames extracted and treated as photos | Free, offline |
+| Email extras | Gravatar name and photo, throwaway providers, domain age, mail servers, Proton creation date, StopForumSpam | Free |
+| Email headers | Real sending server, IP location, spoofing checks, sender's clock | Free |
+| Profile details | GitHub, Reddit and Telegram account age, name and photo for each handle | Free |
+| Chat export | Scam patterns, active hours against their claimed time zone, reused-script search | Free, offline |
+| Chat review by Claude | Tactics, contradictions, what counts in their favour, next steps | Opt-in, Anthropic API key |
 
 Reverse image search can't be fully automated without scraping Google, so each photo gets
 buttons instead. Clicking one opens the search site and copies the photo's Windows path to your
@@ -62,6 +74,30 @@ lookup costs about $0.008 for line type plus $0.01 for caller name.
   --images 'C:\Users\you\Downloads\mark-pics' --ai-model
 ```
 
+Things they told you or sent you:
+
+```bash
+./catfish-check.sh run --case "hinge-mark" \
+  --occupation "petroleum engineer on an oil rig" --employer "Gulf Deepwater Services" \
+  --their-timezone America/Chicago \
+  --chat 'C:\Users\you\Downloads\WhatsApp Chat with Mark.txt' \
+  --link https://bit.ly/3xyz --wallet TQn9Y2kh... --iban "GB82 WEST 1234 5698 7654 32" \
+  --document bank_letter.pdf --video clip.mp4 --email-headers message.eml \
+  --mrz "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<|L898902C36UTO7408122F1204159ZE184226B<<<<<10"
+```
+
+- `--chat` takes a WhatsApp "Export chat" .txt (without media), a Telegram `result.json`, or plain
+  `2026-01-31 21:04 Name: text` lines. Add `--chat-them NAME` if it picks the wrong person.
+- `--llm` sends the whole conversation to the Anthropic API for a written review. It needs
+  `ANTHROPIC_API_KEY` and costs a few cents for a typical chat. Nothing is sent without this flag.
+- `--mrz` is the two lines of `<<<` text at the bottom of a passport photo page, typed exactly,
+  separated by `|`.
+- `--email-headers`: in Gmail use "Show original", in Outlook "View message source", and save it.
+- `--offline` skips every online lookup in these extra checks.
+
+Optional keys, set as environment variables: `IPQS_KEY` (phone and email fraud scores),
+`VT_API_KEY` (VirusTotal verdict on links), `CHAINABUSE_KEY` (crypto scam reports).
+
 Every flag except `--case` is optional. Windows paths work for `--images`. When it finishes, the
 dashboard opens in your Windows browser. Maigret takes a few minutes per handle; add `--quick`
 to skip it. `--variants` adds up to six spellings per handle (swapped `.`/`_`/`-`, dropped
@@ -82,6 +118,8 @@ against all your others and refreshes any case it matches.
 
 ![Case dashboard](screenshots/case.png)
 
+![Conversation analysis](screenshots/conversation.png)
+
 - **Matches with your other cases**: shown at the top when any evidence is shared.
 - **Photos**: original and mirrored side by side, EXIF, warnings, an AI-generated check, search
   buttons, and a result picker. Marking a photo "found under a different name" ticks that item on
@@ -90,6 +128,12 @@ against all your others and refreshes any case it matches.
   Star the accounts that really look like the same person.
 - **Email / Phone**: services the email is registered on; phone type, carrier, and the Twilio
   line type and caller name, with a warning if the caller name doesn't match the claimed name.
+- **Their story**: registry results for the job they claim, plus where to check by hand.
+- **Conversation**: pattern hits with quotes, a chart of the hours they're active (in their
+  claimed time zone and yours), sentences to search for, and the Claude review if you asked for one.
+- **Links, money & documents they sent**: one card per item with the findings.
+- **Quick searches**: about 100 ready-made links, including free people-search sites, court and
+  offender records, face search, deepfake and AI detectors, regulator lists and where to report.
 - **Red-flag score**: a weighted checklist. Items the tool detected (AI photos, VoIP, linked
   cases) show as suggestions. You tick them yourself. The score is a reason to slow down, not proof.
 - **Notes**, **Export review** (JSON), **Print / PDF**.
@@ -112,6 +156,30 @@ storage between local files. Firefox may not, so scores can show "Not scored" th
   to try another Hugging Face image classifier) is a weak signal. Detectors miss newer generators
   and sometimes flag heavily filtered real photos.
 
+## Limits of the new checks
+
+- **Active hours** needs about 40 of their messages and is weak evidence. Night-shift workers
+  and insomniacs look "foreign" too.
+- **Registry lookups are US-only** and match by name. A common name will always find someone,
+  and a missing record is only meaningful for jobs that require a license.
+- **Passport check digits** catch crude fakes. Scammers mostly send real passports stolen from
+  other victims, which pass.
+- **Regulator lists** are matched as plain text against the downloaded pages. A hit is strong.
+  No hit means little, because most scam sites are never listed.
+- **Profile pictures found online** (Gravatar, GitHub, Telegram) are saved into the case as
+  `found-*` so they join reverse search and cross-case matching.
+- The FTC's Do Not Call complaint data isn't included: it can't be searched by number without
+  downloading the full daily files.
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tests
+```
+
+The tests cover the offline logic directly and every online service through canned responses in
+`tests/mock_services.py`. They don't prove the live services still answer in that format.
+
 ## Files
 
 ```
@@ -121,7 +189,9 @@ storage between local files. Firefox may not, so scores can show "Not scored" th
     case.json            what you entered
     dashboard.html       open this
     images/              copies of the photos (+ flipped/)
-    results/             raw tool output, runlog.jsonl, index.json (for cross-checks)
+    documents/           documents they sent
+    input/               chat export and email headers
+    results/             raw tool output, enrich.json, chat.json, runlog.jsonl, index.json
     evidence/sha256.txt  hashes of everything above
 ```
 

@@ -49,6 +49,20 @@ run options:
   --profile-url URL    public profile link
   --images PATH        image file or folder (repeatable; Windows paths like C:\... work)
   --image-url URL      public image URL for one-click reverse search (repeatable)
+  --occupation "JOB"   job they claim (doctor, pilot, army, oil rig engineer, broker...)
+  --employer "CO"      company or organisation they say they work for
+  --their-timezone TZ  where they say they are, as an IANA zone (America/Chicago)
+  --link URL           a link they sent you (repeatable). It is never opened
+  --wallet ADDR        crypto address they gave you (repeatable)
+  --iban IBAN          bank account they gave you (repeatable)
+  --document FILE      PDF or image of a document they sent (repeatable)
+  --mrz "L1|L2"        the two machine-readable lines at the bottom of a passport photo
+  --video FILE         video they sent; frames are extracted and treated as photos (repeatable)
+  --email-headers FILE raw headers or .eml of an email they sent you
+  --chat FILE          exported chat (WhatsApp .txt, Telegram result.json)
+  --chat-them NAME     their name as it appears in the chat export
+  --llm                have Claude review the chat (sends it to the Anthropic API; needs a key)
+  --offline            skip every online lookup in the extra checks
   --email-probe        also run Holehe (which sites an email is registered on,
                        signup endpoints only; password-reset modules disabled)
   --twilio             Twilio Lookup: caller name + real VoIP detection (~$0.01-0.02)
@@ -59,6 +73,8 @@ run options:
 Environment: CATFISH_HOME (cases dir), CATFISH_TOOLS (tool install dir),
              CATFISH_AI_MODEL (Hugging Face model id for --ai-model),
              TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN (override twilio-setup)
+Optional keys: IPQS_KEY (phone/email fraud score), VT_API_KEY (VirusTotal),
+             CHAINABUSE_KEY (crypto scam reports), ANTHROPIC_API_KEY (--llm)
 EOF
 }
 
@@ -71,7 +87,7 @@ cmd_setup() {
   info "Installing system packages (needs sudo)"
   sudo apt-get update -qq || die "apt-get update failed"
   sudo apt-get install -y -qq python3 python3-venv python3-pip pipx \
-    libimage-exiftool-perl jq ca-certificates curl || die "apt-get install failed"
+    libimage-exiftool-perl jq ca-certificates curl ffmpeg || die "apt-get install failed"
   if is_wsl && ! have wslview; then
     sudo apt-get install -y -qq wslu >/dev/null 2>&1 || warn "wslu not installed; will fall back to explorer.exe"
   fi
@@ -79,7 +95,7 @@ cmd_setup() {
 
   pipx ensurepath >/dev/null 2>&1 || true
   local pkg
-  for pkg in sherlock-project maigret holehe; do
+  for pkg in sherlock-project maigret holehe socialscan; do
     info "pipx install $pkg"
     if pipx list 2>/dev/null | grep -q "package $pkg "; then
       pipx upgrade "$pkg" >/dev/null 2>&1 || true
@@ -97,6 +113,7 @@ cmd_setup() {
   "$VENV/bin/pip" install -q --upgrade pip
   "$VENV/bin/pip" install -q pillow phonenumbers || die "pip install pillow phonenumbers failed"
   ok "pillow + phonenumbers"
+  "$VENV/bin/pip" install -q anthropic && ok "anthropic (for --llm)" || warn "anthropic package not installed; --llm will be unavailable"
 
   if (( with_ai )); then
     info "Installing CPU PyTorch + transformers for --ai-model (about 1 GB)"
@@ -116,7 +133,7 @@ cmd_setup() {
 cmd_doctor() {
   info "Tool check"
   local t
-  for t in sherlock maigret holehe exiftool jq curl python3; do
+  for t in sherlock maigret holehe socialscan exiftool ffmpeg jq curl python3; do
     if have "$t"; then ok "$t"; else warn "$t missing"; fi
   done
   if [[ -x "$VENV/bin/python" ]]; then ok "helper venv"; else warn "helper venv missing (run setup)"; fi
@@ -126,6 +143,10 @@ cmd_doctor() {
     warn "AI detector model not installed (optional: setup --with-ai)"
   fi
   if load_twilio 2>/dev/null; then ok "Twilio credentials"; else warn "Twilio not configured (optional: twilio-setup)"; fi
+  local k
+  for k in ANTHROPIC_API_KEY IPQS_KEY VT_API_KEY CHAINABUSE_KEY; do
+    [[ -n "${!k:-}" ]] && ok "$k set"
+  done
   if is_wsl; then ok "WSL detected"; fi
 }
 
@@ -232,7 +253,8 @@ open_file() {
 cmd_run() {
   local case_name="" email="" phone="" region="US" name="" location="" platform=""
   local profile_url="" email_probe=0 quick=0 no_open=0 variants=0 twilio=0 ai_model=0 u=""
-  local -a images=() image_urls=() usernames=()
+  local occupation="" employer="" their_tz="" mrz="" headers_file="" chat_file="" chat_them="" llm=0 offline=0
+  local -a images=() image_urls=() usernames=() links=() wallets=() ibans=() documents=() videos=()
 
   while (($#)); do
     case "$1" in
@@ -248,6 +270,20 @@ cmd_run() {
       --profile-url) profile_url="${2:-}"; shift 2 ;;
       --images) images+=("${2:-}"); shift 2 ;;
       --image-url) image_urls+=("${2:-}"); shift 2 ;;
+      --occupation) occupation="${2:-}"; shift 2 ;;
+      --employer) employer="${2:-}"; shift 2 ;;
+      --their-timezone) their_tz="${2:-}"; shift 2 ;;
+      --link) links+=("${2:-}"); shift 2 ;;
+      --wallet) wallets+=("${2:-}"); shift 2 ;;
+      --iban) ibans+=("${2:-}"); shift 2 ;;
+      --document) documents+=("${2:-}"); shift 2 ;;
+      --video) videos+=("${2:-}"); shift 2 ;;
+      --mrz) mrz="${2:-}"; shift 2 ;;
+      --email-headers) headers_file="${2:-}"; shift 2 ;;
+      --chat) chat_file="${2:-}"; shift 2 ;;
+      --chat-them) chat_them="${2:-}"; shift 2 ;;
+      --llm) llm=1; shift ;;
+      --offline) offline=1; shift ;;
       --email-probe) email_probe=1; shift ;;
       --twilio) twilio=1; shift ;;
       --ai-model) ai_model=1; shift ;;
@@ -261,7 +297,7 @@ cmd_run() {
 
   local slug; slug="$(slugify "$case_name")"
   CASE_DIR="$CASES_HOME/$slug"
-  mkdir -p "$CASE_DIR"/{images,results,evidence}
+  mkdir -p "$CASE_DIR"/{images,results,evidence,documents,input}
   chmod 700 "$CASES_HOME" "$CASE_DIR" 2>/dev/null || true
   LOG_FILE="$CASE_DIR/results/runlog.jsonl"
   local R="$CASE_DIR/results"
@@ -279,7 +315,10 @@ cmd_run() {
   fi
 
   # Merge inputs into case.json (only overwrite fields given on this run).
-  local arr_urls arr_users arr_vars new
+  local arr_urls arr_users arr_vars arr_links arr_wallets arr_ibans new
+  arr_links="$(printf '%s\n' "${links[@]+"${links[@]}"}" | jq -R . | jq -sc 'map(select(length>0))')"
+  arr_wallets="$(printf '%s\n' "${wallets[@]+"${wallets[@]}"}" | jq -R . | jq -sc 'map(select(length>0))')"
+  arr_ibans="$(printf '%s\n' "${ibans[@]+"${ibans[@]}"}" | jq -R . | jq -sc 'map(select(length>0))')"
   arr_urls="$(printf '%s\n' "${image_urls[@]+"${image_urls[@]}"}" | jq -R . | jq -sc 'map(select(length>0))')"
   arr_users="$(printf '%s\n' "${usernames[@]+"${usernames[@]}"}" | jq -R . | jq -sc 'map(select(length>0))')"
   arr_vars="$(printf '%s\n' "${gen[@]+"${gen[@]}"}" | jq -R . | jq -sc 'map(select(length>0))')"
@@ -287,9 +326,12 @@ cmd_run() {
     --arg phone "$phone" --arg region "$region" --arg name "$name" --arg location "$location" \
     --arg platform "$platform" --arg profile_url "$profile_url" --argjson image_urls "$arr_urls" \
     --argjson usernames "$arr_users" --argjson variants "$arr_vars" --arg now "$(date -Is)" \
+    --arg occupation "$occupation" --arg employer "$employer" --arg their_timezone "$their_tz" --arg mrz "$mrz" \
+    --arg chat_them "$chat_them" --argjson links "$arr_links" --argjson wallets "$arr_wallets" --argjson ibans "$arr_ibans" \
     '{id:$id,title:$title,email:$email,phone:$phone,region:$region,name:$name,location:$location,
       platform:$platform,profile_url:$profile_url,image_urls:$image_urls,usernames:$usernames,
-      variants:$variants,updated:$now}
+      variants:$variants,occupation:$occupation,employer:$employer,their_timezone:$their_timezone,
+      mrz:$mrz,chat_them:$chat_them,links:$links,wallets:$wallets,ibans:$ibans,updated:$now}
      | with_entries(select(.value != "" and .value != []))')"
   if [[ -f "$CASE_DIR/case.json" ]]; then
     jq --argjson n "$new" '
@@ -298,6 +340,9 @@ cmd_run() {
       | ($o * $n)
       | del(.username)
       | .image_urls = ((($o.image_urls // []) + ($n.image_urls // [])) | unique)
+      | .links = ((($o.links // []) + ($n.links // [])) | unique)
+      | .wallets = ((($o.wallets // []) + ($n.wallets // [])) | unique)
+      | .ibans = ((($o.ibans // []) + ($n.ibans // [])) | unique)
       | .usernames = (($old_users + ($n.usernames // [])) | unique)
       | .variants = (((($o.variants // []) + ($n.variants // [])) | unique) - .usernames)' \
       "$CASE_DIR/case.json" >"$CASE_DIR/case.json.tmp" && mv "$CASE_DIR/case.json.tmp" "$CASE_DIR/case.json"
@@ -327,6 +372,41 @@ cmd_run() {
     fi
   done
   (( n > 0 )) && ok "copied $n image(s)"
+
+  # Documents, email headers and chat export are copied into the case so reruns don't need the originals.
+  for src in "${documents[@]+"${documents[@]}"}"; do
+    p="$(to_linux_path "$src")"
+    if [[ -f "$p" ]]; then cp "$p" "$CASE_DIR/documents/" && ok "document: $(basename "$p")"; else warn "document not found: $src"; fi
+  done
+  if [[ -n "$headers_file" ]]; then
+    p="$(to_linux_path "$headers_file")"
+    if [[ -f "$p" ]]; then cp "$p" "$CASE_DIR/input/headers.eml"; else warn "email headers file not found: $headers_file"; fi
+  fi
+  if [[ -n "$chat_file" ]]; then
+    p="$(to_linux_path "$chat_file")"
+    if [[ -f "$p" ]]; then
+      rm -f "$CASE_DIR"/input/chat.*
+      case "$p" in *.json) cp "$p" "$CASE_DIR/input/chat.json" ;; *) cp "$p" "$CASE_DIR/input/chat.txt" ;; esac
+    else
+      warn "chat file not found: $chat_file"
+    fi
+  fi
+
+  # Videos: pull a handful of frames so they can be reverse-searched like photos.
+  for src in "${videos[@]+"${videos[@]}"}"; do
+    p="$(to_linux_path "$src")"
+    if [[ ! -f "$p" ]]; then warn "video not found: $src"; continue; fi
+    if ! have ffmpeg; then warn "ffmpeg missing; skipping $src"; log_run ffmpeg skipped 0 "not installed"; continue; fi
+    local stem dur step
+    stem="video-$(basename "${p%.*}" | tr -c 'A-Za-z0-9._-' '_')"
+    dur="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$p" 2>/dev/null | cut -d. -f1)"
+    step=$(( ${dur:-6} / 6 )); (( step < 1 )) && step=1
+    if ffmpeg -loglevel error -y -i "$p" -vf "fps=1/$step" -frames:v 6 -q:v 2 "$CASE_DIR/images/${stem}-frame%02d.jpg" 2>>"$R/ffmpeg.log"; then
+      ok "extracted frames from $(basename "$p")"; log_run ffmpeg ok 0 "$(basename "$p")"
+    else
+      warn "could not read $(basename "$p") (see results/ffmpeg.log)"; log_run ffmpeg error 0 "$(basename "$p")"
+    fi
+  done
 
   local have_images=0
   compgen -G "$CASE_DIR/images/*.*" >/dev/null && have_images=1
@@ -380,6 +460,14 @@ cmd_run() {
     fi
   fi
 
+  # socialscan: is each handle / the email taken on the big platforms
+  if have socialscan && { (( ${#usernames[@]} )) || [[ -n "$email" ]]; }; then
+    local -a ss_q=("${usernames[@]+"${usernames[@]}"}")
+    [[ -n "$email" ]] && ss_q+=("$email")
+    info "socialscan"
+    run_step socialscan "$R/socialscan.log" socialscan "${ss_q[@]}" --json "$R/socialscan.json"
+  fi
+
   # Email
   if [[ -n "$email" ]]; then
     if (( email_probe )); then
@@ -404,6 +492,26 @@ cmd_run() {
     else
       twilio_lookup "$phone" "$region" "$R"
     fi
+  fi
+
+  # Extra checks: email, profiles, story, links, wallets, documents, headers
+  info "Extra checks (email, profiles, story, links, money, documents)"
+  local -a enrich_args=("$CASE_DIR")
+  (( offline )) && enrich_args+=(--offline)
+  "$PY" "$SCRIPT_DIR/enrich.py" "${enrich_args[@]}" || warn "extra checks failed; continuing"
+
+  if compgen -G "$CASE_DIR/input/chat.*" >/dev/null; then
+    info "Chat analysis"
+    local -a chat_args=("$CASE_DIR")
+    if (( llm )); then
+      chat_args+=(--llm)
+      echo "    Sending the conversation to the Anthropic API for review (--llm)."
+    fi
+    "$PY" "$SCRIPT_DIR/chat.py" "${chat_args[@]}" || warn "chat analysis failed; continuing"
+  fi
+  # Profile pictures found online land in images/, so refresh EXIF for them too.
+  if have exiftool && compgen -G "$CASE_DIR/images/*.*" >/dev/null; then
+    exiftool -json -a -u "$CASE_DIR"/images/*.* >"$R/exif.json" 2>>"$R/exif.log"
   fi
 
   # Dashboard (also flips images, hashes evidence, cross-checks other cases)
