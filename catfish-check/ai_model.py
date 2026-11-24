@@ -19,14 +19,20 @@ REAL_WORDS = ("human", "real", "authentic", "natural", "photo")
 
 
 def ai_probability(preds):
-    """Map a classifier's labels onto P(AI). Returns None if labels are unrecognised."""
+    """Map a classifier's labels onto P(AI). Returns None if labels are unrecognised.
+    "Real" labels are checked first, so "not_ai" and "non_artificial" are never read as AI."""
+    def kind(label):
+        words = label.lower().replace("-", "_").split("_")
+        if any(w in REAL_WORDS for w in words) or words[0] in ("not", "non", "no"):
+            return "real"
+        if any(w in AI_WORDS for w in words):
+            return "ai"
+        return None
     for p in preds:
-        label = p["label"].lower().replace("-", "_")
-        if any(label == w or label.startswith(w + "_") or w in label.split("_") for w in AI_WORDS) \
-                or "artificial" in label or "fake" in label:
+        if kind(p["label"]) == "ai":
             return float(p["score"])
     for p in preds:
-        if any(w in p["label"].lower() for w in REAL_WORDS):
+        if kind(p["label"]) == "real":
             return 1.0 - float(p["score"])
     return None
 
