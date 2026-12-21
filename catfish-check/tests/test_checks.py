@@ -7,7 +7,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+import zipfile
 from datetime import datetime, timedelta
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -575,6 +577,164 @@ class Delete(unittest.TestCase):
         for name in ("..", ".", "../cases", "/", "nope"):
             self.assertNotEqual(self.run_it("delete", name, "--yes").returncode, 0, name)
         self.assertTrue(os.path.isdir(os.path.join(self.home, "one")))
+
+
+class Hostile(unittest.TestCase):
+    """The data comes from someone who may want the check to fail."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.d = self.tmp.name
+
+    def test_case_text_cannot_break_the_page(self):
+        evil = "<!--<script> </script> __CATFISH_TITLE__ \u2028"
+        out = os.path.join(self.d, "x.html")
+        dashboard.render(dashboard.TEMPLATE, out, {"case": {"title": evil}}, evil)
+        with open(out, encoding="utf-8") as f:
+            line = next(x for x in f.read().split("\n") if x.startswith("const DATA = "))
+        self.assertNotIn("<", line)
+        self.assertNotIn("\u2028", line)
+        self.assertEqual(json.loads(line[len("const DATA = "):-1])["case"]["title"], evil)
+
+    def test_long_messages_do_not_hang(self):
+        t0 = time.time()
+        for text in ("a" * 60000, "a." * 30000, "a-" * 30000, "a@" * 30000, "1 " * 30000, "send " * 12000):
+            m = [{"at": datetime(2026, 1, 1), "sender": s, "text": text[:chat.MAX_MESSAGE]} for s in ("Mark", "Me")]
+            chat.analyse(m, {"chat_them": "Mark"})
+        self.assertLess(time.time() - t0, 8)
+
+    def test_one_bad_link_does_not_hide_the_others(self):
+        enrich.CACHE = os.path.join(self.d, "cache")
+        mock_services.install(enrich)
+        out = enrich.link_checks({"links": ["https://[x", "//", " ", "http://xn--pypal-4ve.com", "https://quantum-fx-pro.com"]})
+        self.assertIn("Listed on the California DFPI", text_of(out[-1]))
+        self.assertIn("look-alike", text_of(out[3]))
+        self.assertIn("isn't a complete web address", text_of(out[0]))
+
+    def test_broken_email_headers_are_still_read(self):
+        os.makedirs(os.path.join(self.d, "input"))
+        with open(os.path.join(self.d, "input", "headers.eml"), "wb") as f:
+            f.write(b"From: Mark <mark@a.com>\nReply-To: group: x@b.com, \"\\\n\nbody")
+        self.assertIn("mark@a.com", json.dumps(enrich.header_checks({}, self.d)["facts"]))
+
+
+class Exports(unittest.TestCase):
+    def load(self, name, data):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        os.makedirs(os.path.join(tmp.name, "input"))
+        path = os.path.join(tmp.name, "input", name)
+        if name.endswith(".zip"):
+            with zipfile.ZipFile(path, "w") as z:
+                z.writestr("_chat.txt", data)
+        else:
+            with open(path, "wb") as f:
+                f.write(data)
+        return chat.load_chat(tmp.name)[1]
+
+    def test_formats(self):
+        self.assertEqual(len(self.load("chat.zip", "[1/5/26, 9:15:00 PM] Mark: hi\n")), 1)
+        self.assertEqual(len(self.load("chat.txt", "1/5/26, 9:15 PM - Mark: hi\n".encode("utf-16"))), 1)
+        arabic = self.load("chat.txt", "٥/١/٢٠٢٦، ٩:١٥ م - Mark: hi\n".encode())
+        self.assertEqual((arabic[0]["at"].hour, arabic[0]["at"].day), (21, 5))
+        meta = {"participants": [], "messages": [{"sender_name": "Jos\u00c3\u00a9", "timestamp_ms": 1767600060000, "content": "b"}, {"sender_name": "Me", "timestamp_ms": 1767600000000, "content": "a"}]}
+        self.assertEqual([m["sender"] for m in self.load("chat.json", json.dumps(meta).encode())], ["Me", "José"])
+        for junk in (b"\x00" * 500, b"[1,2]", b'{"messages":[null,5]}', b"{", b""):
+            self.assertEqual(self.load("chat.json", junk), [])
+
+
+    def test_ambiguous_dates(self):
+        dates = lambda text: [(m["at"].day, m["at"].month) for m in chat.parse_text(text)]
+        line = "{}/{}/26, 9:15 PM - Mark: hi\n"
+        self.assertEqual(dates("".join(line.format(1, d) for d in (5, 6, 9))), [(5, 1), (6, 1), (9, 1)])      # US order
+        self.assertEqual(dates("".join(line.format(d, 5) for d in (1, 2, 3))), [(1, 5), (2, 5), (3, 5)])      # day first
+
+
+class MorePhrases(unittest.TestCase):
+    def hits(self, text):
+        return [k for k, _, _, rx in chat.PATTERNS if re.search(rx, text, re.I)]
+
+    def test_requests_that_used_to_be_missed(self):
+        for text in ("send me $500 now", "can you lend me $50", "I need you to send €300", "can u help me wit 200",
+                     "can you receive money for me", "can you open an account for me", "scan the QR code to pay", "my account has been frozen by the bank",
+                     "my cam not working baby", "add my WhatsApp", "i make 5000 daily trading let me guide you"):
+            self.assertTrue(self.hits(text), text)
+        for text in ("send me the 6 digit code", "what is the verification code they sent you", "tell me the WhatsApp code"):
+            self.assertIn("codes", self.hits(text), text)
+
+    def test_everyday_messages(self):
+        for text in ("we had an emergency at work but it's fine", "I can't call right now, in a meeting", "my phone camera is bad at night",
+                     "my grandma's inheritance paid for college", "buy a gift card for mom's birthday", "the package was held at customs last year",
+                     "marry me already, that recipe is amazing", "our secret santa", "pay me $20 for lunch lol", "the door code is on the fridge"):
+            self.assertEqual(self.hits(text), [], text)
+
+
+class MoreNamesAndPlaces(unittest.TestCase):
+    def test_shared_surname_is_undecided(self):
+        self.assertIsNone(common.names_match("Maria Smith", "Mark Smith"))
+        self.assertIs(common.names_match("Mike Williams", "Michael Williams"), True)
+        self.assertIs(common.names_match("M Williams", "Mark Williams"), True)
+        self.assertIs(common.names_match("Li Wei", "Wei Li"), True)
+
+    def test_ambiguous_places(self):
+        for place, want in {"Georgia": "", "Tbilisi, Georgia": "GE", "Atlanta, Georgia": "US", "Toronto, CA": "CA", "London, Ontario": "CA",
+                            "Los Angeles, CA": "US", "Houston TX": "US", "Paris, Texas": "US"}.items():
+            self.assertEqual(common.country_of(place), want, place)
+
+
+@unittest.skipUnless(shutil.which("bash") and shutil.which("jq"), "needs bash and jq")
+class Script(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = os.path.join(self.tmp.name, "cases")
+        os.makedirs(self.home)
+        tools = os.path.join(self.tmp.name, "tools", "venv", "bin")   # looks installed, and uses this Python
+        os.makedirs(tools)
+        with open(os.path.join(tools, "python"), "w") as f:
+            f.write(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+        os.chmod(os.path.join(tools, "python"), 0o755)
+
+    def sh(self, *args):
+        return subprocess.run([os.path.join(os.path.dirname(HERE), "catfish-check.sh"), *args], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                              env=dict(os.environ, HOME=self.tmp.name, CATFISH_HOME=self.home, CATFISH_TOOLS=os.path.join(self.tmp.name, "tools")))
+
+    def case(self, name):
+        with open(os.path.join(self.home, name, "case.json")) as f:
+            return json.load(f)
+
+    def test_two_photos_with_the_same_name_are_both_kept(self):
+        for d, data in (("a", b"one"), ("b", b"two")):
+            os.makedirs(os.path.join(self.tmp.name, d))
+            with open(os.path.join(self.tmp.name, d, "IMG_1.jpg"), "wb") as f:
+                f.write(data)
+        args = ["run", "x", "--images", self.tmp.name + "/a", "--images", self.tmp.name + "/b", "--offline", "--no-open"]
+        self.assertIn("added 2", self.sh(*args).stdout)
+        self.assertNotIn("added", self.sh(*args).stdout)   # the same files again are not duplicated
+        self.assertEqual(len([f for f in os.listdir(os.path.join(self.home, "x", "images")) if f.startswith("IMG")]), 2)
+
+    def test_usernames(self):
+        for bad in ("../../evil", "-h", "two words", "a/b"):
+            self.assertNotEqual(self.sh("run", "x", "--username", bad, "--offline", "--quick", "--no-open").returncode, 0, bad)
+        self.sh("run", "x", "--username", "https://instagram.com/some.one/?x=1", "--link", "typo.com", "--offline", "--quick", "--no-open")
+        self.assertEqual(self.case("x")["usernames"], ["some.one"])
+        self.sh("run", "x", "--remove", "some.one", "--remove", "typo.com", "--offline", "--quick", "--no-open")
+        self.assertEqual((self.case("x")["usernames"], self.case("x")["links"]), ([], []))
+
+    def test_damaged_case_is_reported_and_does_not_stop_the_rest(self):
+        self.sh("run", "good", "--offline", "--no-open")
+        os.makedirs(os.path.join(self.home, "bad"))
+        with open(os.path.join(self.home, "bad", "case.json"), "w") as f:
+            f.write("{oops")
+        self.assertIn("damaged", self.sh("run", "bad", "--offline", "--no-open").stderr)
+        self.assertEqual(self.sh("compare", "--no-open").returncode, 0)
+        self.assertIn("damaged", self.sh("list").stdout)
+
+    def test_names_in_other_alphabets(self):
+        self.assertEqual(self.sh("run", "Марк", "--offline", "--no-open").returncode, 0)
+        self.assertEqual(self.sh("run", "名前", "--offline", "--no-open").returncode, 0)
+        self.assertEqual(sorted(self.case(d)["title"] for d in os.listdir(self.home) if d.startswith("case-")), ["Марк", "名前"])
 
 
 if __name__ == "__main__":

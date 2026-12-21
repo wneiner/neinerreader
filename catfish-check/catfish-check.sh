@@ -42,7 +42,7 @@ PINNED_ANTHROPIC="anthropic==2.24.0"
 
 RUN_FLAGS="--case --username --variants --email --phone --region --name --location --platform --profile-url --images
 --image-url --occupation --employer --their-timezone --my-timezone --link --wallet --iban --document --mrz --video
---email-headers --chat --chat-them --chat-me --llm --offline --email-probe --twilio --ai-model --quick --refresh --no-open"
+--email-headers --chat --chat-them --chat-me --llm --offline --email-probe --twilio --ai-model --quick --refresh --remove --no-open"
 
 usage() {
   sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
@@ -86,7 +86,8 @@ What they sent you
   --images PATH        photo or folder of photos (repeatable; Windows paths work)
   --image-url URL      public image URL (repeatable)
   --video FILE         video; frames are extracted and treated as photos (repeatable)
-  --chat FILE          exported chat (WhatsApp .txt, Telegram result.json)
+  --chat FILE          exported chat (WhatsApp .txt or .zip, Telegram result.json,
+                       Instagram or Facebook message_1.json)
   --chat-them NAME     their name as it appears in the chat export
   --chat-me NAME       your name as it appears in the chat export
   --my-timezone TZ     time zone of the device that exported the chat (default: this computer's)
@@ -105,6 +106,7 @@ Extra checks
 
 Speed and control
   --quick              skip Maigret (much faster, fewer sites)
+  --remove VALUE       take a mistyped username, link, phone, email... out of the case
   --refresh            redo the username and email scans even if nothing changed
   --offline            skip every online lookup in the extra checks
   --no-open            don't open the dashboard when finished
@@ -231,7 +233,11 @@ slugify() {
   local s
   # Leading dots are dropped too, so a name can never mean "." or ".." (the folder above).
   s="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9._-]+/-/g; s/^[-.]+|-+$//g')"
-  [[ -n "$s" ]] || die "that name has no letters or digits in it: $1"
+  # Names in other alphabets get a stable folder name; the page still shows the name as typed.
+  if [[ -z "$s" ]]; then
+    [[ "$1" =~ ^[[:space:][:punct:]]*$ ]] && die "that name has no letters or digits in it: $1"
+    s="case-$(printf '%s' "$1" | sha256sum | cut -c1-8)"
+  fi
   printf '%s' "$s"
 }
 
@@ -275,9 +281,9 @@ log_run() { # tool status seconds detail
 
 fmt_secs() { local s=$1; if (( s >= 60 )); then printf '%dm %02ds' $((s / 60)) $((s % 60)); else printf '%ds' "$s"; fi; }
 
-# run_step LABEL TOOL LOGFILE cmd...  Runs in the background with a live elapsed-time line.
+# run_step LABEL LOGFILE cmd...  Runs in the background with a live elapsed-time line.
 run_step() {
-  local label="$1" tool="$2" out="$3"; shift 3
+  local label="$1" out="$2"; shift 2
   local start pid rc elapsed last=0
   start=$(date +%s)
   "$@" >>"$out" 2>&1 &
@@ -314,11 +320,67 @@ run_holehe() {
   compgen -G "holehe_*_results.csv" >/dev/null
 }
 
+# scan_handles TOOL LABEL MINUTES HANDLE...  Uses R, refresh, skipped and done_steps from cmd_run.
+scan_handles() {
+  local tool="$1" label="$2" mins="$3" u i=0 errs=0 blocked=0 t0; shift 3
+  local dir="$R/$tool"; local -a todo=()
+  if ! have "$tool"; then
+    skipped+=("$label isn't installed; run setup"); log_run "$tool" skipped 0 "not installed"; return
+  fi
+  mkdir -p "$dir"; touch "$dir/.handles"
+  (( refresh )) && : >"$dir/.handles"
+  for u in "$@"; do grep -qxF -- "$u" "$dir/.handles" || todo+=("$u"); done
+  if (( ! ${#todo[@]} )); then ok "$label: nothing new to scan, reusing earlier results (--refresh redoes them)"; return; fi
+  info "$label: checking ${#todo[@]} handle(s). About $(( ${#todo[@]} * mins )) minutes."
+  t0=$(date +%s)
+  for u in "${todo[@]}"; do
+    ((i++))
+    rm -f "$dir/$u.csv" "$dir/report_${u}_simple.json"; : >"$dir/$u.log"
+    if [[ $tool == sherlock ]]; then
+      run_step "$label $i/${#todo[@]} @$u" "$dir/$u.log" sherlock "$u" --csv --folderoutput "$dir" --no-color --timeout 15
+    else
+      run_step "$label $i/${#todo[@]} @$u" "$dir/$u.log" maigret "$u" -J simple --folderoutput "$dir" --no-progressbar --no-recursion --timeout 15
+    fi
+    if (( STEP_RC != 0 )); then ((errs++)); elif (( $(answered "$R" "$tool" "$u") > 0 )); then printf '%s\n' "$u" >>"$dir/.handles"; else ((blocked++)); fi
+  done
+  log_run "$tool" "$( (( errs + blocked )) && echo error || echo ok)" "$(( $(date +%s) - t0 ))" "${#todo[@]} handle(s), $errs failed, $blocked blocked"
+  (( errs )) && skipped+=("$label failed for $errs handle(s); details in results/$tool. It will be tried again next time")
+  (( blocked )) && skipped+=("$label was blocked by most sites for $blocked handle(s). It will be tried again next time")
+  done_steps+=("$tool scan")
+}
+
+# The handle in what someone typed or pasted: "@bob", "bob" or "https://instagram.com/bob/". Empty if it can't be one.
+clean_username() {
+  local u="$1"
+  if [[ "$u" == *://* || "$u" == www.* || "$u" == */* && "$u" == *.*/* && "$u" != ..* ]]; then
+    u="${u%%\?*}"; u="${u%%#*}"; u="${u%/}"; u="${u##*/}"
+  fi
+  u="${u#@}"
+  [[ "$u" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$ && "$u" != *.php && "$u" != *..* ]] && printf '%s' "$u"
+}
+valid_email() { [[ "$1" =~ ^[A-Za-z0-9_][^@[:space:]]*@[^@[:space:]/]+\.[^@[:space:]/]+$ ]]; }
+valid_phone() { (( $(printf '%s' "$1" | tr -cd '0-9' | wc -c) >= 7 )); }
+
+# keep_file SOURCE FOLDER  Copies without ever overwriting or dropping a different file of the same name.
+# Returns 1 when that exact file is already there.
+keep_file() {
+  local name dest tag
+  name="$(basename -- "$1")"; dest="$2/$name"
+  [[ -e "$dest" ]] && cmp -s -- "$1" "$dest" && return 1
+  if [[ -e "$dest" ]]; then
+    tag="$(sha256sum <"$1" | cut -c1-6)"
+    if [[ "$name" == *.* ]]; then dest="$2/${name%.*}-$tag.${name##*.}"; else dest="$2/$name-$tag"; fi
+    [[ -e "$dest" ]] && return 1
+  fi
+  cp -- "$1" "$dest"
+}
+
 report_python() {
   if [[ -x "$VENV/bin/python" ]]; then echo "$VENV/bin/python"; else echo python3; fi
 }
 
 open_file() {
+  exec 9>&-   # release the case lock, or the browser would hold it
   local f="$1"
   if is_wsl; then
     if have wslview; then wslview "$f" >/dev/null 2>&1 && return; fi
@@ -341,6 +403,21 @@ ask() { # ask VAR "question" ["hint"]
   printf -v "$__var" '%s' "$answer"
 }
 
+# ask_checked VAR CHECK "what was wrong" "question" ["hint"]  Asks again until the answer passes or is left empty.
+ask_checked() {
+  local __out="$1" check="$2" problem="$3" tries=0; shift 3
+  while :; do
+    ask "$__out" "$@"
+    [[ -z "${!__out}" ]] && return
+    "$check" "${!__out}" && return
+    echo "  $problem Try again, or press Enter to skip."
+    (( ++tries >= 5 )) && { printf -v "$__out" ''; return; }
+  done
+}
+ok_usernames() { local -a w; local x; read -ra w <<<"$1"; for x in "${w[@]}"; do [[ -n "$(clean_username "$x")" ]] || return 1; done; }
+ok_path() { [[ -e "$(to_linux_path "$1")" ]]; }
+ok_file() { [[ -f "$(to_linux_path "$1")" ]]; }
+
 cmd_wizard() {
   [[ -t 0 ]] || { usage; return; }
   if [[ ! -x "$VENV/bin/python" ]] && ! have sherlock; then
@@ -359,16 +436,17 @@ cmd_wizard() {
     echo "  You already have a case with that name. New details will be added to it."
   fi
   ask name "What name did they give you?"
-  ask user "Their username or handle?" "without the @; separate several with spaces"
-  ask phone "Their phone number?" "with country code if you know it, like +1 415 555 0132"
-  ask email "Their email address?"
+  ask_checked user ok_usernames "That doesn't look like a handle." "Their username or handle?" "without the @; separate several with spaces"
+  ask_checked phone valid_phone "That's too short for a phone number." "Their phone number?" "with country code if you know it, like +1 415 555 0132"
+  ask_checked email valid_email "That doesn't look like an email address." "Their email address?"
   ask loc "Where do they say they live?" "like Houston, TX or Paris, France"
   ask job "What job do they say they have?"
-  ask photos "Folder with the photos they sent, or one photo file?" "you can paste a Windows path"
-  ask chat "Exported chat file?" "WhatsApp: open the chat, More, Export chat, Without media"
+  ask_checked photos ok_path "I can't find that folder or file." "Folder with the photos they sent, or one photo file?" "you can paste a Windows path"
+  ask_checked chat ok_file "I can't find that file." "Exported chat file?" "WhatsApp: open the chat, More, Export chat, Without media"
   args=(--case "$title")
   [[ -n "$name" ]] && args+=(--name "$name")
-  local u; for u in $user; do args+=(--username "$u"); done
+  local u; local -a handles; read -ra handles <<<"$user"
+  for u in "${handles[@]+"${handles[@]}"}"; do args+=(--username "$u"); done
   [[ -n "$phone" ]] && args+=(--phone "$phone")
   [[ -n "$email" ]] && args+=(--email "$email")
   [[ -n "$loc" ]] && args+=(--location "$loc")
@@ -387,7 +465,7 @@ cmd_run() {
   local case_name="" email="" phone="" region="" name="" location="" platform=""
   local profile_url="" email_probe=0 quick=0 no_open=0 variants=0 twilio=0 ai_model=0 u="" refresh=0
   local occupation="" employer="" their_tz="" my_tz="" mrz="" headers_file="" chat_file="" chat_them="" chat_me="" llm=0 offline=0
-  local -a images=() image_urls=() usernames=() links=() wallets=() ibans=() documents=() videos=() skipped=() done_steps=()
+  local -a images=() image_urls=() usernames=() links=() wallets=() ibans=() documents=() videos=() removals=() skipped=() done_steps=()
 
   # A flag that takes a value must be followed by one.
   need() { [[ $# -ge 2 && -n "$2" && "$2" != --* ]] || die "$1 needs a value after it. See: $SELF run --help"; }
@@ -397,7 +475,10 @@ cmd_run() {
   while (($#)); do
     case "$1" in
       --case) need "$@"; case_name="$2"; shift 2 ;;
-      --username) need "$@"; u="$2"; usernames+=("${u#@}"); shift 2 ;;
+      --username) need "$@"; u="$2"; u="$(clean_username "$2")"
+        [[ -n "$u" ]] || die "\"$2\" can't be used as a username. Use only the handle, like mark_w99, or paste the profile link"
+        usernames+=("$u"); shift 2 ;;
+      --remove) need "$@"; removals+=("$2"); shift 2 ;;
       --variants) variants=1; shift ;;
       --email) need "$@"; once "$1" "$email"; email="$2"; shift 2 ;;
       --phone) need "$@"; once "$1" "$phone"; phone="$2"; shift 2 ;;
@@ -447,10 +528,10 @@ cmd_run() {
   fi
 
   # Catch typos before any long step starts.
-  if [[ -n "$email" && ! "$email" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]]; then
+  if [[ -n "$email" ]] && ! valid_email "$email"; then
     die "\"$email\" doesn't look like an email address"
   fi
-  if [[ -n "$phone" ]] && (( $(printf '%s' "$phone" | tr -cd '0-9' | wc -c) < 7 )); then
+  if [[ -n "$phone" ]] && ! valid_phone "$phone"; then
     die "\"$phone\" is too short to be a phone number. Include the area code, and the country code if you know it"
   fi
   local z
@@ -469,12 +550,20 @@ cmd_run() {
   local slug; slug="$(slugify "$case_name")"
   CASE_DIR="$CASES_HOME/$slug"
   local is_new=1; [[ -f "$CASE_DIR/case.json" ]] && is_new=0
+  if (( ! is_new )) && ! jq -e 'type == "object"' "$CASE_DIR/case.json" >/dev/null 2>&1; then
+    die "the details file of this case is damaged: $CASE_DIR/case.json
+       Your photos and results are still there. Rename that file and run this again to start its details over"
+  fi
   mkdir -p "$CASE_DIR"/{images,results,evidence,documents,input}
   chmod 700 "$CASES_HOME" "$CASE_DIR" 2>/dev/null || true
+  if have flock; then
+    exec 9>"$CASE_DIR/.lock"
+    flock -n 9 || die "this case is already being checked in another window. Wait for that to finish"
+  fi
   LOG_FILE="$CASE_DIR/results/runlog.jsonl"
   local R="$CASE_DIR/results"
 
-  if (( is_new )); then info "New case: $slug"; else info "Adding to case: $slug (earlier results are kept)"; fi
+  if (( is_new )); then info "New case: $slug"; else info "Adding to case: $(jq -r '.title // .id' "$CASE_DIR/case.json") (earlier results are kept)"; fi
 
   # Variants are generated now so they're saved with the case.
   local -a gen=()
@@ -522,6 +611,22 @@ cmd_run() {
     jq --arg now "$(date -Is)" '. + {created:$now} | .variants = ((.variants // []) - (.usernames // []))' \
       <<<"$new" >"$CASE_DIR/case.json"
   fi
+  local gone
+  for gone in "${removals[@]+"${removals[@]}"}"; do
+    if jq -e --arg v "${gone#@}" --arg w "$gone" '[.. | strings | select(. == $v or . == $w)] | length > 0' "$CASE_DIR/case.json" >/dev/null; then
+      jq --arg v "${gone#@}" --arg w "$gone" 'def hit: . == $v or . == $w;
+        with_entries(if (.value|type) == "array" then .value |= map(select(hit|not))
+                     elif (.key|IN("id","title","created","updated")) then . elif (.value|type) == "string" and (.value|hit) then .value = "" else . end)' \
+        "$CASE_DIR/case.json" >"$CASE_DIR/case.json.tmp" && mv "$CASE_DIR/case.json.tmp" "$CASE_DIR/case.json"
+      for z in sherlock maigret; do
+        [[ -n "$(clean_username "$gone")" ]] && rm -f -- "$R/$z/${gone#@}.csv" "$R/$z/${gone#@}.log" "$R/$z/report_${gone#@}_simple.json"
+        [[ -f "$R/$z/.handles" ]] && { grep -vxF -- "${gone#@}" "$R/$z/.handles" >"$R/$z/.h"; mv "$R/$z/.h" "$R/$z/.handles"; }
+      done
+      ok "removed $gone from the case"
+    else
+      skipped+=("nothing in this case matches \"$gone\", so nothing was removed")
+    fi
+  done
   # Read back merged values so reruns without flags still use saved identifiers.
   mapfile -t usernames < <(jq -r '(.usernames // [])[]' "$CASE_DIR/case.json")
   mapfile -t gen < <(jq -r '(.variants // [])[]' "$CASE_DIR/case.json")
@@ -531,7 +636,8 @@ cmd_run() {
 
   # Files. Missing ones are collected and reported at the end, so they don't scroll out of sight.
   local src p f n=0
-  copy_image() { [[ -e "$CASE_DIR/images/$(basename "$1")" ]] || cp "$1" "$CASE_DIR/images/"; }
+  copy_image() { keep_file "$1" "$CASE_DIR/images"; }
+  local odd
   for src in "${images[@]+"${images[@]}"}"; do
     p="$(to_linux_path "$src")"
     if [[ -d "$p" ]]; then
@@ -540,6 +646,8 @@ cmd_run() {
         < <(find "$p" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.gif' -o -iname '*.heic' -o -iname '*.bmp' \) -print0)
       (( n == before )) && [[ -z "$(find "$p" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.heic' \) -print -quit)" ]] \
         && skipped+=("no photos found in folder: $src")
+      odd="$(find "$p" -maxdepth 1 -type f ! \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.gif' -o -iname '*.heic' -o -iname '*.bmp' -o -name '.*' -o -iname 'desktop.ini' -o -iname 'thumbs.db' \) | wc -l)"
+      (( odd > 0 )) && skipped+=("$odd file(s) in $src that aren't photos by their name (use --video for clips)")
     elif [[ -f "$p" ]]; then
       copy_image "$p" && ((n++))
     else
@@ -550,7 +658,7 @@ cmd_run() {
 
   for src in "${documents[@]+"${documents[@]}"}"; do
     p="$(to_linux_path "$src")"
-    if [[ -f "$p" ]]; then cp "$p" "$CASE_DIR/documents/" && done_steps+=("document $(basename "$p")"); else skipped+=("document not found: $src"); fi
+    if [[ -f "$p" ]]; then keep_file "$p" "$CASE_DIR/documents"; done_steps+=("document $(basename "$p")"); else skipped+=("document not found: $src"); fi
   done
   if [[ -n "$headers_file" ]]; then
     p="$(to_linux_path "$headers_file")"
@@ -560,7 +668,7 @@ cmd_run() {
     p="$(to_linux_path "$chat_file")"
     if [[ -f "$p" ]]; then
       rm -f "$CASE_DIR"/input/chat.*
-      case "$p" in *.json) cp "$p" "$CASE_DIR/input/chat.json" ;; *) cp "$p" "$CASE_DIR/input/chat.txt" ;; esac
+      case "$p" in *.json) cp "$p" "$CASE_DIR/input/chat.json" ;; *.[zZ][iI][pP]) cp "$p" "$CASE_DIR/input/chat.zip" ;; *) cp "$p" "$CASE_DIR/input/chat.txt" ;; esac
     else
       skipped+=("chat file not found: $chat_file")
     fi
@@ -572,7 +680,7 @@ cmd_run() {
     if [[ ! -f "$p" ]]; then skipped+=("video not found: $src"); continue; fi
     if ! have ffmpeg; then skipped+=("video (ffmpeg isn't installed; run setup)"); log_run ffmpeg skipped 0 "not installed"; continue; fi
     local stem dur step
-    stem="video-$(basename "${p%.*}" | tr -c 'A-Za-z0-9._-' '_')"
+    stem="video-$(basename "${p%.*}" | tr -d '\n' | tr -c 'A-Za-z0-9._-' '_')"
     dur="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$p" 2>/dev/null | cut -d. -f1)"
     step=$(( ${dur:-6} / 6 )); (( step < 1 )) && step=1
     if ffmpeg -loglevel error -y -i "$p" -vf "fps=1/$step" -frames:v 6 -q:v 2 "$CASE_DIR/images/${stem}-frame%02d.jpg" 2>>"$R/ffmpeg.log"; then
@@ -591,7 +699,7 @@ cmd_run() {
       log_run ai-model skipped 0 "no local images"
     elif "$PY" -c "import transformers, torch" 2>/dev/null; then
       : >"$R/ai_model.log"
-      run_step "AI-image detector (the first run downloads the model)" ai-model "$R/ai_model.log" "$PY" "$SCRIPT_DIR/ai_model.py" "$CASE_DIR"
+      run_step "AI-image detector (the first run downloads the model)" "$R/ai_model.log" "$PY" "$SCRIPT_DIR/ai_model.py" "$CASE_DIR"
       log_run ai-model "$([[ $STEP_RC == 0 ]] && echo ok || echo error)" "$STEP_SECS" "exit $STEP_RC"
     else
       skipped+=("AI detector model (install it with: $SELF setup --with-ai)")
@@ -599,61 +707,11 @@ cmd_run() {
     fi
   fi
 
-  # Username scans are slow, so they only rerun when the handle list changed (or with --refresh).
+  # Username scans are slow, so only handles without a kept result are scanned (all of them with --refresh).
   if (( ${#usernames[@]} )); then
-    local -a all_handles=("${usernames[@]}" "${gen[@]+"${gen[@]}"}")
-    local want i total errs
-    want="$(printf '%s\n' "${all_handles[@]}" | sort)"
-    if (( ! refresh )) && [[ "$(cat "$R/sherlock/.handles" 2>/dev/null)" == "$want" ]]; then
-      ok "username scan (Sherlock) unchanged, reusing it. Add --refresh to redo"
-    elif have sherlock; then
-      total=${#all_handles[@]}
-      info "Checking ${total} handle(s) on hundreds of sites with Sherlock. About $(( total * 2 )) minutes."
-      rm -rf "$R/sherlock"; : >"$R/sherlock.log"; i=0; errs=0
-      local t0; t0=$(date +%s)
-      for u in "${all_handles[@]}"; do
-        ((i++))
-        run_step "Sherlock $i/$total @$u" sherlock "$R/sherlock.log" sherlock "$u" --csv --folderoutput "$R/sherlock" --no-color --timeout 15
-        (( STEP_RC != 0 )) && ((errs++))
-      done
-      log_run sherlock "$([[ $errs == 0 ]] && echo ok || echo error)" "$(( $(date +%s) - t0 ))" "$total handle(s), $errs failed"
-      if (( errs == 0 && $(answered "$R" sherlock) > 0 )); then
-        printf '%s' "$want" >"$R/sherlock/.handles"; done_steps+=("username scan")
-      elif (( errs < total )); then
-        skipped+=("Sherlock was blocked or incomplete, so it will be tried again next time")
-      fi
-      (( errs > 0 )) && skipped+=("Sherlock failed for $errs handle(s); see results/sherlock.log")
-    else
-      skipped+=("username scan (Sherlock isn't installed; run setup)"); log_run sherlock skipped 0 "not installed"
-    fi
-
-    want="$(printf '%s\n' "${usernames[@]}" | sort)"
-    if (( quick )); then
-      log_run maigret skipped 0 "--quick"
-    elif (( ! refresh )) && [[ "$(cat "$R/maigret/.handles" 2>/dev/null)" == "$want" ]]; then
-      ok "deep username scan (Maigret) unchanged, reusing it"
-    elif have maigret; then
-      # Variants only go through Sherlock; Maigret is slow enough on the main handles.
-      total=${#usernames[@]}
-      info "Deep scan of ${total} handle(s) with Maigret. About $(( total * 6 )) minutes. Add --quick next time to skip this."
-      rm -rf "$R/maigret"; : >"$R/maigret.log"; i=0; errs=0
-      local t1; t1=$(date +%s)
-      for u in "${usernames[@]}"; do
-        ((i++))
-        run_step "Maigret $i/$total @$u" maigret "$R/maigret.log" maigret "$u" -J simple --folderoutput "$R/maigret" \
-          --no-progressbar --no-recursion --timeout 15
-        (( STEP_RC != 0 )) && ((errs++))
-      done
-      log_run maigret "$([[ $errs == 0 ]] && echo ok || echo error)" "$(( $(date +%s) - t1 ))" "$total handle(s), $errs failed"
-      if (( errs == 0 && $(answered "$R" maigret) > 0 )); then
-        printf '%s' "$want" >"$R/maigret/.handles"
-      elif (( errs < total )); then
-        skipped+=("Maigret was blocked or incomplete, so it will be tried again next time")
-      fi
-      (( errs > 0 )) && skipped+=("Maigret failed for $errs handle(s); see results/maigret.log")
-    else
-      skipped+=("deep username scan (Maigret isn't installed; run setup)"); log_run maigret skipped 0 "not installed"
-    fi
+    scan_handles sherlock "Sherlock" 2 "${usernames[@]}" "${gen[@]+"${gen[@]}"}"
+    # Variants only go through Sherlock; Maigret is slow enough on the main handles.
+    if (( quick )); then log_run maigret skipped 0 "--quick"; else scan_handles maigret "Maigret (deep scan)" 6 "${usernames[@]}"; fi
   fi
 
   # socialscan: is each handle / the email taken on the big platforms
@@ -663,7 +721,7 @@ cmd_run() {
     local ss_want; ss_want="$(printf '%s\n' "${ss_q[@]}" | sort)"
     if (( refresh )) || [[ "$(cat "$R/.socialscan" 2>/dev/null)" != "$ss_want" ]]; then
       : >"$R/socialscan.log"
-      run_step "Big-platform check (socialscan)" socialscan "$R/socialscan.log" socialscan "${ss_q[@]}" --json "$R/socialscan.json"
+      run_step "Big-platform check (socialscan)" "$R/socialscan.log" socialscan "${ss_q[@]}" --json "$R/socialscan.json"
       log_run socialscan "$([[ $STEP_RC == 0 ]] && echo ok || echo error)" "$STEP_SECS" "exit $STEP_RC"
       if (( STEP_RC == 0 )) && jq -e '[.[][]? | select((.success|tostring|ascii_downcase) == "true")] | length > 0' "$R/socialscan.json" >/dev/null 2>&1; then
         printf '%s' "$ss_want" >"$R/.socialscan"
@@ -680,7 +738,7 @@ cmd_run() {
         ok "email service check unchanged, reusing it"
       elif have holehe; then
         rm -rf "$R/holehe"; mkdir -p "$R/holehe"; : >"$R/holehe.log"
-        run_step "Email service check (Holehe)" holehe "$R/holehe.log" run_holehe "$R/holehe" "$email"
+        run_step "Email service check (Holehe)" "$R/holehe.log" run_holehe "$R/holehe" "$email"
         log_run holehe "$([[ $STEP_RC == 0 ]] && echo ok || echo error)" "$STEP_SECS" "exit $STEP_RC"
         if (( STEP_RC == 0 && $(answered "$R" holehe) > 0 )); then
           printf '%s' "$email" >"$R/holehe/.email"
@@ -724,7 +782,7 @@ cmd_run() {
   if (( llm )) && compgen -G "$CASE_DIR/input/chat.*" >/dev/null; then
     echo "  Sending the conversation to the Anthropic API for review (--llm)."
     : >"$R/review.log"
-    run_step "Claude review of the chat" review "$R/review.log" "$PY" "$SCRIPT_DIR/chat.py" "$CASE_DIR" --llm
+    run_step "Claude review of the chat" "$R/review.log" "$PY" "$SCRIPT_DIR/chat.py" "$CASE_DIR" --llm
     (( STEP_RC == 0 )) || skipped+=("Claude review failed; see results/review.log")
   elif (( llm )); then
     skipped+=("Claude review (there is no chat in this case; add one with --chat)")
@@ -862,7 +920,7 @@ cmd_list() {
     printf 'NAME\tUPDATED\tUSERNAMES\tTHEY SAY THEY ARE\n'
     for d in "$CASES_HOME"/*/; do
       [[ -f "$d/case.json" ]] || continue
-      jq -r '"\(.id)\t\((.updated // .created // "")[0:10])\t\((.usernames // []) | join(","))\t\(.name // "")"' "$d/case.json"
+      jq -r '"\(.id)\t\((.updated // .created // "")[0:10])\t\((.usernames // []) | join(","))\t\(.name // "")"' "$d/case.json" 2>/dev/null || printf '%s\t(its case.json is damaged)\n' "$(basename "$d")"
     done
   } | if have column; then column -t -s $'\t'; else cat; fi
 }

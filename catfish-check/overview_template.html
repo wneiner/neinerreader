@@ -102,6 +102,7 @@ const DATA = /*__CATFISH_DATA__*/null;
   const D = DATA || { cases: [], pairs: [] };
   initTheme($("theme"));
 
+  addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });  // back button: show the score just given
   // Review state saved by each case page (same browser only).
   for (const c of D.cases) {
     const s = store.get(c.id);

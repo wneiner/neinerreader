@@ -172,12 +172,14 @@ function glossarize(root) {
     if (current) current.removeAttribute("aria-describedby");
     current = null;
   }
+  let openAtPress = null;  // what was already showing when the finger or button went down
+  document.addEventListener("pointerdown", () => { openAtPress = tip && !tip.hidden ? current : null; }, true);
   const find = (e) => e.target && e.target.closest ? e.target.closest("[data-tip]") : null;
   document.addEventListener("pointerover", (e) => { const t = find(e); if (t && e.pointerType !== "touch") show(t); });
   document.addEventListener("pointerout", (e) => { if (find(e)) hideTimer = setTimeout(hide, 120); });
   document.addEventListener("focusin", (e) => { const t = find(e); if (t) show(t); });
   document.addEventListener("focusout", hide);
-  document.addEventListener("click", (e) => { const t = find(e); if (t && t.classList.contains("term")) { current === t && !tip.hidden ? hide() : show(t); } else if (!t) hide(); });
+  document.addEventListener("click", (e) => { const t = find(e); if (t && t.classList.contains("term")) { openAtPress === t ? hide() : show(t); } else if (!t) hide(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); });
   document.addEventListener("scroll", hide, true);
 })();

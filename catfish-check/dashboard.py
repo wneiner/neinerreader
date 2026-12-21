@@ -4,7 +4,7 @@
 Usage:
   dashboard.py CASE_DIR          build CASE_DIR/dashboard.html (and refresh linked cases)
   dashboard.py --all CASES_HOME  rebuild every case plus CASES_HOME/overview.html
-  dashboard.py --answered RESULTS_DIR TOOL  site checks TOOL got an answer to (0 if it was mostly blocked)
+  dashboard.py --answered RESULTS_DIR TOOL [HANDLE]  site checks TOOL got an answer to (0 if it was mostly blocked)
 
 Reads case.json and results/*, writes flipped image copies, results/index.json
 (used to cross-check cases), evidence/sha256.txt and dashboard.html. Pillow and
@@ -228,7 +228,7 @@ def build_images(case_dir, case):
         path = os.path.join(img_dir, name)
         st = os.stat(path)
         key = [st.st_size, st.st_mtime_ns]
-        thumb_name = os.path.splitext(name)[0] + ".jpg"
+        thumb_name = name + ".jpg"  # keeps a.jpg and a.png apart
         flip_path, thumb_path = os.path.join(flip_dir, name), os.path.join(thumb_dir, thumb_name)
         c = cache.get(name)
         readable = os.path.splitext(name)[1].lower() != ".heic" and Image is not None
@@ -266,7 +266,8 @@ def build_images(case_dir, case):
         software = str(meta.get("Software", ""))
         if any(e in software.lower() for e in EDITORS):
             flags.append({"level": "warn", "text": "Edited with " + software + ". Filters and retouching are common on dating photos", "tag": "edited"})
-        origin = "found" if name.startswith("found-") else "video" if name.startswith("video-") else "provided"
+        origin = ("found" if re.match(r"found-(gravatar|github|telegram)-", name)
+                  else "video" if re.match(r"video-.*-frame\d+\.jpg$", name) else "provided")
         if origin == "found":
             flags.insert(0, {"level": "info", "text": "Profile picture found online by the tool, not one they sent you. " + THIRD_PARTY})
         elif origin == "video":
@@ -343,11 +344,11 @@ def holehe_is_for(path, address):
     return not address or f"_{address.lower()}_results" in os.path.basename(path).lower()
 
 
-def coverage(results, tool, kind="", address=""):
+def coverage(results, tool, kind="", address="", handle=""):
     """How many site checks a tool got an answer to, as {answered, total}, or None if it left no results.
     Sites block these tools all the time, and a blocked check must never read as "nothing found"."""
     if tool == "sherlock":
-        states = [(r.get("exists") or "").strip().lower() for r in _csv_rows(os.path.join(results, "sherlock", "*.csv"))]
+        states = [(r.get("exists") or "").strip().lower() for r in _csv_rows(os.path.join(results, "sherlock", (glob.escape(handle) or "*") + ".csv"))]
         states = [s for s in states if s != "illegal"]   # the site doesn't allow such a username, so there is nothing to check
         answered = sum(1 for s in states if s in ("claimed", "available"))
         return {"answered": answered, "total": len(states)} if states else None
@@ -363,11 +364,14 @@ def coverage(results, tool, kind="", address=""):
         # Its report lists only the accounts it found; the share of failed checks is in its log.
         if not glob.glob(os.path.join(results, "maigret", "*_simple.json")):
             return None
-        try:
-            with open(os.path.join(results, "maigret.log"), encoding="utf-8", errors="replace") as f:
-                text = f.read()
-        except OSError:
-            return None
+        text = ""
+        for path in (glob.glob(os.path.join(results, "maigret", (glob.escape(handle) or "*") + ".log"))
+                     or [os.path.join(results, "maigret.log")]):
+            try:
+                with open(path, encoding="utf-8", errors="replace") as f:
+                    text += f.read()
+            except OSError:
+                return None
         runs = len(re.findall(r"Search by username .* returned", text)) or 1
         failed = sum(float(x) for x in re.findall(r'Too many errors of type "[^"]*" \(([\d.]+)%\)', text)) / runs
         return {"answered": max(0, round(100 - failed)), "total": 100, "percent": True}
@@ -411,9 +415,11 @@ def unchecked(accounts, email, enrich):
 
 def build_accounts(results, case):
     accounts = {}
+    handles = case_usernames(case) + [v for v in case.get("variants", []) if v not in case_usernames(case)]
+    current = {h.lower() for h in handles}
 
     def add(site, url, source, username, tags=None):
-        if not url:
+        if not url or username.lower() not in current:  # results for a handle since removed from the case
             return
         key = url.rstrip("/").lower()
         a = accounts.setdefault(key, {"site": site, "url": url, "username": username,
@@ -455,7 +461,6 @@ def build_accounts(results, case):
             add(hit["platform"], hit["link"], "socialscan", hit["query"])
 
     rows = sorted(accounts.values(), key=lambda a: (-len(a["sources"]), a["site"].lower()))
-    handles = case_usernames(case) + [v for v in case.get("variants", []) if v not in case_usernames(case)]
     counts = {h: sum(1 for r in rows if r["username"].lower() == h.lower()) for h in handles}
     cov = {t: c for t in ("sherlock", "maigret", "socialscan") if (c := coverage(results, t, "username"))}
     ran["socialscan"] = "socialscan" in cov
@@ -1140,9 +1145,13 @@ def render(template_path, out_path, data, title):
         html = f.read()
     for key, text in _partials().items():
         html = html.replace(key, text)
-    payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
-    html = (html.replace("/*__CATFISH_DATA__*/null", payload)
-                .replace("__CATFISH_TITLE__", title.replace("&", "&amp;").replace("<", "&lt;")))
+    html = html.replace("__CATFISH_TITLE__", title.replace("&", "&amp;").replace("<", "&lt;"))
+    # Case text is written by strangers. With every "<" escaped, no message or file name can close the
+    # script or open an HTML comment inside it, either of which would blank the page. Inserted last so
+    # nothing inside it is treated as a placeholder.
+    payload = (json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
+               .replace("\u2028", "\\u2028").replace("\u2029", "\\u2029"))
+    html = html.replace("/*__CATFISH_DATA__*/null", payload)
     old = None
     try:
         with open(out_path, encoding="utf-8") as f:
@@ -1178,8 +1187,8 @@ def count_red(data):
 def build_case(case_dir, index_only=False):
     """Build one case. Returns ids of cases it shares evidence with."""
     case = load_json(os.path.join(case_dir, "case.json"))
-    if not case:
-        raise SystemExit(f"no case.json in {case_dir}")
+    if not isinstance(case, dict):
+        raise SystemExit(f"case.json in {case_dir} is missing or damaged")
     case.setdefault("id", os.path.basename(case_dir))
     case["usernames"] = case_usernames(case)
     results = os.path.join(case_dir, "results")
@@ -1255,8 +1264,16 @@ def build_case(case_dir, index_only=False):
 
 
 def case_dirs(home):
-    return [os.path.join(home, d) for d in sorted(os.listdir(home))
-            if os.path.isfile(os.path.join(home, d, "case.json"))]
+    """Case folders with a readable case file. One damaged case must not stop the others from building."""
+    good = []
+    for d in sorted(os.listdir(home)):
+        path = os.path.join(home, d, "case.json")
+        if os.path.isfile(path):
+            if isinstance(load_json(path), dict):
+                good.append(os.path.join(home, d))
+            else:
+                print(f"  ! skipped \"{d}\": its case.json is damaged", file=sys.stderr)
+    return good
 
 
 
@@ -1309,8 +1326,9 @@ def main():
         for p in data["pairs"]:
             print(f"  {p['a']} <-> {p['b']}: " + "; ".join(m["text"] for m in p["matches"]))
         return
-    if len(args) == 3 and args[0] == "--answered":  # used by the shell script to decide whether a scan is worth keeping
-        c = coverage(args[1], args[2], "email" if args[2] == "holehe" else "username")
+    if len(args) in (3, 4) and args[0] == "--answered":  # used by the shell script to decide whether a scan is worth keeping
+        c = coverage(args[1], args[2], "email" if args[2] == "holehe" else "username",
+                     handle=args[3] if len(args) == 4 else "")
         print(c["answered"] if c and combine([c]) != "blocked" else 0)
         return
     if len(args) != 1:

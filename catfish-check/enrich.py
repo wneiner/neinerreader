@@ -457,7 +457,15 @@ def header_checks(case, case_dir):
     if not os.path.isfile(path):
         return None
     with open(path, "rb") as f:
-        msg = email.message_from_binary_file(f, policy=email.policy.default)
+        raw = f.read(4 << 20)
+    # The modern parser decodes names properly but can fail on deliberately broken headers; the old one never does.
+    try:
+        return _read_headers(email.message_from_bytes(raw, policy=email.policy.default))
+    except Exception:
+        return _read_headers(email.message_from_bytes(raw))
+
+
+def _read_headers(msg):
     out = {"facts": [], "signals": [], "hops": []}
     frm = email.utils.parseaddr(str(msg.get("From", "")))
     reply = email.utils.parseaddr(str(msg.get("Reply-To", "")))
@@ -814,7 +822,7 @@ def expand(url):
     so the sender can't see that the link was opened."""
     hops = [url]
     for _ in range(5):
-        host = (urllib.parse.urlsplit(hops[-1]).hostname or "").lower().removeprefix("www.")
+        host = host_of(hops[-1])
         if host not in SHORTENERS:
             break
         status, _, hdrs = http(hops[-1], method="HEAD", follow=False, raw=True, timeout=5)
@@ -833,6 +841,17 @@ def listed_domains(html):
     return {d for d in found if d not in MAJOR_SITES and not d.endswith((".gov", ".mil"))}
 
 
+def host_of(url):
+    """Lowercase ASCII host of a link, or '' if it isn't a usable address. Never raises: links come from strangers."""
+    try:
+        host = (urllib.parse.urlsplit(url).hostname or "").strip(". ").removeprefix("www.")
+        if not host.isascii():
+            host = host.encode("idna").decode("ascii")
+    except (ValueError, UnicodeError):
+        return ""
+    return host if len(host) <= 253 and re.fullmatch(r"[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})+", host) else ""
+
+
 def link_checks(case, extra=()):
     watch = {}
 
@@ -843,7 +862,10 @@ def link_checks(case, extra=()):
         url = raw if re.match(r"^https?://", raw, re.I) else "http://" + raw
         r = {"input": raw, "final": url, "domain": "", "hops": [], "facts": [], "signals": [], "links": [], "source": source,
              "country": "", "registered": "", "expanded": True}
-        host = (urllib.parse.urlsplit(url).hostname or "").lower().removeprefix("www.")
+        host = host_of(url)
+        if not host:
+            r["signals"].append(sig("info", "This isn't a complete web address, so it couldn't be checked"))
+            return r
         if registrable(host) in IP_LOGGERS:
             r["domain"] = registrable(host)
             r["signals"].append(sig("bad", "This is an IP-logger link. Opening it shows them your IP address and rough location. Don't open it"))
@@ -854,8 +876,8 @@ def link_checks(case, extra=()):
                 try:
                     r["hops"] = expand(url)
                     r["final"] = r["hops"][-1]
-                    new = (urllib.parse.urlsplit(r["final"]).hostname or "").lower().removeprefix("www.")
-                    if len(r["hops"]) > 1 and new not in SHORTENERS:
+                    new = host_of(r["final"])
+                    if len(r["hops"]) > 1 and new and new not in SHORTENERS:
                         host, r["expanded"] = new, True
                         r["signals"].append(sig("info", f"Short link points to {host}"))
                     if registrable(host) in IP_LOGGERS:
@@ -937,8 +959,16 @@ def link_checks(case, extra=()):
     todo = ([(l, "you") for l in mine] + [(l, "chat") for l in extra if l not in mine])[:12]
     if todo and not OFFLINE:
         run_parallel([(f"Watchlist: {n}", lambda n=n, u=u: load_one(n, u)) for n, u in WATCHLISTS], workers=3)
+    def safe(item):
+        """One link that trips something up must not take the other results down with it."""
+        try:
+            return one(*item)
+        except Exception as exc:
+            CHECKS.append({"name": f"Link {item[0][:40]}", "status": "error", "detail": f"{type(exc).__name__}: {exc}"[:200]})
+            return {"input": item[0], "final": item[0], "domain": "", "hops": [], "facts": [], "links": [], "source": item[1], "country": "",
+                    "registered": "", "expanded": True, "signals": [sig("info", "This link couldn't be checked")]}
     with ThreadPoolExecutor(max_workers=4) as pool:
-        return list(pool.map(lambda t: one(*t), todo))
+        return list(pool.map(safe, todo))
 
 
 # ---------------------------------------------------------------- money

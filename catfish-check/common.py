@@ -40,6 +40,15 @@ GENERIC_CALLER = {"wireless caller", "wireless", "unknown", "unknown caller", "u
 TITLES = {"dr", "mr", "mrs", "ms", "miss", "prof", "sir", "engr", "eng", "capt", "sgt", "gen", "col", "rev", "pastor",
           "jr", "sr", "ii", "iii", "iv", "md", "phd", "esq"}
 
+NICKNAMES = [set(g.split()) for g in (
+    "michael mike mikey mick", "robert rob bob bobby", "william will bill billy liam", "james jim jimmy jamie", "john jack johnny jon jonathan",
+    "richard rick rich dick ricky", "thomas tom tommy", "charles charlie chuck", "joseph joe joey", "daniel dan danny", "matthew matt",
+    "anthony tony", "christopher chris", "steven stephen steve", "andrew andy drew", "edward ed eddie ted", "benjamin ben", "samuel sam",
+    "alexander alex", "nicholas nick", "gregory greg", "kenneth ken", "david dave", "patrick pat", "timothy tim", "joshua josh",
+    "elizabeth liz beth eliza lizzy betty", "katherine catherine kate katie kathy cathy", "jennifer jen jenny", "margaret maggie meg peggy",
+    "rebecca becky", "susan sue suzanne", "patricia pat patty trish", "jessica jess", "samantha sam", "alexandra alex", "deborah debbie deb",
+    "victoria vicky tori", "christina christine chris tina", "emeka chukwuemeka", "abigail abby", "natalie nat", "jacob jake", "zachary zach")]
+
 # Sites so common that sharing them says nothing about who sent them.
 MAJOR_SITES = {"instagram.com", "facebook.com", "fb.com", "twitter.com", "x.com", "tiktok.com", "youtube.com", "youtu.be",
                "google.com", "gmail.com", "whatsapp.com", "wa.me", "t.me", "telegram.org", "telegram.me", "snapchat.com",
@@ -89,10 +98,20 @@ def names_match(found, claimed):
     if not a or not b:
         return None
     common = a & b
-    if len(_words(found)) == 1 or len(_words(claimed)) == 1:
+    wf, wc = _words(found), _words(claimed)
+    if len(wf) == 1 or len(wc) == 1:
+        # Just an initial and a surname, or a single name: enough to agree, not enough to be sure.
         return bool(common)
-    surname = name_tokens(_words(claimed)[-1])
-    return len(common) >= 2 or bool(common & surname)
+    if len({w for w in wc if w in common or name_tokens(w) & common}) >= 2:
+        return True
+    if not common & name_tokens(wc[-1]):
+        return False
+    # Same surname. Agree on Mike/Michael, stay undecided on Maria/Mark: relatives share a surname and a phone plan.
+    first_a = next((w for w in wf if not name_tokens(w) & common), "")
+    first_b = next((w for w in wc if not name_tokens(w) & common), "")
+    if not first_a or not first_b or any(first_a in n and first_b in n for n in NICKNAMES):
+        return True
+    return None
 
 
 def clean_person_name(name):
@@ -104,10 +123,14 @@ def clean_person_name(name):
 def us_state(location):
     """Two-letter state code if the location is clearly in the US, else ''."""
     loc = location or ""
-    m = re.search(r",\s*([A-Za-z]{2})\b\.?\s*(?:,?\s*(USA?|United States))?\s*$", loc)
+    low = fold(loc)
+    if re.search(r"\b(toronto|vancouver|montreal|calgary|ottawa|edmonton|winnipeg|quebec)\b.*\bca\.?\s*$", low):
+        return ""   # "Toronto, CA" is Canada, not California
+    m = re.search(r"(?:,\s*|[a-z]\s+)([A-Za-z]{2})\b\.?\s*(?:\d{5})?\s*(?:,?\s*(USA?|United States))?\s*$", loc)
     if m and m.group(1).upper() in US_STATES and (m.group(1).isupper() or m.group(2)):
         return m.group(1).upper()
-    low = fold(loc)
+    if re.search(r"\bgeorgia\b", low) and not re.search(r"\b(atlanta|savannah|augusta|macon|athens|columbus|usa?|united states)\b", low):
+        return ""   # the state or the country: can't tell
     for name in US_STATE_NAMES:
         if re.search(rf"\b{name}\b", low):
             return "US"
@@ -119,6 +142,11 @@ def country_of(text):
     low = fold(text).strip()
     if not low:
         return ""
+    if re.search(r"\b(ontario|quebec|british columbia|alberta|manitoba|saskatchewan|nova scotia|new brunswick)\b", low) \
+            or (re.search(r"\bca\.?\s*$", low) and re.search(r"\b(toronto|vancouver|montreal|calgary|ottawa|edmonton|winnipeg)\b", low)):
+        return "CA"
+    if re.search(r"\bgeorgia\b", low) and not us_state(text):
+        return "GE" if re.search(r"\b(tbilisi|batumi|kutaisi)\b", low) else ""
     if us_state(text) or re.search(r"\b(usa|u\.s\.a?\.?|united states)\b", low):
         return "US"
     for code, name in COUNTRY.items():

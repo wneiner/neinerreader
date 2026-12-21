@@ -95,7 +95,8 @@ Things they told you or sent you:
   --mrz "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<|L898902C36UTO7408122F1204159ZE184226B<<<<<10"
 ```
 
-- `--chat` takes a WhatsApp "Export chat" .txt (without media), a Telegram `result.json`, or plain
+- `--chat` takes a WhatsApp "Export chat" .txt or .zip, a Telegram `result.json`, an Instagram or
+  Facebook `message_1.json` (from "Download your information"), or plain
   `2026-01-31 21:04 Name: text` lines. If it can't tell which person in the chat is them, it asks
   rather than guesses: answer with `--chat-them NAME` (or `--chat-me NAME`).
 - Links and wallets they wrote in the chat are found and checked automatically.
@@ -217,7 +218,7 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 python3 -m unittest discover -s tests
 ```
 
-61 tests cover the offline logic directly, every online service through canned responses in
+75 tests cover the offline logic directly, every online service through canned responses in
 `tests/mock_services.py`, and regression cases for false positives (innocent chat messages,
 accented names, foreign phone numbers, common job titles). They don't prove the live services still answer in that format.
 
@@ -245,6 +246,15 @@ Sites often block or rate-limit these tools. A blocked check says nothing either
 dashboard keeps "couldn't be checked" apart from "nothing found": it shows how many sites
 answered, lists every unanswered check at the top under "What couldn't be checked", and never
 shows an all-clear while there are gaps. Blocked scans aren't reused; they run again next time.
+
+## Fixing a mistake
+
+```bash
+./catfish-check.sh run hinge-mark --remove wrong_handle     # also works for a link, wallet, phone, email...
+```
+
+This takes the value and its scan results out of the case. To drop a photo, delete it from the
+case's `images` folder and run `./catfish-check.sh report hinge-mark`.
 
 ## Privacy and deleting a case
 

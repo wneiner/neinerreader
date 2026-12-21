@@ -18,6 +18,7 @@ import json
 import os
 import re
 import sys
+import zipfile
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote_plus
@@ -31,51 +32,64 @@ except ImportError:  # Python < 3.9
 
 LLM_MODEL = "claude-opus-5-5"
 LLM_MAX_CHARS = 1_500_000  # roughly 400K tokens; larger chats are not sent rather than cut
+MAX_EXPORT = 100 << 20     # bytes read from an export
+MAX_MESSAGE = 20_000       # characters of one message that are analysed
 MIN_FOR_HOURS = 40         # their messages needed before reading a sleep pattern
 
-MONEY = r"(money|cash|funds|\$\s?\d|\d[\d,.]*\s?(usd|dollars?|euros?|pounds|bucks|k\b)|usd|dollars|euros|pounds)"
+MONEY = r"(?<!\w)(money|cash|funds|[$€£]\s?\d|\d[\d,.]*\s?(usd|dollars?|euros?|pounds|bucks|k\b)|usd|dollars|euros|pounds)"
 # (key, level, label, regex). Matched against the other person's messages only.
 PATTERNS = [
     ("money", "bad", "Asks for money or payment details",
-     rf"\b(send|wire|transfer|lend|loan|borrow)\b.{{0,40}}\b{MONEY}"
-     rf"|\b(help|assist) me (out )?with\b.{{0,25}}{MONEY}|\bi need\b.{{0,25}}(\$\s?\d|\d[\d,.]*\s?(usd|dollars?|euros?|pounds))"
+     rf"\b(send|wire|transfer|lend|loan|borrow)\b.{{0,40}}{MONEY}"
+     rf"|\b(help|assist) me (out )?with\b.{{0,25}}{MONEY}|\bi need\b (you to |only |just |about |like |up ?to )?([$€£]\s?\d|\d[\d,.]*\s?(usd|dollars?|euros?|pounds))[\d,.]*(?! more to)"
      r"|western union|money ?gram|\bbank (details|account number)\b|\brouting number\b|\bsort code\b|\biban\b"
-     r"|\b(buy|get|send|purchase)\b.{0,25}\b(gift ?cards?|itunes cards?|steam cards?|google play cards?|razer gold|apple cards?)\b"
-     r"|\b(scratch|code on the back).{0,30}\bcard\b|\bwallet address\b|\b(send|deposit|transfer)\b.{0,20}\b(btc|bitcoin|usdt|usdc|eth|crypto)\b"
-     r"|\b(clearance|customs|release|processing|activation|transfer|legal|lawyer'?s?) fees?\b"),
+     r"|\b(buy|get|send|purchase)\b.{0,15}\b(me|us)\b.{0,15}\b(gift ?cards?|itunes cards?|steam cards?|google play cards?|razer gold|apple cards?)\b"
+     r"|\bgift ?cards?\b.{0,40}\b(code|today|now|urgent|send|fee|bill)\b|\b(send|pay|buy)\b.{0,30}\b(by|with|in|via) gift ?cards?\b|\b(scratch|code on the back).{0,30}\bcard\b|\bwallet address\b|\b(send|deposit|transfer)\b.{0,20}\b(btc|bitcoin|usdt|usdc|eth|crypto)\b"
+     r"|\b(clearance|customs|release|processing|activation|transfer|delivery|legal|lawyer'?s?) fees?\b"
+     r"|\b(help|assist|borrow|lend|loan) (me|us)\b.{0,12}\b\d{2,}\b|\bi need money\b|\bqr code to pay\b"
+     r"|\b(receive|collect|deposit|cash) (some |the )?(money|funds|a che(ck|que)|payment)\b.{0,25}\b(for me|on my behalf|in your account)\b"
+     r"|\bopen (a|an) (bank )?account (for me|in your name)\b"),
+    ("codes", "bad", "Asks for a login or verification code",
+     r"\b(send|give|tell|share|forward|what('?s| is)|got|get|read)\b.{0,25}\b(verification|security|login|confirmation|[4-8].?digit|one.?time|google|whats ?app) (code|pin|password)\b"
+     r"|\b(code|pin)\b.{0,20}\b(they|we|i|google|whats ?app) (just )?(sent|texted) (to )?(you|your)\b"),
     ("investment", "bad", "Pushes an investment or trading platform",
      r"\b(trading|investment|mining|staking) (platform|site|app|account|pool)\b|\bforex\b|\bcrypto ?(trading|mining|arbitrage)\b"
      r"|\bguaranteed (profits?|returns?)\b|\b\d{1,3}\s?% (profit|returns?|a (day|week|month)|daily|weekly)\b|\bpassive income\b"
      r"|\bmy (uncle|aunt|mentor|teacher|cousin)\b.{0,40}\b(insider|signals?|tips? on (crypto|trading))\b"
      r"|\bwithdraw(al)?\b.{0,30}\b(fee|tax|deposit)\b|\bliquidity pool\b|\binvest(ing)?\b.{0,30}\b(with me|together|in (crypto|bitcoin|usdt|gold|forex)|on (this|the|my) (platform|site|app))\b"
-     r"|\bi (can|will) (teach|show) you (how )?to (trade|invest)\b"),
+     r"|\bi (can|will) (teach|show) you (how )?to (trade|invest)\b|\b(make|earn)\b.{0,20}\d.{0,20}\b(daily|weekly|a day|a week|trading)\b"
+     r"|\b(let me|i will|i'?ll|i can) (guide|coach|mentor) you\b|\b(buy|send)\b.{0,15}\b(usdt|usdc|btc|bitcoin|eth|crypto)\b.{0,60}\b(platform|site|app|wallet)\b"),
     ("emergency", "warn", "Emergencies, fees and blocked funds",
-     r"\b(an|medical|family|urgent) emergency\b|\b(in|at|to) (the )?hospital\b.{0,60}\b(bill|pay|money|surgery|urgent)\b|\bneeds? (urgent )?surgery\b"
-     r"|\bstranded\b|\bdetained\b|\barrested\b|\bcustoms (office|officer|duty|is holding|held|seized)\b|\b(account|funds|card) (is|was|got|are) (frozen|blocked)\b"
-     r"|\binheritance\b|\b(parcel|package|consignment|box)\b.{0,40}\b(held|holding|fee|customs|release)\b|\bleave (form|request|fee|application)\b"),
+     r"\b(medical|family|urgent) emergency\b|\b(is|have|having) an emergency\b(?! at work)|\bin (the )?hospital\b.{0,40}\b(can ?not|can'?t|unable to) pay\b|\b(in|at|to) (the )?hospital\b.{0,60}\b(bill|pay|money|surgery|urgent)\b|\bneeds? (urgent )?surgery\b"
+     r"|\bstranded\b|\bdetained\b|\barrested\b|\bcustoms (office|officer|duty|is holding|held|seized)\b|\b(account|funds|card)( has| have)? (is|was|got|are|been) (frozen|blocked)\b"
+     r"|\b(my|an|the|claim|release)\b.{0,12}\binheritance (money|fund|is|fee|tax|worth|of)\b|\b(parcel|package|consignment|box)\b.{0,40}\b(is (being )?held|holding|pay|fee|release)\b|\bleave (form|request|fee|application)\b"),
     ("offplatform", "warn", "Moves the chat off the app",
-     r"\b(let'?s|can we|we should|add me|text me|message me|talk|chat|move|continue)\b.{0,30}\b(on|to|via|at)\b.{0,12}\b(whats ?app|telegram|hangouts|google chat|signal|kik|wechat|viber|line)\b"
+     r"\b(let'?s|can we|we should|add me|text me|message me|talk|chat|move|continue)\b.{0,30}\b(on|to|via)\b (my )?(whats ?app|tele ?gram|hangouts|google chat|signal|kik|wechat|viber|line)\b"
+     r"|\b(add|here is|here'?s|this is|save) my (whats ?app|tele ?gram|hangouts|kik|wechat|viber|signal)\b"
      r"|\bmy (whats ?app|telegram|hangouts|kik|wechat|viber)( number| id| username)? is\b|\b(this|the) app is(n'?t| not) (safe|secure|good)\b"),
     ("novideo", "warn", "Avoids video or calls",
-     r"\b(camera|webcam|phone camera)\b.{0,15}\b(broken|not working|doesn'?t work|bad|damaged|faulty)\b"
-     r"|\bcan'?t (do |make |have )?(a )?(video|video ?call|facetime|call)\b|\bno video ?calls?\b"
+     r"\b(camera|webcam|cam|front camera)\b.{0,12}\b(broken|not working|doesn'?t work|stopped working|damaged|faulty)\b"
+     r"|\bcan'?t (do |make |have )?(a )?(video|video ?calls?|video ?chat|facetime)\b|\bcan'?t (ever )?call\b.{0,30}\b(rig|ship|base|camp|network|security|allowed)\b|\bno video ?calls?\b"
      r"|\bnot allowed\b.{0,20}\b(calls?|video|phones?)\b|\bfor security reasons\b|\bclassified\b|\b(phones?|internet|calls?) (is|are) restricted\b"),
     ("secrecy", "warn", "Asks for secrecy",
-     r"\bdon'?t tell (anyone|anybody|your (family|friends|kids|children|bank)|them)\b|\bkeep (it|this) (a )?(secret|between us|private)\b"
-     r"|\bour (little )?secret\b|\bdelete (this|the|our|these) (chat|messages?|conversation)\b|\b(if|when) the bank asks\b"),
+     r"\bdon'?t tell (anyone|anybody|your (family|friends|kids|children|son|daughter|bank))\b|\bkeep (it|this) (a )?(secret|between us|private)\b"
+     r"|\b(is|be|stay|remain) our (little )?secret\b|\bdelete (this|the|our|these) (chat|messages?|conversation)\b|\b(if|when) the bank asks\b"),
     ("persona", "info", "Jobs and stories scammers often use",
      r"\boil rig\b|\boffshore (rig|platform|engineer|contract)\b|\bdeployed (to|in|overseas)\b|\bpeacekeep|\bmilitary base\b|\bun doctor\b"
      r"|\bunited nations\b|\bon (a|the) (cargo )?(ship|vessel)\b|\bcontract (abroad|overseas)\b|\bwidow(er|ed)?\b|\bmy late (wife|husband)\b"),
     ("lovebomb", "info", "Fast, intense affection",
-     r"\bsoul ?mate\b|\bmy (queen|king|angel)\b|\bgod (sent|brought) you\b|\bnever felt this way\b|\bi love you\b(?! (r|re)\b)|\b(will you )?marry (me|you)\b"
+     r"\bsoul ?mate\b|\bmy (queen|king|angel)\b|\bgod (sent|brought) you\b|\bnever felt this way\b|\bi love you\b(?! (r|re)\b)|\b(will you|please|want to|going to|i will|i'?ll) marry (me|you)\b"
      r"|\bspend (the rest of )?my life with you\b|\bwe (are|were) meant to be\b(?! (a|an|the|funny|joking))|\byou complete me\b|\bfell in love with you\b"),
 ]
 
 # Things written in the chat that the other checks can use.
 FOUND = {
-    "links": r"\bhttps?://[^\s<>\"')\]]+|\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|co|app|xyz|top|vip|site|online|live|pro|info|club|shop|me|ly|link|cc)\b(?:/[^\s<>\"')\]]*)?",
+    # Endings that are also words ("love you.me too") only count when a path follows.
+    "links": r"\bhttps?://[^\s<>\"')\]]{1,2000}|(?<![\w@.-])(?:[a-z0-9-]{1,63}\.){1,5}"
+             r"(?:(?:com|net|org|io|xyz|top|vip|site|online|club|shop|cc)\b(?:/[^\s<>\"')\]]{0,2000})?"
+             r"|(?:co|app|live|pro|info|me|ly|link)/[^\s<>\"')\]]{1,2000})(?!@)",
     "wallets": r"\b(?:bc1[a-z0-9]{20,80}|[13][a-km-zA-HJ-NP-Z1-9]{25,34}|0x[0-9a-fA-F]{40}|T[1-9A-HJ-NP-Za-km-z]{33})\b",
-    "emails": r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b",
+    "emails": r"(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,5}\b",
     "phones": r"(?<![\w/])\+?\d[\d ().-]{8,16}\d(?!\w)",
     "ibans": r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b",
 }
@@ -91,7 +105,28 @@ WA_SYSTEM = re.compile(r"^\[?" + STAMP + r"(\]| -) ")   # date-stamped line with
 GENERIC = re.compile(r"^\[?(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?\]? ([^:]{1,60}): (.*)$")
 
 
+def plausible_order(rows, tie):
+    """True if 5/1 most likely means 5 January. Picks the reading with no future dates, messages in order, and the shortest span."""
+    def badness(day_first):
+        days = []
+        for r in rows:
+            d, mo = (r[0], r[2]) if day_first else (r[2], r[0])
+            try:
+                days.append(datetime(int(r[3]) + (2000 if int(r[3]) < 100 else 0), int(mo), int(d)))
+            except ValueError:
+                return (len(rows), 0, 0)
+        if not days:
+            return (0, 0, 0)
+        limit = datetime.now() + timedelta(days=2)
+        return (sum(d > limit for d in days), sum(b < a for a, b in zip(days, days[1:])), (max(days) - min(days)).days)
+    a, b = badness(True), badness(False)
+    return tie if a == b else a < b
+
+
 def parse_text(text):
+    arabic = bool(re.search("[\u0660-\u0669\u06f0-\u06f9]", text))   # these phones write the day first
+    text = text.translate({0x0660 + i: str(i) for i in range(10)} | {0x06F0 + i: str(i) for i in range(10)} | {0x060C: ","})
+    text = re.sub(r"(\d{1,2}:\d{2}(?::\d{2})?)\s?([صم])(?=[\]\s])", lambda m: m.group(1) + (" AM" if m.group(2) == "ص" else " PM"), text)
     rows = []  # (a, sep, b, c, hh, mm, ampm, sender, body, iso)
     for line in text.replace(" ", " ").replace("\xa0", " ").replace("‎", "").replace("‏", "").splitlines():
         m = GENERIC.match(line)
@@ -116,8 +151,8 @@ def parse_text(text):
         day_first = True
     elif any(x > 12 for x in seconds):
         day_first = False
-    else:  # ambiguous: the day changes more often than the month
-        day_first = len(set(firsts)) > len(set(seconds))
+    else:
+        day_first = plausible_order(plain, arabic)
     out = []
     for a, _sep, b, c, hh, mm, ampm, sender, body, iso in rows:
         try:
@@ -137,8 +172,8 @@ def parse_text(text):
 
 def parse_telegram(data):
     out = []
-    for m in data.get("messages", []):
-        if m.get("type") != "message":
+    for m in data.get("messages") or []:
+        if not isinstance(m, dict) or m.get("type") != "message":
             continue
         text = m.get("text", "")
         if isinstance(text, list):
@@ -150,19 +185,55 @@ def parse_telegram(data):
     return out
 
 
+def read_export(path):
+    """Text of an export. WhatsApp on iPhone shares a .zip with _chat.txt inside; only that member is read."""
+    if zipfile.is_zipfile(path):
+        with zipfile.ZipFile(path) as z:
+            names = [i for i in z.infolist() if i.filename.lower().endswith((".txt", ".json")) and i.file_size <= MAX_EXPORT]
+            if not names:
+                return ""
+            data = z.open(max(names, key=lambda i: ("chat" in i.filename.lower(), i.file_size))).read(MAX_EXPORT)
+    else:
+        with open(path, "rb") as f:
+            data = f.read(MAX_EXPORT)
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return data.decode("utf-16", "replace")
+    return data.decode("utf-8-sig", "replace")
+
+
+def parse_meta(data):
+    """Instagram and Facebook "Download your information" (message_1.json). Newest first; text is double-encoded UTF-8."""
+    def fix(s):
+        try:
+            return (s or "").encode("latin-1").decode("utf-8")
+        except (UnicodeEncodeError, UnicodeDecodeError):
+            return s or ""
+    tz = system_zone()[0]
+    out = []
+    for m in data.get("messages") or []:
+        if isinstance(m, dict) and isinstance(m.get("timestamp_ms"), (int, float)) and m.get("timestamp_ms") and m.get("sender_name"):
+            at = datetime.fromtimestamp(m["timestamp_ms"] / 1000, timezone.utc).astimezone(tz).replace(tzinfo=None)
+            out.append({"at": at, "sender": fix(m["sender_name"]), "text": fix(m.get("content"))})
+    return sorted(out, key=lambda m: m["at"])
+
+
 def load_chat(case_dir):
     folder = os.path.join(case_dir, "input")
     path = next((os.path.join(folder, f) for f in sorted(os.listdir(folder)) if f.startswith("chat.")), None) if os.path.isdir(folder) else None
     if not path:
         return None, []
-    with open(path, encoding="utf-8-sig", errors="replace") as f:
-        raw = f.read()
+    raw = read_export(path)
     if raw.lstrip().startswith("{"):
         try:
-            return path, parse_telegram(json.loads(raw))
-        except ValueError:
-            pass
-    return path, parse_text(raw)
+            data = json.loads(raw)
+        except (ValueError, RecursionError):
+            return path, []
+        messages = parse_meta(data) if "participants" in data else parse_telegram(data)
+    else:
+        messages = parse_text(raw)
+    for m in messages:
+        m["text"] = m["text"][:MAX_MESSAGE]
+    return path, messages
 
 
 # ---------------------------------------------------------------- who is "them"
@@ -310,10 +381,13 @@ def analyse(messages, case, phone_tz=""):
         out["patterns"].append({"key": key, "level": level, "label": label, "count": len(hits), "first_day": day, "examples": ex})
         n = len(hits)
         if key == "money":
-            out["signals"].append({"level": "bad", "tag": "money", "text": f"{n} message{'s' if n != 1 else ''} from them match money or "
+            out["signals"].append({"level": "bad", "tag": "money", "text": f"{n} message{'s' if n != 1 else ''} from them match{'es' if n == 1 else ''} money or "
                                    f"payment requests, the first on day {day}. Read the quotes below to check"})
+        if key == "codes":
+            out["signals"].append({"level": "bad", "tag": "codes", "text": f"{n} message{'s' if n != 1 else ''} from them ask{'s' if n == 1 else ''} for a login or verification "
+                                   f"code, the first on day {day}. Anyone who gets that code can take over your account"})
         if key == "investment":
-            out["signals"].append({"level": "bad", "tag": "money", "text": f"{n} message{'s' if n != 1 else ''} from them match "
+            out["signals"].append({"level": "bad", "tag": "money", "text": f"{n} message{'s' if n != 1 else ''} from them match{'es' if n == 1 else ''} "
                                    f"investment or trading pitches, the first on day {day}. Read the quotes below to check"})
         if key == "lovebomb" and day <= 7:
             out["signals"].append({"level": "warn", "text": f"Declarations of love by day {day} of the chat"})
@@ -328,8 +402,6 @@ def analyse(messages, case, phone_tz=""):
                 hit = hit.rstrip(".,;:!?")
                 if kind == "phones" and len(re.sub(r"\D", "", hit)) < 9:
                     continue
-                if kind == "links" and "@" in m["text"][max(0, m["text"].find(hit) - 1):m["text"].find(hit)]:
-                    continue  # the domain part of an email address
                 seen.setdefault(hit, {"value": hit, "at": m["at"].isoformat(timespec="minutes"), "n": i + 1})
         if seen:
             found[kind] = list(seen.values())[:20]
@@ -461,7 +533,7 @@ def main():
     if not messages:
         with open(out_path, "w", encoding="utf-8") as f:
             json.dump({"error": "Could not read any messages from the chat file. Supported: WhatsApp \"Export chat\" .txt, "
-                                "Telegram result.json, or lines like \"2025-01-31 21:04 Name: text\"."}, f)
+                                "Telegram result.json, Instagram or Facebook message_1.json, or lines like \"2025-01-31 21:04 Name: text\"."}, f)
         print("  ! no messages parsed from the chat file")
         return
     messages.sort(key=lambda m: m["at"])
