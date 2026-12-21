@@ -1,7 +1,10 @@
 """Run with:  python3 -m unittest discover -s tests   (from the catfish-check folder)"""
 
 import os
+import json
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -407,6 +410,171 @@ class Phone(unittest.TestCase):
         p = dashboard.build_phone({"phone": "+33 9 72 12 34 56"}, self.tmp.name)
         self.assertNotIn("bad", [f["level"] for f in p["flags"]])
         self.assertFalse(p["voip"])
+
+
+class Blocked(unittest.TestCase):
+    """A check that was blocked must never look like a check that found nothing."""
+    MAIL = "a@b.com"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.r = self.tmp.name
+        for d in ("sherlock", "holehe", "maigret"):
+            os.makedirs(os.path.join(self.r, d))
+
+    def put(self, name, text):
+        with open(os.path.join(self.r, name), "w") as f:
+            f.write(text)
+
+    def sherlock(self, *states):
+        self.put("sherlock/bob.csv", "username,name,url_main,url_user,exists,http_status,response_time_s\n"
+                 + "".join(f"bob,S{i},https://s{i},https://s{i}/bob,{x},200,1\n" for i, x in enumerate(states)))
+        return dashboard.build_accounts(self.r, {"usernames": ["bob"]})
+
+    def holehe(self, *rows, mail=MAIL):
+        self.put(f"holehe/holehe_1_{mail}_results.csv", "name,domain,method,frequent_rate_limit,rateLimit,exists,emailrecovery,phoneNumber,others\n"
+                 + "".join(f"s{i},s{i}.com,register,False,{lim},{ex},,,\n" for i, (lim, ex) in enumerate(rows)))
+        return dashboard.build_email({"email": self.MAIL}, self.r)
+
+    def test_sherlock(self):
+        blocked = self.sherlock("Unknown", "WAF", "Unknown", "Illegal")
+        self.assertEqual((blocked["reach"], blocked["coverage"]["sherlock"]), ("blocked", {"answered": 0, "total": 3}))
+        self.assertEqual(self.sherlock("Available", "Unknown", "Unknown")["reach"], "partial")
+        self.assertEqual(self.sherlock("Available", "Available", "WAF")["reach"], "ok")
+
+    def test_holehe(self):
+        self.assertEqual(self.holehe(*[(True, False)] * 116, *[(False, False)] * 2)["reach"], "blocked")
+        good = self.holehe((False, True), (False, False), (True, False))
+        self.assertEqual((good["reach"], len(good["services"])), ("ok", 1))
+
+    def test_results_for_an_earlier_email_are_ignored(self):
+        old = self.holehe((False, True), mail="old@b.com")
+        self.assertEqual((old["services"], old["probe_ran"]), ([], False))
+
+    def test_maigret_failures_come_from_its_log(self):
+        self.put("maigret/report_bob_simple.json", "{}")
+        self.put("maigret.log", '[!] Too many errors of type "Unexpected" (79.49%)\n[!] Too many errors of type "Connecting failure" (17.69%). Check\n'
+                                "Search by username bob returned 0 accounts.\n")
+        self.assertEqual(dashboard.build_accounts(self.r, {"usernames": ["bob"]})["reach"], "blocked")
+
+    def test_socialscan_failures(self):
+        row = {"platform": "X", "query": "bob", "available": "False", "valid": "False", "success": "False", "message": "err"}
+        self.put("socialscan.json", json.dumps({"bob": [row]}))
+        a = dashboard.build_accounts(self.r, {"usernames": ["bob"]})
+        self.assertEqual((a["rows"], a["reach"]), ([], "blocked"))
+
+    def test_gaps_are_listed(self):
+        gaps = dashboard.unchecked(self.sherlock("WAF", "WAF"), None, {"checks": [{"name": "Reddit @bob", "status": "error"}, {"name": "x", "status": "ok"}]})
+        self.assertEqual([g["card"] for g in gaps], ["accounts-card", "evidence-card"])
+        self.assertIn("0 of 2", gaps[0]["text"])
+
+    def test_refused_lookups_are_errors_not_empty_answers(self):
+        os.makedirs(os.path.join(self.r, "images"))
+        refuse = {p: (429, {}, {}) for p in ("https://api.github.com/", "https://www.reddit.com/", "https://www.gravatar.com/", "https://api.stopforumspam.org/")}
+        mock_services.install(enrich, {})
+        plain = enrich.http
+        enrich.http = lambda url, *a, **k: next((v for p, v in refuse.items() if url.startswith(p)), None) or plain(url, *a, **k)
+        enrich.profile_checks({"usernames": ["markw_rig99"]}, self.r)
+        enrich.email_checks({"email": "x@rigmail-services.com"}, self.r)
+        bad = {c["name"].split(" ")[0] for c in enrich.CHECKS if c["status"] == "error"}
+        self.assertTrue({"GitHub", "Reddit", "Gravatar", "StopForumSpam"} <= bad, bad)
+
+    def test_dns_trouble_is_not_reported_as_no_mail_servers(self):
+        mock_services.install(enrich, {})
+        enrich.http = lambda *a, **k: (200, {"Status": 2}, {})
+        with self.assertRaises(RuntimeError):
+            enrich.dns("example.com", "MX")
+
+    def test_twilio_result_for_an_earlier_number_is_ignored(self):
+        self.put("twilio.json", json.dumps({"phone_number": "+14155550132", "caller_name": {"caller_name": "DOE,JOHN"}}))
+        out = {"e164": "+12125550100", "flags": []}
+        dashboard.apply_twilio(out, {}, self.r)
+        self.assertNotIn("twilio", out)
+
+
+class Network(unittest.TestCase):
+    REAL_HTTP = staticmethod(enrich.http)
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.saved = enrich._open, enrich.http
+        enrich.CACHE, enrich.http, enrich.OFFLINE = self.tmp.name, self.REAL_HTTP, False
+        enrich._net.update(answered=False, failed={})
+        self.calls = []
+
+    def tearDown(self):
+        enrich._open, enrich.http = self.saved
+        enrich.OFFLINE = False
+        enrich._net.update(answered=False, failed={})
+
+    def world(self, up):
+        def fake(req, timeout, follow=True):
+            self.calls.append(req.host)
+            if req.host not in up:
+                raise OSError("refused")
+            return b"{}", 200, {}
+        enrich._open = fake
+
+    def fetch(self, *hosts):
+        for h in hosts:
+            try:
+                enrich.http(f"https://{h}/")
+            except Exception:
+                pass
+
+    def test_a_few_blocked_sites_are_not_an_outage(self):
+        self.world({"example.com", "good.test"})
+        self.fetch("a.test", "b.test", "c.test", "d.test", "e.test")
+        self.assertFalse(enrich.OFFLINE)
+        self.assertEqual(enrich.http("https://good.test/")[0], 200)
+
+    def test_a_dead_connection_stops_everything(self):
+        self.world(set())
+        self.fetch("a.test", "b.test", "c.test", "d.test", "e.test", "f.test")
+        self.assertTrue(enrich.OFFLINE)
+        self.assertNotIn("e.test", self.calls)
+
+    def test_one_dead_host_is_dropped(self):
+        self.world({"good.test"})
+        self.fetch("good.test", "a.test", "a.test", "a.test", "a.test")
+        self.assertEqual(self.calls.count("a.test"), 2)
+
+
+@unittest.skipUnless(shutil.which("bash") and shutil.which("jq"), "needs bash and jq")
+class Delete(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = os.path.join(self.tmp.name, "cases")
+        for name in ("one", "two"):
+            os.makedirs(os.path.join(self.home, name))
+            with open(os.path.join(self.home, name, "case.json"), "w") as f:
+                json.dump({"id": name, "title": name, "phone": "+14155550132"}, f)
+
+    def run_it(self, *args):
+        return subprocess.run([os.path.join(os.path.dirname(HERE), "catfish-check.sh"), *args], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                              env=dict(os.environ, CATFISH_HOME=self.home, CATFISH_TOOLS=os.path.join(self.tmp.name, "tools")))
+
+    def test_needs_confirmation(self):
+        self.assertNotEqual(self.run_it("delete", "one").returncode, 0)
+        self.assertTrue(os.path.isdir(os.path.join(self.home, "one")))
+
+    def test_deletes_only_that_case_and_unlinks_it(self):
+        self.run_it("compare", "--no-open")
+        r = self.run_it("delete", "one", "--yes")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(sorted(os.listdir(self.home)), ["overview.html", "two"])
+        with open(os.path.join(self.home, "two", "dashboard.html")) as f:
+            self.assertNotIn("../one/", f.read())
+
+    def test_never_leaves_the_cases_folder(self):
+        with open(os.path.join(self.tmp.name, "case.json"), "w") as f:
+            f.write("{}")
+        for name in ("..", ".", "../cases", "/", "nope"):
+            self.assertNotEqual(self.run_it("delete", name, "--yes").returncode, 0, name)
+        self.assertTrue(os.path.isdir(os.path.join(self.home, "one")))
 
 
 if __name__ == "__main__":

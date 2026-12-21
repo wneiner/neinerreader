@@ -4,6 +4,7 @@
 Usage:
   dashboard.py CASE_DIR          build CASE_DIR/dashboard.html (and refresh linked cases)
   dashboard.py --all CASES_HOME  rebuild every case plus CASES_HOME/overview.html
+  dashboard.py --answered RESULTS_DIR TOOL  site checks TOOL got an answer to (0 if it was mostly blocked)
 
 Reads case.json and results/*, writes flipped image copies, results/index.json
 (used to cross-check cases), evidence/sha256.txt and dashboard.html. Pillow and
@@ -309,22 +310,102 @@ def build_images(case_dir, case):
 
 # ---------------------------------------------------------------- usernames
 
-def socialscan_hits(results):
-    """Queries socialscan found to be taken (an account exists) on a platform."""
+def socialscan_rows(results):
     data = load_json(os.path.join(results, "socialscan.json"))
     if isinstance(data, dict):
-        rows = [dict(r, query=r.get("query", q)) for q, lst in data.items() if isinstance(lst, list) for r in lst if isinstance(r, dict)]
-    elif isinstance(data, list):
-        rows = [r for r in data if isinstance(r, dict)]
-    else:
-        return []
-    truthy = lambda v: str(v).strip().lower() == "true"
+        return [dict(r, query=r.get("query", q)) for q, lst in data.items() if isinstance(lst, list) for r in lst if isinstance(r, dict)]
+    return [r for r in data if isinstance(r, dict)] if isinstance(data, list) else []
+
+
+def socialscan_hits(results):
+    """Queries socialscan found to be taken (an account exists) on a platform."""
     out = []
-    for r in rows:
-        if truthy(r.get("success", True)) and truthy(r.get("valid", True)) and not truthy(r.get("available", True)):
+    for r in socialscan_rows(results):
+        if _true(r.get("success")) and _true(r.get("valid")) and not _true(r.get("available", True)):
             q = str(r.get("query", ""))
             out.append({"platform": str(r.get("platform", "")), "query": q, "link": r.get("link") or "",
                         "type": "email" if "@" in q else "username"})
+    return out
+
+
+def _true(v):
+    return str(v).strip().lower() == "true"
+
+
+def _csv_rows(pattern):
+    for path in glob.glob(pattern):
+        with open(path, newline="", encoding="utf-8", errors="replace") as f:
+            yield from csv.DictReader(f)
+
+
+def holehe_is_for(path, address):
+    """Holehe names its file holehe_<time>_<email>_results.csv. A file for an earlier address must not describe this one."""
+    return not address or f"_{address.lower()}_results" in os.path.basename(path).lower()
+
+
+def coverage(results, tool, kind="", address=""):
+    """How many site checks a tool got an answer to, as {answered, total}, or None if it left no results.
+    Sites block these tools all the time, and a blocked check must never read as "nothing found"."""
+    if tool == "sherlock":
+        states = [(r.get("exists") or "").strip().lower() for r in _csv_rows(os.path.join(results, "sherlock", "*.csv"))]
+        states = [s for s in states if s != "illegal"]   # the site doesn't allow such a username, so there is nothing to check
+        answered = sum(1 for s in states if s in ("claimed", "available"))
+        return {"answered": answered, "total": len(states)} if states else None
+    if tool == "holehe":
+        rows = [r for p in glob.glob(os.path.join(results, "holehe", "*.csv")) if holehe_is_for(p, address) for r in _csv_rows(glob.escape(p))]
+        answered = sum(1 for r in rows if not _true(r.get("rateLimit")) and not _true(r.get("error")))
+        return {"answered": answered, "total": len(rows)} if rows else None
+    if tool == "socialscan":
+        rows = [r for r in socialscan_rows(results) if ("@" in str(r.get("query", ""))) == (kind == "email")
+                and (not address or str(r.get("query", "")).lower() == address.lower())]
+        return {"answered": sum(1 for r in rows if _true(r.get("success"))), "total": len(rows)} if rows else None
+    if tool == "maigret":
+        # Its report lists only the accounts it found; the share of failed checks is in its log.
+        if not glob.glob(os.path.join(results, "maigret", "*_simple.json")):
+            return None
+        try:
+            with open(os.path.join(results, "maigret.log"), encoding="utf-8", errors="replace") as f:
+                text = f.read()
+        except OSError:
+            return None
+        runs = len(re.findall(r"Search by username .* returned", text)) or 1
+        failed = sum(float(x) for x in re.findall(r'Too many errors of type "[^"]*" \(([\d.]+)%\)', text)) / runs
+        return {"answered": max(0, round(100 - failed)), "total": 100, "percent": True}
+    return None
+
+
+def combine(parts):
+    """Overall reading of several tools: 'ok', 'partial' (under half answered) or 'blocked' (hardly any did)."""
+    parts = [p for p in parts if p]
+    if not parts:
+        return None
+    best = max(p["answered"] / p["total"] for p in parts if p["total"])
+    return "blocked" if best < 0.1 else "partial" if best < 0.5 else "ok"
+
+
+def coverage_text(c):
+    return f"{c['answered']}% of sites answered" if c.get("percent") else f"{c['answered']} of {c['total']} site checks got an answer"
+
+
+TOOL_JOB = {"sherlock": "Username scan (Sherlock)", "maigret": "Deep username scan (Maigret)",
+            "holehe": "Email account check (Holehe)", "socialscan": "Big-platform check (socialscan)"}
+
+
+def unchecked(accounts, email, enrich):
+    """Checks that were blocked or failed, so their silence isn't mistaken for good news."""
+    out = []
+    for section, card in ((accounts, "accounts-card"), (email, "contact-card")):
+        for tool, c in ((section or {}).get("coverage") or {}).items():
+            if combine([c]) != "ok":
+                out.append({"text": f"{TOOL_JOB[tool]}: only {coverage_text(c)}", "card": card})
+    failed = [c["name"] for c in (enrich or {}).get("checks", []) if c.get("status") == "error"]
+    skipped = [c["name"] for c in (enrich or {}).get("checks", []) if c.get("status") == "skipped"]
+    if (enrich or {}).get("network_down"):
+        out.append({"text": "Online lookups: the internet couldn't be reached", "card": "evidence-card"})
+    elif failed or skipped:
+        names = failed + skipped
+        out.append({"text": f"{plural(len(names), 'online lookup')} didn't get an answer: " + ", ".join(names[:5])
+                            + (f" and {len(names) - 5} more" if len(names) > 5 else ""), "card": "evidence-card"})
     return out
 
 
@@ -376,7 +457,9 @@ def build_accounts(results, case):
     rows = sorted(accounts.values(), key=lambda a: (-len(a["sources"]), a["site"].lower()))
     handles = case_usernames(case) + [v for v in case.get("variants", []) if v not in case_usernames(case)]
     counts = {h: sum(1 for r in rows if r["username"].lower() == h.lower()) for h in handles}
-    return {"ran": ran, "rows": rows,
+    cov = {t: c for t in ("sherlock", "maigret", "socialscan") if (c := coverage(results, t, "username"))}
+    ran["socialscan"] = "socialscan" in cov
+    return {"ran": ran, "rows": rows, "coverage": cov, "reach": combine(cov.values()),
             "handles": [{"name": h, "variant": h in case.get("variants", []), "hits": counts[h]}
                         for h in handles]}
 
@@ -387,9 +470,10 @@ def build_email(case, results, enrich=None):
     address = case.get("email", "")
     if not address:
         return None
-    hits, ran = [], False
+    hits = []
     for path in glob.glob(os.path.join(results, "holehe", "*.csv")):
-        ran = True
+        if not holehe_is_for(path, address):
+            continue
         with open(path, newline="", encoding="utf-8", errors="replace") as f:
             for row in csv.DictReader(f):
                 if str(row.get("exists", "")).strip().lower() == "true":
@@ -404,11 +488,12 @@ def build_email(case, results, enrich=None):
         flags.append({"level": "info", "text": "Free webmail provider. Most people use one"})
     seen = {h["name"].lower() for h in hits}
     for hit in socialscan_hits(results):
-        if hit["type"] == "email" and hit["platform"].lower() not in seen:
-            ran = True
+        if hit["type"] == "email" and hit["query"].lower() == address.lower() and hit["platform"].lower() not in seen:
             hits.append({"name": hit["platform"], "domain": "", "recovery": "", "phone": ""})
     extra = (enrich or {}).get("email") or {}
-    return {"address": address, "domain": domain, "probe_ran": ran, "services": hits,
+    cov = {t: c for t in ("holehe", "socialscan") if (c := coverage(results, t, "email", address))}
+    ran = bool(cov)
+    return {"coverage": cov, "reach": combine(cov.values()), "address": address, "domain": domain, "probe_ran": ran, "services": hits,
             "facts": extra.get("facts", []), "flags": extra.get("signals", []) + flags}
 
 
@@ -428,6 +513,8 @@ def apply_twilio(out, case, results):
     tw = load_json(os.path.join(results, "twilio.json"))
     if not tw:
         return
+    if out.get("e164") and tw.get("phone_number") and tw["phone_number"] != out["e164"]:
+        return  # that lookup was for a number this case used earlier
     lti = tw.get("line_type_intelligence") or {}
     cn = tw.get("caller_name") or {}
     t = lti.get("type") or ""
@@ -1116,6 +1203,7 @@ def build_case(case_dir, index_only=False):
         return []
     linked = find_links(case_dir, index)
     usable_chat = chat if chat and not chat.get("error") and not chat.get("needs_them") else None
+    email = build_email(case, results, enrich)
     timeline, time_signals = build_timeline(case, enrich, usable_chat, images)
     home = os.path.dirname(case_dir)
     data = {
@@ -1124,7 +1212,8 @@ def build_case(case_dir, index_only=False):
         "images": images,
         "ai_model": ai_model,
         "accounts": accounts,
-        "email": build_email(case, results, enrich),
+        "email": email,
+        "unchecked": unchecked(accounts, email, enrich),
         "headers": enrich.get("headers"),
         "profiles": enrich.get("profiles", []),
         "wayback": enrich.get("wayback", []),
@@ -1219,6 +1308,10 @@ def main():
         print(f"  {plural(len(data['cases']), 'case')}, {plural(len(data['pairs']), 'linked pair')}")
         for p in data["pairs"]:
             print(f"  {p['a']} <-> {p['b']}: " + "; ".join(m["text"] for m in p["matches"]))
+        return
+    if len(args) == 3 and args[0] == "--answered":  # used by the shell script to decide whether a scan is worth keeping
+        c = coverage(args[1], args[2], "email" if args[2] == "holehe" else "username")
+        print(c["answered"] if c and combine([c]) != "blocked" else 0)
         return
     if len(args) != 1:
         sys.exit(__doc__)

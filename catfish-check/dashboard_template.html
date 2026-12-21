@@ -27,6 +27,7 @@
 .verdict { font-weight: 650; font-size: 20px; line-height: 1.25; }
 [data-level="bad"] .verdict { color: var(--bad); } [data-level="warn"] .verdict { color: var(--warn); } [data-level="good"] .verdict { color: var(--good); }
 #reasons { margin: var(--s3) 0 0; padding: 0; list-style: none; display: grid; gap: var(--s2); }
+.plain { margin: 0; padding-left: 18px; font-size: var(--fs-md); }
 #reasons li { font-size: var(--fs-md); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s3); align-items: baseline; }
 #reasons li a { text-decoration: none; }
 #reasons li a:hover { text-decoration: underline; }
@@ -183,6 +184,7 @@ details.pattern > summary .n { margin-left: auto; color: var(--muted); font-weig
       <div class="verdict" id="verdict"></div>
       <div class="hint" id="verdict-sub"></div>
       <ul id="reasons"></ul>
+      <details class="more" id="unchecked" hidden style="margin-top:12px"><summary></summary><ul class="plain"></ul></details>
       <div class="actions no-print" style="margin-top:12px" id="summary-actions"></div>
     </div>
     <div class="do">
@@ -286,6 +288,7 @@ details.pattern > summary .n { margin-left: auto; color: var(--muted); font-weig
       </section>
       <section class="card">
         <header><h2 id="notes-h">Notes</h2><span class="saved" id="saved"></span></header>
+        <button type="button" class="sm" id="erase" style="margin-bottom:8px" data-tip="Removes what you typed and ticked on this page from this browser">Erase my ticks and notes</button>
         <textarea id="notes" aria-labelledby="notes-h" placeholder="Timeline, what they told you, what didn't add up..."></textarea>
       </section>
     </aside>
@@ -312,7 +315,9 @@ const DATA = /*__CATFISH_DATA__*/null;
   const saved = store.get(KEY);
   if (saved && (!saved.created || saved.created === C.created)) state = Object.assign(state, saved);
   state.created = C.created || "";
-  function save() { $("saved").textContent = store.set(KEY, state) ? "Saved in this browser" : "Not saved (storage is blocked)"; }
+  let erased = false;
+  function save() {
+    if (erased) return; $("saved").textContent = store.set(KEY, state) ? "Saved in this browser" : "Not saved (storage is blocked)"; }
 
   // ---------- derived facts
   const images = D.images || [];
@@ -320,7 +325,10 @@ const DATA = /*__CATFISH_DATA__*/null;
   const phone = D.phone, email = D.email, linked = D.linked || [], handles = acc.handles || [];
   const story = D.story, chat = D.chat && !D.chat.error && !D.chat.needs_them ? D.chat : null;
   const sentLinks = D.sent_links || [], wallets = D.wallets || [], ibans = D.ibans || [], documents = D.documents || [], mrz = D.mrz;
-  const cross = D.cross || [];
+  const cross = D.cross || [], gaps = D.unchecked || [];
+  // A tool that was blocked says nothing either way, so its silence is never shown as "none found".
+  const answered = (o) => Object.values((o && o.coverage) || {}).filter((c) => !c.percent).reduce((a, c) => ({ answered: a.answered + c.answered, total: a.total + c.total }), { answered: 0, total: 0 });
+  const reachNote = (o) => { const a = answered(o); return a.total ? fmtNum(a.answered) + " of " + fmtNum(a.total) + " site checks got an answer." : "Many sites didn't answer."; };
   const pat = (key) => chat && (chat.patterns || []).find((p) => p.key === key);
   const sentAll = [...sentLinks, ...wallets, ...ibans, ...documents, ...(mrz ? [mrz] : [])];
   const aiFlagged = images.filter((im) => im.ai_level === "bad");
@@ -397,6 +405,8 @@ const DATA = /*__CATFISH_DATA__*/null;
     const sug = suggestions();
     const pending = sug.filter((x) => !state.checks[x.c.id]);
     const v = verdict(s, ticked.some((c) => c.w >= 2), ticked.length, pending.length);
+    if (gaps.length && v.key === "none" && !pending.length) v.sub = "Nothing stood out, but some checks didn't get an answer. This is not an all-clear.";
+    if (gaps.length && v.key === "low") Object.assign(v, { level: "info", sub: "Nothing strong so far, but some checks didn't get an answer. Keep verifying." });
     $("summary-card").dataset.level = v.level;
     $("score").textContent = s;
     $("verdict").textContent = v.label;
@@ -412,10 +422,17 @@ const DATA = /*__CATFISH_DATA__*/null;
     save();
     renderChecks();
   }
+  function renderGaps() {
+    if (!gaps.length) return;
+    const box = $("unchecked");
+    box.hidden = false;
+    box.querySelector("summary").textContent = "What couldn't be checked (" + gaps.length + ")";
+    box.querySelector("ul").append(...gaps.map((g) => el("li", null, el("a", { href: "#" + g.card, text: g.text }))));
+  }
   function renderReasons() {
     const list = reasons().slice(0, 4);
     const box = $("reasons");
-    if (!list.length) { box.append(el("li", null, badge("info", "Nothing flagged"), el("span", { text: "The automatic checks found no serious problems in what you gave them. The more you add, the more they can check." }))); return; }
+    if (!list.length) { box.append(el("li", null, badge("info", "Nothing flagged"), el("span", { text: gaps.length ? "Nothing serious turned up, but some checks didn't get an answer, so this is not an all-clear." : "The automatic checks found no serious problems in what you gave them. The more you add, the more they can check." }))); return; }
     for (const r of list) box.append(el("li", null, badge(r.level, r.level === "bad" ? "Serious" : "Caution"), el("a", { href: "#" + r.card, text: r.text })));
   }
   $("reset").addEventListener("click", () => { if (confirm("Clear every tick in the checklist?")) { state.checks = {}; update(); } });
@@ -432,8 +449,8 @@ const DATA = /*__CATFISH_DATA__*/null;
   const multi = acc.rows.filter((r) => r.sources.length > 1).length;
   $("kpis").append(
     kpi("Photos", String(images.length), aiFlagged.length ? aiFlagged.length + " with an AI label" : images.length ? localImgs + " saved · " + (images.length - localImgs) + " by link" : "None added yet", { alert: aiFlagged.length > 0, card: "photos-card" }),
-    kpi("Accounts found", ranAny ? fmtNum(acc.rows.length) : "–", ranAny ? multi + " found by 2+ tools · " + plural(handles.length, "handle") : "No username search yet", { card: "accounts-card" }),
-    kpi("Email", email ? (email.probe_ran ? plural(email.services.length, "site") : "Checked") : "–", email ? (email.probe_ran ? "where the address has an account" : "Site check not run") : "No email given", { card: "contact-card", small: true, alert: hasLevel([email], "bad") }),
+    kpi("Accounts found", ranAny && (acc.rows.length || acc.reach === "ok") ? fmtNum(acc.rows.length) : "–", ranAny && acc.reach !== "ok" ? "Incomplete: many sites didn't answer" : ranAny ? multi + " found by 2+ tools · " + plural(handles.length, "handle") : "No username search yet", { card: "accounts-card" }),
+    kpi("Email", email ? (email.probe_ran && (email.services.length || email.reach === "ok") ? plural(email.services.length, "site") : email.probe_ran ? "Unclear" : "Checked") : "–", email ? (email.probe_ran && email.reach !== "ok" ? "Many sites didn't answer" : email.probe_ran ? "where the address has an account" : "Site check not run") : "No email given", { card: "contact-card", small: true, alert: hasLevel([email], "bad") }),
     kpi("Phone", phone ? (phone.parsed || phone.twilio ? phone.type : "Not readable") : "–", phone ? ([phone.region, phone.carrier].filter(Boolean).join(" · ") || "No carrier data") : "No phone given", { small: true, alert: isVoip, card: "contact-card" }),
     kpi("Linked cases", String(linked.length), linked.length ? "Share evidence with this one" : "Compared with " + plural(D.other_cases || 0, "other case"), { alert: linked.length > 0, card: linked.length ? "linked-card" : "summary-card" }),
     kpi("Your score", "0", "", { id: "kpi-score", subId: "kpi-score-sub", card: "checklist-card" }),
@@ -549,7 +566,7 @@ const DATA = /*__CATFISH_DATA__*/null;
     $("acct-hint").textContent = handles.length ? plural(handles.length, "handle") + " searched" + (ran.maigret ? "" : " (quick scan)") : "";
     if (!acc.rows.length) {
       box.append(handles.length
-        ? empty(ranAny ? "No public accounts found for " + (handles.length === 1 ? "this handle" : "these handles") + ". Scammers often use fresh handles, and so do private people." : "The username search didn't finish. Open the run log at the bottom of the page to see why.")
+        ? empty(ranAny && acc.reach !== "ok" ? (acc.reach === "blocked" ? "This couldn't be checked. " : "No accounts found, but this isn't a clear result. ") + reachNote(acc) + " Sites often block these tools; try again later." : ranAny ? "No public accounts found for " + (handles.length === 1 ? "this handle" : "these handles") + ". Scammers often use fresh handles, and so do private people." : "The username search didn't finish. Open the run log at the bottom of the page to see why.")
         : empty("No username yet. Add their handle from the app or from Instagram, Snapchat or Telegram.", D.command + " --username theirhandle"));
       return;
     }
@@ -778,7 +795,9 @@ const DATA = /*__CATFISH_DATA__*/null;
     if (!email.probe_ran) {
       box.append(el("p", { class: "hint" }, "To see which sites this address has an account on, add --email-probe. ", copyBtn(D.command + " --email-probe", "command")));
     } else if (!email.services.length) {
-      box.append(el("p", { class: "hint", text: "No accounts found on the sites checked. Brand-new or throwaway addresses often look like this." }));
+      box.append(el("p", { class: "hint", text: email.reach === "blocked" ? "This couldn't be checked. " + reachNote(email) + " Sites often block this tool; try again later."
+        : email.reach === "partial" ? "No accounts found, but this isn't a clear result. " + reachNote(email)
+        : "No accounts found on the sites that answered. Many genuine addresses look like this too." }));
     } else {
       box.append(el("h3", { style: "margin-top:14px", text: "Has an account on (" + email.services.length + ")" }),
         el("div", { style: "display:flex;flex-wrap:wrap;gap:6px" }, email.services.map((s) => badge("info", s.name || s.domain, s.domain || null))));
@@ -857,6 +876,12 @@ const DATA = /*__CATFISH_DATA__*/null;
   notes.value = state.notes || "";
   let noteTimer;
   notes.addEventListener("input", () => { state.notes = notes.value; clearTimeout(noteTimer); noteTimer = setTimeout(save, 400); });
+  $("erase").addEventListener("click", () => {
+    if (!confirm("Erase your ticks, photo results, stars and notes for this case from this browser? The case files are not touched.")) return;
+    clearTimeout(noteTimer);
+    try { localStorage.removeItem(NS + KEY); } catch (e) {}
+    erased = true; location.reload();
+  });
   $("export").addEventListener("click", () => {
     const out = {
       case: C, exported: new Date().toISOString(), score: scoreNow(), verdict: $("verdict").textContent,
@@ -873,7 +898,7 @@ const DATA = /*__CATFISH_DATA__*/null;
   });
 
   renderLinked(); renderCross(); renderPhotos(); renderAccounts(); renderProfiles(); renderStory(); renderChat(); renderSent(); renderTimeline();
-  renderEmail(); renderPhone(); renderLinks(); renderLog(); renderJump(); renderReasons(); update();
+  renderEmail(); renderPhone(); renderLinks(); renderLog(); renderJump(); renderReasons(); renderGaps(); update();
   glossarize(document.querySelector("main"));
 })();
 </script>

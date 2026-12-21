@@ -46,8 +46,10 @@ CACHED_HOSTS = ("rdap.org", "dns.google", "ipinfo.io", "urlscan.io", "api.blockc
                 "web.archive.org", "npiregistry.cms.hhs.gov", "pub.orcid.org", "api.brokercheck.finra.org")
 OFFLINE = False
 CHECKS = []  # run list shown in the dashboard: {name, status, detail}
-_net = {"fails": 0, "lock": threading.Lock()}
-NET_FAIL_LIMIT = 4  # consecutive connection failures before we stop trying
+_net = {"answered": False, "failed": {}, "lock": threading.Lock()}
+NET_FAIL_LIMIT = 4  # different hosts that must fail, with none answering, before we suspect the connection itself
+HOST_FAIL_LIMIT = 2  # failures before we give up on one host
+PROBES = ("https://dns.google/", "https://example.com/", "https://raw.githubusercontent.com/")
 
 FREE_MAIL = {"gmail.com", "googlemail.com", "yahoo.com", "ymail.com", "outlook.com", "hotmail.com", "live.com",
              "msn.com", "icloud.com", "me.com", "aol.com", "proton.me", "protonmail.com", "pm.me", "gmx.com",
@@ -100,9 +102,37 @@ def _cache_path(url):
     return os.path.join(CACHE, "http", hashlib.sha256(url.encode()).hexdigest()[:32] + ".json")
 
 
+def _open(req, timeout, follow=True):
+    opener = urllib.request.build_opener() if follow else urllib.request.build_opener(NoRedirect)
+    try:
+        with opener.open(req, timeout=timeout) as r:
+            return r.read(8 << 20), r.status, dict(r.headers)
+    except urllib.error.HTTPError as e:
+        return e.read(1 << 20), e.code, dict(e.headers)
+
+
+def internet_down():
+    """True only if none of a few dependable sites answers. A handful of blocked hosts is not an outage."""
+    for url in PROBES:
+        try:
+            _open(urllib.request.Request(url, headers={"User-Agent": UA}), 5)
+            return False
+        except OSError:
+            continue
+    return True
+
+
+def answered(status, *ok):
+    """Raise unless the service gave a real answer. A refusal (403, 429, 5xx) is "couldn't check", not "nothing found"."""
+    if status not in (ok or (200, 404)):
+        raise RuntimeError("the service refused the request (HTTP 429, too many requests)" if status == 429
+                           else f"the service didn't give an answer (HTTP {status})")
+
+
 def http(url, headers=None, timeout=12, as_json=True, method="GET", follow=True, raw=False):
     """GET a URL. Returns (status, body, response headers). Raises on network failure.
-    Stops trying after several connection failures in a row, so a dead network costs seconds, not minutes."""
+    A host that keeps failing is skipped, and if the whole connection is down everything stops,
+    so a dead network costs seconds, not minutes."""
     global OFFLINE
     if OFFLINE:
         raise RuntimeError("offline")
@@ -117,22 +147,22 @@ def http(url, headers=None, timeout=12, as_json=True, method="GET", follow=True,
                 return c["status"], c["body"], {}
         except (OSError, ValueError, KeyError):
             pass
+    if _net["failed"].get(host, 0) >= HOST_FAIL_LIMIT:
+        raise RuntimeError(f"{host} isn't responding")
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json, */*", **(headers or {})},
                                  method=method)
-    opener = urllib.request.build_opener() if follow else urllib.request.build_opener(NoRedirect)
     try:
-        with opener.open(req, timeout=timeout) as r:
-            body, status, hdrs = r.read(8 << 20), r.status, dict(r.headers)
-    except urllib.error.HTTPError as e:
-        body, status, hdrs = e.read(1 << 20), e.code, dict(e.headers)
-    except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError):
+        body, status, hdrs = _open(req, timeout, follow)
+    except OSError:  # URLError, timeouts and connection errors
         with _net["lock"]:
-            _net["fails"] += 1
-            if _net["fails"] >= NET_FAIL_LIMIT:
-                OFFLINE = True
+            _net["failed"][host] = _net["failed"].get(host, 0) + 1
+            if not _net["answered"] and len(_net["failed"]) >= NET_FAIL_LIMIT:
+                if internet_down():
+                    OFFLINE = True
+                else:
+                    _net["answered"] = True
         raise
-    with _net["lock"]:
-        _net["fails"] = 0
+    _net["answered"] = True
     if raw:
         return status, body, hdrs
     text = body.decode("utf-8", "replace")
@@ -142,7 +172,7 @@ def http(url, headers=None, timeout=12, as_json=True, method="GET", follow=True,
         data = json.loads(text)
     except ValueError:
         return status, None, hdrs
-    if cacheable and status in (200, 404):
+    if cacheable and status in (200, 404) and not (host == "dns.google" and data.get("Status", 0) not in (0, 3)):
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "w", encoding="utf-8") as f:
@@ -285,6 +315,8 @@ def dns(name, rtype):
     status, data, _ = http(f"https://dns.google/resolve?name={urllib.parse.quote(name)}&type={rtype}")
     if status != 200 or not isinstance(data, dict):
         raise RuntimeError(f"HTTP {status}")
+    if data.get("Status", 0) not in (0, 3):  # 0 = answered, 3 = no such name; anything else is a server problem
+        raise RuntimeError(f"DNS lookup failed (code {data['Status']})")
     return [a.get("data", "") for a in data.get("Answer", []) if a.get("data")]
 
 
@@ -332,6 +364,7 @@ def email_checks(case, case_dir):
 
     def gravatar():
         status, _, _ = http(f"https://www.gravatar.com/avatar/{md5}?d=404&s=400", raw=True)
+        answered(status)
         if status != 200:
             return
         out["facts"].append(fact("Gravatar", "Has a profile picture"))
@@ -373,6 +406,7 @@ def email_checks(case, case_dir):
 
     def proton():
         status, text, _ = http("https://api.protonmail.ch/pks/lookup?op=index&search=" + urllib.parse.quote(addr), as_json=False)
+        answered(status)
         m = re.search(r"^pub:[^:]*:[^:]*:[^:]*:(\d{9,11}):", text or "", re.M)
         if m:
             made = datetime.fromtimestamp(int(m.group(1)), timezone.utc)
@@ -385,6 +419,7 @@ def email_checks(case, case_dir):
 
     def forum_spam():
         status, data, _ = http("https://api.stopforumspam.org/api?json&email=" + urllib.parse.quote(addr))
+        answered(status, 200)
         rec = (data or {}).get("email") or {}
         if rec.get("appears"):
             out["signals"].append(sig("bad", f"Listed on StopForumSpam ({plural(int(rec.get('frequency') or 0), 'report')}, "
@@ -531,6 +566,7 @@ def profile_checks(case, case_dir):
 
     def github(u):
         status, d, _ = http(f"https://api.github.com/users/{urllib.parse.quote(u)}", headers={"Accept": "application/vnd.github+json"})
+        answered(status)
         if status != 200 or not isinstance(d, dict):
             return
         p = base(u, "GitHub", d.get("html_url", ""), parse_date(d.get("created_at")))
@@ -547,6 +583,7 @@ def profile_checks(case, case_dir):
 
     def reddit(u):
         status, d, _ = http(f"https://www.reddit.com/user/{urllib.parse.quote(u)}/about.json")
+        answered(status)
         data = (d or {}).get("data") if status == 200 and isinstance(d, dict) else None
         if not data:
             return
@@ -562,6 +599,7 @@ def profile_checks(case, case_dir):
 
     def telegram(u):
         status, html, _ = http(f"https://t.me/{urllib.parse.quote(u)}", as_json=False, headers={"Accept": "text/html"})
+        answered(status)
         if status != 200 or "tgme_page_title" not in (html or ""):
             return
 

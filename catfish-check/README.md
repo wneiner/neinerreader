@@ -217,7 +217,7 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 python3 -m unittest discover -s tests
 ```
 
-46 tests cover the offline logic directly, every online service through canned responses in
+61 tests cover the offline logic directly, every online service through canned responses in
 `tests/mock_services.py`, and regression cases for false positives (innocent chat messages,
 accented names, foreign phone numbers, common job titles). They don't prove the live services still answer in that format.
 
@@ -238,6 +238,30 @@ accented names, foreign phone numbers, common job titles). They don't prove the 
 ```
 
 Set `CATFISH_HOME` to keep cases elsewhere. Case folders are created with `chmod 700`.
+
+## When a check is blocked
+
+Sites often block or rate-limit these tools. A blocked check says nothing either way, so the
+dashboard keeps "couldn't be checked" apart from "nothing found": it shows how many sites
+answered, lists every unanswered check at the top under "What couldn't be checked", and never
+shows an all-clear while there are gaps. Blocked scans aren't reused; they run again next time.
+
+## Privacy and deleting a case
+
+Cases stay on your computer, readable only by your user account, but they are not encrypted.
+They can hold chats, photos and passport details, so delete them when you're done:
+
+```bash
+./catfish-check.sh delete hinge-mark     # asks you to type the name first
+```
+
+Ticks and notes live in your browser, not in the case. Use "Erase my ticks and notes" on the
+page before deleting.
+
+## Tool versions
+
+`setup` installs the exact versions the parsers were checked against (listed near the top of
+`catfish-check.sh` and in `requirements.txt`). Change them on purpose, then rerun the tests.
 
 ## Limits
 

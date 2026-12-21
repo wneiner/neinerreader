@@ -7,6 +7,7 @@
 #   ./catfish-check.sh open NAME         open a case dashboard in your browser
 #   ./catfish-check.sh compare           cross-check every case and open the overview page
 #   ./catfish-check.sh list              list cases
+#   ./catfish-check.sh delete NAME       permanently delete a case and everything in it
 #   ./catfish-check.sh report NAME|--all rebuild dashboards from saved results
 #   ./catfish-check.sh twilio-setup      save Twilio Lookup credentials (optional, about 2 cents a check)
 #   ./catfish-check.sh doctor            show what is installed
@@ -35,12 +36,16 @@ have()  { command -v "$1" >/dev/null 2>&1; }
 
 is_wsl() { grep -qi microsoft /proc/version 2>/dev/null; }
 
+# Tool versions whose output format the parsers were checked against.
+PINNED_TOOLS="sherlock-project==0.16.2 maigret==0.6.7 holehe==1.61 socialscan==2.0.1"
+PINNED_ANTHROPIC="anthropic==2.24.0"
+
 RUN_FLAGS="--case --username --variants --email --phone --region --name --location --platform --profile-url --images
 --image-url --occupation --employer --their-timezone --my-timezone --link --wallet --iban --document --mrz --video
 --email-headers --chat --chat-them --chat-me --llm --offline --email-probe --twilio --ai-model --quick --refresh --no-open"
 
 usage() {
-  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
   cat <<'EOF'
 
 The basics (everything is optional except the case name):
@@ -131,16 +136,19 @@ cmd_setup() {
   ok "system packages"
 
   pipx ensurepath >/dev/null 2>&1 || true
-  local pkg
-  for pkg in sherlock-project maigret holehe socialscan; do
-    info "pipx install $pkg"
-    if pipx list 2>/dev/null | grep -q "package $pkg "; then
-      pipx upgrade "$pkg" >/dev/null 2>&1 || true
-      ok "$pkg already installed"
-    elif pipx install "$pkg" >/dev/null 2>&1; then
-      ok "$pkg"
+  local pkg name installed
+  installed="$(pipx list --short 2>/dev/null)"
+  for pkg in $PINNED_TOOLS; do
+    name="${pkg%%==*}"
+    if grep -qx "$name ${pkg##*==}" <<<"$installed"; then
+      ok "$name ${pkg##*==} already installed"
+      continue
+    fi
+    info "Installing $name ${pkg##*==}"
+    if pipx install --force "$pkg" >/dev/null 2>&1; then
+      ok "$name"
     else
-      warn "$pkg failed to install; that check will be skipped (try: pipx install $pkg)"
+      warn "$name failed to install; that check will be skipped (try: pipx install $pkg)"
     fi
   done
 
@@ -148,9 +156,9 @@ cmd_setup() {
   mkdir -p "$TOOLS_HOME"
   python3 -m venv "$VENV" || die "could not create venv"
   "$VENV/bin/pip" install -q --upgrade pip
-  "$VENV/bin/pip" install -q pillow phonenumbers || die "pip install pillow phonenumbers failed"
+  "$VENV/bin/pip" install -q -r "$SCRIPT_DIR/requirements.txt" || die "installing pillow and phonenumbers failed"
   ok "pillow + phonenumbers"
-  "$VENV/bin/pip" install -q anthropic && ok "anthropic (for --llm)" || warn "anthropic package not installed; --llm will be unavailable"
+  "$VENV/bin/pip" install -q "$PINNED_ANTHROPIC" && ok "anthropic (for --llm)" || warn "anthropic package not installed; --llm will be unavailable"
 
   if (( with_ai )); then
     info "Installing CPU PyTorch + transformers for --ai-model (about 1 GB)"
@@ -221,7 +229,8 @@ load_twilio() {
 
 slugify() {
   local s
-  s="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9._-]+/-/g; s/^-+|-+$//g')"
+  # Leading dots are dropped too, so a name can never mean "." or ".." (the folder above).
+  s="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9._-]+/-/g; s/^[-.]+|-+$//g')"
   [[ -n "$s" ]] || die "that name has no letters or digits in it: $1"
   printf '%s' "$s"
 }
@@ -293,6 +302,16 @@ run_step() {
   fi
   STEP_RC=$rc; STEP_SECS=$elapsed
   return 0
+}
+
+# How many site checks a tool got a real answer to. 0 means it was blocked everywhere, so its result isn't kept.
+answered() { "$(report_python)" "$SCRIPT_DIR/dashboard.py" --answered "$1" "$2" 2>/dev/null || echo 0; }
+
+# Holehe ends with an error code even when it worked, so success means "it wrote its results file".
+run_holehe() {
+  cd "$1" || return 1
+  holehe "$2" --only-used --no-color --no-clear -NP -C
+  compgen -G "holehe_*_results.csv" >/dev/null
 }
 
 report_python() {
@@ -598,7 +617,11 @@ cmd_run() {
         (( STEP_RC != 0 )) && ((errs++))
       done
       log_run sherlock "$([[ $errs == 0 ]] && echo ok || echo error)" "$(( $(date +%s) - t0 ))" "$total handle(s), $errs failed"
-      (( errs < total )) && { mkdir -p "$R/sherlock"; printf '%s' "$want" >"$R/sherlock/.handles"; done_steps+=("username scan"); }
+      if (( errs == 0 && $(answered "$R" sherlock) > 0 )); then
+        printf '%s' "$want" >"$R/sherlock/.handles"; done_steps+=("username scan")
+      elif (( errs < total )); then
+        skipped+=("Sherlock was blocked or incomplete, so it will be tried again next time")
+      fi
       (( errs > 0 )) && skipped+=("Sherlock failed for $errs handle(s); see results/sherlock.log")
     else
       skipped+=("username scan (Sherlock isn't installed; run setup)"); log_run sherlock skipped 0 "not installed"
@@ -622,7 +645,11 @@ cmd_run() {
         (( STEP_RC != 0 )) && ((errs++))
       done
       log_run maigret "$([[ $errs == 0 ]] && echo ok || echo error)" "$(( $(date +%s) - t1 ))" "$total handle(s), $errs failed"
-      (( errs < total )) && { mkdir -p "$R/maigret"; printf '%s' "$want" >"$R/maigret/.handles"; }
+      if (( errs == 0 && $(answered "$R" maigret) > 0 )); then
+        printf '%s' "$want" >"$R/maigret/.handles"
+      elif (( errs < total )); then
+        skipped+=("Maigret was blocked or incomplete, so it will be tried again next time")
+      fi
       (( errs > 0 )) && skipped+=("Maigret failed for $errs handle(s); see results/maigret.log")
     else
       skipped+=("deep username scan (Maigret isn't installed; run setup)"); log_run maigret skipped 0 "not installed"
@@ -638,7 +665,11 @@ cmd_run() {
       : >"$R/socialscan.log"
       run_step "Big-platform check (socialscan)" socialscan "$R/socialscan.log" socialscan "${ss_q[@]}" --json "$R/socialscan.json"
       log_run socialscan "$([[ $STEP_RC == 0 ]] && echo ok || echo error)" "$STEP_SECS" "exit $STEP_RC"
-      (( STEP_RC == 0 )) && printf '%s' "$ss_want" >"$R/.socialscan"
+      if (( STEP_RC == 0 )) && jq -e '[.[][]? | select((.success|tostring|ascii_downcase) == "true")] | length > 0' "$R/socialscan.json" >/dev/null 2>&1; then
+        printf '%s' "$ss_want" >"$R/.socialscan"
+      else
+        rm -f "$R/.socialscan"; skipped+=("Big-platform check was blocked, so it will be tried again next time")
+      fi
     fi
   fi
 
@@ -649,11 +680,13 @@ cmd_run() {
         ok "email service check unchanged, reusing it"
       elif have holehe; then
         rm -rf "$R/holehe"; mkdir -p "$R/holehe"; : >"$R/holehe.log"
-        ( cd "$R/holehe" && run_step "Email service check (Holehe)" holehe "$R/holehe.log" holehe "$email" --only-used --no-color --no-clear -NP -C
-          printf '%s %s' "$STEP_RC" "$STEP_SECS" >"$R/.holehe_rc" )
-        read -r STEP_RC STEP_SECS <"$R/.holehe_rc"; rm -f "$R/.holehe_rc"
+        run_step "Email service check (Holehe)" holehe "$R/holehe.log" run_holehe "$R/holehe" "$email"
         log_run holehe "$([[ $STEP_RC == 0 ]] && echo ok || echo error)" "$STEP_SECS" "exit $STEP_RC"
-        (( STEP_RC == 0 )) && printf '%s' "$email" >"$R/holehe/.email"
+        if (( STEP_RC == 0 && $(answered "$R" holehe) > 0 )); then
+          printf '%s' "$email" >"$R/holehe/.email"
+        else
+          skipped+=("Email service check failed or was blocked, so it will be tried again next time")
+        fi
       else
         skipped+=("email service check (Holehe isn't installed; run setup)"); log_run holehe skipped 0 "not installed"
       fi
@@ -795,6 +828,30 @@ cmd_open() {
   open_file "$f"
 }
 
+cmd_delete() {
+  case "${1:-}" in ""|-h|--help) echo "$SELF delete NAME [--yes]   permanently delete a case and everything in it"; return ;; esac
+  local slug dir answer
+  slug="$(slugify "$1")" || exit 1
+  dir="$CASES_HOME/$slug"
+  [[ -f "$dir/case.json" && ! -L "$dir" ]] || die "there is no case called \"$1\". See your cases with: $SELF list"
+  echo "This permanently deletes the case \"$slug\":"
+  echo "    $dir"
+  echo "    $(find "$dir" -type f | wc -l) files, $(du -sh "$dir" | cut -f1): photos, chat, documents, results and evidence. There is no undo."
+  if [[ "${2:-}" != "--yes" ]]; then
+    [[ -t 0 ]] || die "nothing was deleted. To delete without the question, add --yes"
+    read -r -p "  Type the case name to confirm: " answer
+    [[ "$answer" == "$slug" || "$answer" == "$1" ]] || { echo "Nothing was deleted."; return 1; }
+  fi
+  rm -rf -- "$dir" || die "could not delete $dir"
+  rm -rf -- "$TOOLS_HOME/cache/http"   # saved lookup answers, which can include their domains and wallets
+  # The other cases may still point at this one, so rebuild them.
+  "$(report_python)" "$SCRIPT_DIR/dashboard.py" --all "$CASES_HOME" >/dev/null || warn "the other dashboards could not be refreshed; run: $SELF compare"
+  ok "deleted $slug"
+  echo "  Ticks and notes you made on its page are kept by your browser, not in the case. If you didn't use"
+  echo "  \"Erase my ticks and notes\" on the page first, clear your browser's site data to remove them."
+  echo "  On an SSD, deleted files can sometimes be recovered. Full-disk encryption is the real protection."
+}
+
 cmd_list() {
   if ! compgen -G "$CASES_HOME/*/case.json" >/dev/null; then
     echo "No cases yet. Start one with: $SELF"
@@ -820,6 +877,7 @@ case "${1:-}" in
   report) shift; cmd_report "$@" ;;
   compare) shift; cmd_compare "$@" ;;
   open) shift; cmd_open "$@" ;;
+  delete) shift; cmd_delete "$@" ;;
   list) shift; cmd_list ;;
   -h|--help|help) usage ;;
   *) die "unknown command: $1. Run $SELF --help to see the commands" ;;
