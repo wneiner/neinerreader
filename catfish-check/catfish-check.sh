@@ -332,6 +332,15 @@ run_holehe() {
   compgen -G "holehe_*_results.csv" >/dev/null
 }
 
+# Sherlock downloads its site list on every run and gives up if that site is down. It ships with an older copy, so use that.
+run_sherlock() {
+  local -a cmd=(sherlock "$1" --csv --folderoutput "$2" --no-color --timeout 15)
+  "${cmd[@]}" && return 0
+  grep -q "attempting to access data file" "$2/$1.log" 2>/dev/null || return 1
+  echo "Site list download failed. Using the list that came with Sherlock."
+  "${cmd[@]}" --local
+}
+
 # scan_handles TOOL LABEL MINUTES HANDLE...  Uses R, refresh, skipped and done_steps from cmd_run.
 scan_handles() {
   local tool="$1" label="$2" mins="$3" u i=0 errs=0 blocked=0 t0; shift 3
@@ -349,7 +358,7 @@ scan_handles() {
     ((i++))
     rm -f "$dir/$u.csv" "$dir/report_${u}_simple.json"; : >"$dir/$u.log"
     if [[ $tool == sherlock ]]; then
-      run_step "$label $i/${#todo[@]} @$u" "$dir/$u.log" sherlock "$u" --csv --folderoutput "$dir" --no-color --timeout 15
+      run_step "$label $i/${#todo[@]} @$u" "$dir/$u.log" run_sherlock "$u" "$dir"
     else
       run_step "$label $i/${#todo[@]} @$u" "$dir/$u.log" maigret "$u" -J simple --folderoutput "$dir" --no-progressbar --no-recursion --timeout 15
     fi

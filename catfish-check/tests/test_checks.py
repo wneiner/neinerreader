@@ -856,6 +856,17 @@ class Script(unittest.TestCase):
         self.assertEqual(self.sh("compare", "--no-open").returncode, 0)
         self.assertIn("damaged", self.sh("list").stdout)
 
+    def test_sherlock_falls_back_to_its_own_site_list(self):
+        bin_dir = os.path.join(self.tmp.name, ".local", "bin")
+        os.makedirs(bin_dir)
+        with open(os.path.join(bin_dir, "sherlock"), "w") as f:
+            f.write('#!/bin/bash\n[[ "$*" == *--local* ]] || { echo "ERROR: Problem while attempting to access data file URL"; exit 1; }\n'
+                    'printf "username,name,url_main,url_user,exists,http_status,response_time_s\\nbob,GitLab,https://gitlab.com/,https://gitlab.com/bob,Claimed,200,1\\n" >"$4/bob.csv"\n')
+        os.chmod(os.path.join(bin_dir, "sherlock"), 0o755)
+        self.sh("run", "x", "--username", "bob", "--offline", "--quick", "--no-open")
+        with open(os.path.join(self.home, "x", "dashboard.html"), encoding="utf-8") as f:
+            self.assertIn("https://gitlab.com/bob", f.read())
+
     def test_a_tool_that_no_longer_starts_is_reported(self):
         bin_dir = os.path.join(self.tmp.name, ".local", "bin")   # first on the script's PATH
         os.makedirs(bin_dir)
