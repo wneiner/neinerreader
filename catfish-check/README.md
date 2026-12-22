@@ -164,6 +164,8 @@ seconds. Each run also cross-checks the case against all your others and refresh
   buttons sit next to usernames, numbers, wallets and file fingerprints.
 - **Red-flag checklist**: a weighted checklist. Items the tool detected (AI photos, VoIP, linked
   cases) show as suggestions. You tick them yourself. The score is a reason to slow down, not proof.
+- **On a phone**: sections fold into rows with a count of what needs a look. Tap one to open it;
+  links into a section open it for you.
 - **Notes**, **Export review** (JSON), **Print / PDF**.
 
 ## The overview
@@ -223,7 +225,7 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 python3 -m unittest discover -s tests
 ```
 
-82 tests cover the offline logic directly, every online service through canned responses in
+83 tests cover the offline logic directly, every online service through canned responses in
 `tests/mock_services.py`, and regression cases for false positives (innocent chat messages,
 accented names, foreign phone numbers, common job titles). They don't prove the live services still answer in that format.
 

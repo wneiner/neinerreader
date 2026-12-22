@@ -117,6 +117,7 @@ details.pattern > summary .n { margin-left: auto; color: var(--muted); font-weig
 .bars .col { position: relative; height: calc(100% - 20px); display: flex; align-items: flex-end; z-index: 1; }
 .bars .bar { width: 100%; background: var(--series-1); border-radius: 4px 4px 0 0; }
 .bars .col:hover .bar, .bars .col:focus-visible .bar { filter: brightness(1.15); }
+.axis span { white-space: nowrap; min-width: 0; }
 .axis { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; font-size: var(--fs-xs); color: var(--muted); margin-top: var(--s1); text-align: center; font-variant-numeric: tabular-nums; }
 
 /* timeline */
@@ -156,7 +157,31 @@ details.pattern > summary .n { margin-left: auto; color: var(--muted); font-weig
   .two, .linked { grid-template-columns: 1fr; }
   .summary { grid-template-columns: 1fr; }
   .timeline li { grid-template-columns: 1fr; gap: 0; }
+  .photo .frames { max-height: 300px; }
+  .seg.scroll { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; } .seg.scroll > button { flex: none; }
+  /* the accounts table becomes a list: star, site and tools on top, handle and link below */
+  .accts thead { display: none; }
+  .accts tr:not([hidden]) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 var(--s3); padding: var(--s3) var(--s4) var(--s3) var(--s1); border-bottom: 1px solid var(--border); }
+  .accts td { border: 0; padding: 0; min-width: 0; }
+  .accts td:first-child { grid-row: 1 / span 3; }
+  .accts td:last-child { grid-column: 3; grid-row: 1; }
+  .accts td.mono, .accts td.url { grid-column: 2 / -1; min-width: 0; }
+  .accts td[colspan] { grid-column: 1 / -1; grid-row: auto; padding: var(--s3); }
 }
+/* on phones each section is a row you tap open, so a full case isn't 20 screens long */
+button.fold { display: none; }
+@media screen and (max-width: 640px) {
+  .main { gap: var(--s3); }
+  .two { gap: var(--s3); }
+  .foldable > header { position: relative; flex-wrap: wrap; align-items: center; padding-right: 40px; min-height: 24px; }
+  .foldable > header button.fold { display: grid; place-items: center; position: absolute; inset: -18px -18px -18px auto; width: 100%; width: calc(100% + 36px); min-height: 0;
+    border: 0; background: none; justify-content: end; padding: 0 20px; border-radius: var(--r-lg); font-size: 16px; color: var(--muted); }
+  .folded > header { margin-bottom: 0; }
+  .folded > header .hint, .foldable:not(.folded) > header .sum { display: none; }
+  .folded > :not(header) { display: none; }
+}
+@media screen and (min-width: 641px) { .sum { display: none; } }
+@media print { .sum { display: none; } }
 @media print { .layout { grid-template-columns: 1fr; } aside { position: static; max-height: none; overflow: visible; } }
 </style>
 </head>
@@ -495,7 +520,8 @@ const DATA = /*__CATFISH_DATA__*/null;
   function renderCross() {
     if (!cross.length) return;
     $("cross-card").hidden = false;
-    $("cross").append(signalList(cross));
+    const rank = { bad: 0, warn: 1 };   // most serious first; sort keeps the order otherwise
+    $("cross").append(signalList([...cross].sort((a, b) => (rank[a.level] ?? 2) - (rank[b.level] ?? 2))));
   }
 
   // ---------- photos
@@ -592,7 +618,7 @@ const DATA = /*__CATFISH_DATA__*/null;
       return;
     }
     let handle = "";
-    const segBox = el("div", { class: "seg", style: "margin-bottom:12px", role: "group", "aria-label": "Show accounts for one handle" });
+    const segBox = el("div", { class: "seg scroll", style: "margin-bottom:12px", role: "group", "aria-label": "Show accounts for one handle" });
     function segBtn(value, label, n, variant) {
       const b = el("button", { type: "button", class: "sm", "aria-pressed": String(value === handle) }, label, " ", el("span", { class: "hint xs", text: fmtNum(n) }),
         variant ? badge("info", "Variant", "A close spelling of their username that was also searched") : null);
@@ -611,7 +637,7 @@ const DATA = /*__CATFISH_DATA__*/null;
     box.append(el("div", { class: "toolbar" }, filter, only2, onlyStar, count));
     const tbody = el("tbody");
     const showHandle = handles.length > 1;
-    box.append(el("div", { class: "table-wrap" }, el("table", { "aria-label": "Accounts found for their usernames" },
+    box.append(el("div", { class: "table-wrap" }, el("table", { class: "accts", "aria-label": "Accounts found for their usernames" },
       el("thead", null, el("tr", null, el("th", { scope: "col" }, el("span", { class: "sr", text: "Starred" })), el("th", { scope: "col", text: "Site" }),
         showHandle ? el("th", { scope: "col", text: "Handle" }) : null, el("th", { scope: "col", text: "Profile" }), el("th", { scope: "col", text: "Found by" }))), tbody)));
     box.append(el("p", { class: "hint", style: "margin:10px 0 0", text: "A matching handle alone proves little: many people share usernames. Stars are your own bookmarks for accounts that look like the same person (same photos, bio or location). They don't change the score." }));
@@ -891,12 +917,45 @@ const DATA = /*__CATFISH_DATA__*/null;
     const defs = [["linked-card", "Linked cases", linked.length > 0], ["cross-card", "Doesn't add up", cross.some((c) => c.level === "bad")], ["photos-card", "Photos", aiFlagged.length > 0],
       ["accounts-card", "Usernames", false], ["story-card", "Their story", false], ["chat-card", "Conversation", !!(pat("money") || pat("investment") || pat("codes"))],
       ["sent-card", "What they sent", hasLevel(sentAll, "bad")], ["timeline-card", "Timeline", false],
-      ["contact-card", "Email & phone", hasLevel([email, phone, D.headers], "bad")], ["links-card", "Quick searches", false]];
+      ["contact-card", "Email & phone", hasLevel([email, phone, D.headers], "bad")], ["links-card", "Quick searches", false], ["checklist-card", "Checklist", false]];
     for (const [id, label, alert] of defs) {
       const node = $(id);
       if (!node || node.hidden) continue;
       $("jump").append(el("a", { href: "#" + id }, label, alert ? [el("span", { class: "dot", "aria-hidden": "true" }), el("span", { class: "sr", text: " (has a serious warning)" })] : null));
     }
+  }
+
+  // ---------- phone layout: sections fold; links into them open them first
+  const unfold = (node) => {
+    if (!node) return;
+    const cards = node.matches(".two") ? node.querySelectorAll(".foldable") : [node.closest(".foldable")];
+    for (const c of cards) if (c) setFold(c, false);
+  };
+  function setFold(card, on) {
+    card.classList.toggle("folded", on);
+    card.querySelector("button.fold").setAttribute("aria-expanded", String(!on));
+    card.querySelector("button.fold").textContent = on ? "▾" : "▴";
+  }
+  function initFolds() {
+    for (const card of document.querySelectorAll(".main section.card")) {
+      const head = card.querySelector(":scope > header");
+      if (!head || ["linked-card", "cross-card"].includes(card.id)) continue;
+      const bad = card.querySelectorAll(".flag.bad").length, warn = card.querySelectorAll(".flag.warn").length;
+      if (bad || warn) head.append(el("span", { class: "sum" }, badge(bad ? "bad" : "warn", bad ? bad + " serious" : warn + " to check")));
+      const b = el("button", { type: "button", class: "fold no-print", "aria-label": card.querySelector("h2").textContent });
+      b.addEventListener("click", () => setFold(card, !card.classList.contains("folded")));
+      head.append(b);
+      card.classList.add("foldable");
+      setFold(card, true);
+    }
+    const at = (hash) => {   // ids of photos are encoded, others are plain; a stray % must not break the page
+      const id = hash.slice(1);
+      try { return document.getElementById(id) || document.getElementById(decodeURIComponent(id)); } catch (e) { return null; }
+    };
+    const go = () => { const t = at(location.hash); if (t) { unfold(t); t.scrollIntoView(); } };
+    document.addEventListener("click", (e) => { const a = e.target.closest('a[href^="#"]'); if (a) unfold(at(a.getAttribute("href"))); }, true);
+    addEventListener("hashchange", go);
+    if (location.hash) go();
   }
 
   // ---------- notes + export
@@ -939,6 +998,7 @@ const DATA = /*__CATFISH_DATA__*/null;
   renderEmail(); renderPhone(); renderLinks(); renderLog(); renderJump(); renderReasons(); renderGaps(); update();
   document.querySelectorAll(".table-wrap").forEach((w) => { w.tabIndex = 0; w.setAttribute("role", "region"); w.setAttribute("aria-label", w.querySelector("table").getAttribute("aria-label") || "Table"); });
   glossarize(document.querySelector("main"));
+  initFolds();
 })();
 </script>
 </body>

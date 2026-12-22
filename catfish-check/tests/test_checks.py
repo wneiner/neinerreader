@@ -730,6 +730,13 @@ class PhotoPlaces(unittest.TestCase):
         self.assertEqual(self.places(self.LAGOS, self.LAGOS, location="Springfield"), [])
 
 
+class Wording(unittest.TestCase):
+    def test_countries_read_naturally(self):
+        self.assertEqual([common.the_country(c) for c in ("US", "GB", "NG", "")], ["the United States", "the United Kingdom", "Nigeria", ""])
+        r = enrich.iban_checks({"ibans": ["GB82WEST12345698765432"], "location": "Houston, TX"})
+        self.assertIn("in the United Kingdom, but they say they live in the United States", text_of(r[0]))
+
+
 class ChatNumbers(unittest.TestCase):
     def setUp(self):
         try:

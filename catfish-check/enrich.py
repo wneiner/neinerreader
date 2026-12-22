@@ -36,7 +36,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 from common import (MAJOR_SITES, clean_person_name, country_name, country_of, looks_like_name, names_match, plural,
-                    us_state)
+                    us_state, the_country)
 
 UA = "Mozilla/5.0 (compatible; catfish-check/3.0; personal safety research)"
 CACHE = os.path.join(os.environ.get("CATFISH_TOOLS", os.path.expanduser("~/.local/share/catfish-check")), "cache")
@@ -757,7 +757,7 @@ def story_checks(case):
             jobs.append(("NPI Registry", npi))
         elif can_lookup:
             item("Medical registries", "manual", f"The automatic lookup only covers the US. Search the medical council of "
-                 f"{country_name(loc_country) or 'their country'} for their name.", links=[
+                 f"{the_country(loc_country) or 'their country'} for their name.", links=[
                      {"label": "Find a medical regulator", "url": "https://www.google.com/search?q=" + q(f"{country_name(loc_country)} medical council register search")}])
         item("Medical claims", "manual", "\"UN doctor\" and \"army surgeon abroad\" are personas scammers often use. The UN and the military "
              "never ask partners to pay for leave, flights or medical fees.", links=[
@@ -1076,16 +1076,16 @@ def iban_checks(case):
                                             "Africa and Asia use other account formats"))
             continue
         if len(iban) != IBAN_LEN[cc]:
-            r["signals"].append(sig("warn", f"Wrong length for {r['country']}: {len(iban)} characters, should be {IBAN_LEN[cc]}. Check it was copied in full"))
+            r["signals"].append(sig("warn", f"Wrong length for {the_country(cc)}: {len(iban)} characters, should be {IBAN_LEN[cc]}. Check it was copied in full"))
             continue
         digits = "".join(str(int(ch, 36)) for ch in iban[4:] + iban[:4])
         r["valid"] = int(digits) % 97 == 1
         if not r["valid"]:
             r["signals"].append(sig("warn", "The checksum fails, so the number is mistyped or invalid"))
         else:
-            r["signals"].append(sig("info", f"Valid format. The account is held in {r['country']}"))
+            r["signals"].append(sig("info", f"Valid format. The account is held in {the_country(cc)}"))
             if loc_country and loc_country != cc:
-                r["signals"].append(sig("warn", f"The account is in {r['country']}, but they say they live in {country_name(loc_country)}", "place"))
+                r["signals"].append(sig("warn", f"The account is in {the_country(cc)}, but they say they live in {the_country(loc_country)}", "place"))
     return out
 
 

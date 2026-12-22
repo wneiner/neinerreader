@@ -625,8 +625,8 @@ def build_phone(case, results):
         out["flags"].append({"level": "info", "tag": "no-carrier", "text": "Carrier unknown. Numbers move between carriers"})
     claimed = country_of(case.get("location", ""))
     if valid and claimed and num_region and claimed != num_region:
-        out["flags"].append({"level": "info", "tag": "place", "text": f"The number is from {country_name(num_region)}; they say they live in "
-                             f"{country_name(claimed)}. People do keep old numbers when they move"})
+        out["flags"].append({"level": "info", "tag": "place", "text": f"The number is from {the_country(num_region)}; they say they live in "
+                             f"{the_country(claimed)}. People do keep old numbers when they move"})
     apply_twilio(out, case, results)
     return out
 
@@ -897,7 +897,7 @@ def cross_checks(case, enrich, chat, phone, images):
         strong = [m for m in members if not m.get("weak")]
         if claimed_country and country != claimed_country and len(members) >= 2 and strong:
             out.append({"level": "bad" if len(strong) >= 2 else "warn", "tag": "place", "cards": ["contact-card", "accounts-card"], "text":
-                        f"{plural(len(members), 'source')} point to {country_name(country)}, not {country_name(claimed_country)} "
+                        f"{plural(len(members), 'source')} point to {the_country(country)}, not {the_country(claimed_country)} "
                         f"where they say they live: {', '.join(sorted({m['source'] for m in members}))}. VPNs, travel and old profiles can explain one of these; several together are harder to explain"})
     state = us_state(case.get("location", ""))
     if phone and phone.get("parsed") and phone.get("region") == "US" and len(state) == 2 and phone.get("location"):

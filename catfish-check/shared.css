@@ -112,7 +112,7 @@ a.kpi:hover { border-color: var(--accent); }
 .flag.warn { background: var(--warn-soft); color: var(--warn); }
 .flag.bad { background: var(--bad-soft); color: var(--bad); }
 .flag.good { background: var(--good-soft); color: var(--good); }
-dl.kv { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 3px var(--s4); margin: 0; font-size: var(--fs-md); }
+dl.kv { display: grid; grid-template-columns: fit-content(42%) minmax(0, 1fr); gap: 3px var(--s4); margin: 0; font-size: var(--fs-md); }
 dl.kv dt { color: var(--muted); }
 dl.kv dd { margin: 0; }
 .mono { font-family: var(--mono); font-size: var(--fs-sm); }
