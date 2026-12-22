@@ -861,11 +861,14 @@ class Script(unittest.TestCase):
         os.makedirs(bin_dir)
         with open(os.path.join(bin_dir, "sherlock"), "w") as f:
             f.write('#!/bin/bash\n[[ "$*" == *--local* ]] || { echo "ERROR: Problem while attempting to access data file URL"; exit 1; }\n'
-                    'printf "username,name,url_main,url_user,exists,http_status,response_time_s\\nbob,GitLab,https://gitlab.com/,https://gitlab.com/bob,Claimed,200,1\\n" >"$4/bob.csv"\n')
+                    '[[ "$*" == *--print-all* ]] || exit 1\n'
+                    'printf "username,name,url_main,url_user,exists,http_status,response_time_s\\nbob,GitLab,https://gitlab.com/,https://gitlab.com/bob,Claimed,200,1\\nbob,X,https://x.com/,https://x.com/bob,Unknown,0,1\\nbob,Y,https://y.com/,https://y.com/bob,Unknown,0,1\\n" >"$5/bob.csv"\n')
         os.chmod(os.path.join(bin_dir, "sherlock"), 0o755)
         self.sh("run", "x", "--username", "bob", "--offline", "--quick", "--no-open")
         with open(os.path.join(self.home, "x", "dashboard.html"), encoding="utf-8") as f:
-            self.assertIn("https://gitlab.com/bob", f.read())
+            page = f.read()
+        self.assertIn("https://gitlab.com/bob", page)
+        self.assertIn("only 1 of 3 site checks got an answer", page)
 
     def test_a_tool_that_no_longer_starts_is_reported(self):
         bin_dir = os.path.join(self.tmp.name, ".local", "bin")   # first on the script's PATH

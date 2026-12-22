@@ -334,7 +334,8 @@ run_holehe() {
 
 # Sherlock downloads its site list on every run and gives up if that site is down. It ships with an older copy, so use that.
 run_sherlock() {
-  local -a cmd=(sherlock "$1" --csv --folderoutput "$2" --no-color --timeout 15)
+  # --print-all: without it the results leave out sites that blocked the check, and a blocked scan looks complete.
+  local -a cmd=(sherlock "$1" --csv --print-all --folderoutput "$2" --no-color --timeout 15)
   "${cmd[@]}" && return 0
   grep -q "attempting to access data file" "$2/$1.log" 2>/dev/null || return 1
   echo "Site list download failed. Using the list that came with Sherlock."
