@@ -227,8 +227,14 @@ storage between local files. Firefox may not, so scores can show "Not scored" th
   and a missing record is only meaningful for jobs that require a license.
 - **Passport check digits** catch crude fakes. Scammers mostly send real passports stolen from
   other victims, which pass.
-- **Regulator lists** are matched as plain text against the downloaded pages. A hit is strong.
-  No hit means little, because most scam sites are never listed.
+- **Regulator lists**: California's names the sites themselves, so a hit is strong. The CFTC and SEC
+  lists name companies, so a site with the same name is only a hint. If a list can't be read
+  properly, it is reported as not checked. No hit means little, because most scam sites are never
+  listed.
+- **Ethereum wallets**: the free data often leaves out their activity, so the page sends you to
+  Etherscan for it.
+- **Proton addresses**: Proton answers the same way for new addresses and for ones that don't exist,
+  so only old ones get a date.
 - **Profile pictures found online** (Gravatar, GitHub, Telegram) are saved into the case as
   `found-*` so they join reverse search and cross-case matching.
 - The FTC's Do Not Call complaint data isn't included: it can't be searched by number without
@@ -258,7 +264,7 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 python3 -m unittest discover -s tests
 ```
 
-104 tests cover the offline logic directly, every online service through canned responses in
+113 tests cover the offline logic directly, every online service through canned responses in
 `tests/mock_services.py`, and regression cases for false positives (innocent chat messages,
 accented names, foreign phone numbers, common job titles). They don't prove the live services still answer in that format.
 

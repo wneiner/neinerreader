@@ -797,8 +797,8 @@ def build_links(case, phone):
     ]})
     groups.append({"title": "Investment & crypto warnings", "links": [
         {"label": "California DFPI scam tracker", "url": "https://dfpi.ca.gov/consumers/crypto/crypto-scam-tracker/"},
-        {"label": "CFTC RED list", "url": "https://www.cftc.gov/RED"},
-        {"label": "SEC PAUSE list", "url": "https://www.sec.gov/enforce/public-alerts"},
+        {"label": "CFTC RED list", "url": "https://www.cftc.gov/LearnAndProtect/Resources/Check/redlist.htm"},
+        {"label": "SEC PAUSE list", "url": "https://www.sec.gov/enforcement-litigation/public-alerts-unregistered-soliciting-entities"},
         {"label": "UK FCA warning list", "url": "https://www.fca.org.uk/scamsmart/warning-list"},
         {"label": "IOSCO I-SCAN", "url": "https://www.iosco.org/i-scan/"},
         {"label": "Chainabuse", "url": "https://www.chainabuse.com/"},

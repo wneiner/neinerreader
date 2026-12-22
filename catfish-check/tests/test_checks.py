@@ -1,6 +1,7 @@
 """Run with:  python3 -m unittest discover -s tests   (from the catfish-check folder)"""
 
 import os
+import contextlib
 import http.client
 import json
 import re
@@ -27,6 +28,19 @@ import mock_services  # noqa: E402
 import problem_report  # noqa: E402
 
 PASSPORT = "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<|L898902C36UTO7408122F1204159ZE184226B<<<<<10"  # ICAO 9303 specimen
+
+
+@contextlib.contextmanager
+def mock_net(routes=None):
+    """The canned services, with some answers replaced, and nothing left over from other tests."""
+    before = enrich.http, enrich.CACHE, enrich.OFFLINE
+    with tempfile.TemporaryDirectory() as tmp:
+        mock_services.install(enrich, routes)
+        enrich.CACHE = tmp
+        try:
+            yield
+        finally:
+            enrich.http, enrich.CACHE, enrich.OFFLINE = before
 
 
 def levels(obj):
@@ -110,11 +124,32 @@ class Offline(unittest.TestCase):
         self.assertEqual(enrich.registrable("scam.blogspot.com"), "scam.blogspot.com")
         self.assertNotEqual(enrich.registrable("a.blogspot.com"), enrich.registrable("b.blogspot.com"))
 
-    def test_watchlist_ignores_page_furniture(self):
-        html = ('<nav><a href="https://instagram.com/regulator">Follow us on instagram.com</a></nav>'
-                '<table><tr><td>Quantum FX</td><td>www.quantum-fx-pro.com</td></tr></table>'
-                '<footer>Visit facebook.com/regulator or example.gov</footer>')
-        self.assertEqual(enrich.listed_domains(html), {"quantum-fx-pro.com"})
+    def test_only_the_website_column_of_a_scam_list_counts(self):
+        """The notes name the honest firm being imitated. Seen live: a16z.com next to a16zcrypto.cc."""
+        with mock_net():
+            got = enrich.load_watchlist(*enrich.WATCHLISTS[0])
+        self.assertIn("quantum-fx-pro.com", got["domains"])
+        self.assertNotIn("honest-firm.com", got["domains"])
+
+    def test_company_names_are_a_hint_not_a_verdict(self):
+        with mock_net():
+            r = enrich.link_checks({"links": ["https://24optionforex.com/x"]})[0]
+        hit = [s for s in r["signals"] if "24 OptionForex" in s["text"]]
+        self.assertEqual([(s["level"], s.get("tag")) for s in hit], [("warn", None)])
+
+    def test_genuine_firms_on_the_sec_list_are_left_out(self):
+        rows = "".join(f"<tr><td>Fake Broker {i}</td><td>Unregistered Soliciting Entities</td></tr>" for i in range(60))
+        page = f'<a href="?page=1">2</a><table><tr><td>Name</td><td>Category</td></tr>{rows}<tr><td>Honest Capital</td><td>Impersonators of Genuine Firms</td></tr></table>'
+        with mock_net({"https://www.sec.gov/": (200, page, {})}):
+            got = enrich.load_watchlist(*enrich.WATCHLISTS[2])
+        self.assertIn("fakebroker7", got["names"])
+        self.assertNotIn("honestcapital", got["names"])
+
+    def test_a_redesigned_list_is_an_error_not_an_all_clear(self):
+        with mock_net({"https://dfpi.ca.gov/": (200, "<p>We moved</p>", {}), "https://www.cftc.gov/": (200, "<table><tr><td>1</td><td>x</td></tr></table>", {})}):
+            for name, url in enrich.WATCHLISTS[:2]:
+                with self.assertRaises(RuntimeError):
+                    enrich.load_watchlist(name, url)
 
     def test_job_claims_do_not_misfire(self):
         for job in ("General Manager", "Marine biologist", "Old Navy store manager", "Internship coordinator", "Leadership coach",
@@ -835,6 +870,53 @@ class ProblemReport(unittest.TestCase):
     def test_empty_case(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertIn("No run log", problem_report.report(tmp))
+
+
+class LiveSurprises(unittest.TestCase):
+    """Answers seen from the real services that the made-up ones got wrong."""
+
+    def wallet(self, address, routes):
+        with mock_net(routes):
+            return enrich.wallet_checks({"wallets": [address]})[0]
+
+    def test_a_full_ethereum_wallet_is_not_called_unused(self):
+        w = self.wallet("0x742d35Cc6634C0532925a3b844Bc454e4438f44e", {"https://api.blockchair.com/": (200, {"data": {"x": {"address": {
+            "transaction_count": 0, "received_usd": 0, "balance_usd": 1076668380.97, "first_seen_receiving": None}}}}, {})})
+        self.assertNotIn("never been used", text_of(w))
+        self.assertEqual([f["label"] for f in w["facts"]], ["Balance now"])
+
+    def test_bitcoin_backup_when_blockchair_refuses(self):
+        w = self.wallet("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", {"https://api.blockchair.com/": (430, {"data": None}, {}), "https://mempool.space/": (200, {
+            "chain_stats": {"tx_count": 1186, "funded_txo_sum": 1687951375, "spent_txo_sum": 1687000000}}, {})})
+        self.assertIn("1,186", [f["value"] for f in w["facts"]])
+        self.assertIn("High turnover", text_of(w))
+
+    def test_tron(self):
+        address = "TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE"
+        self.assertIn("$1,250.00", [f["value"] for f in self.wallet(address, {})["facts"]])
+        self.assertIn("no record", text_of(self.wallet(address, {"https://api.trongrid.io/": (200, {"data": []}, {})})))
+
+    def test_a_missing_picture_does_not_lose_the_profile(self):
+        def broken(url, **kw):
+            if "telesco" in url:
+                raise OSError("blocked")
+            return real(url, **kw)
+        with tempfile.TemporaryDirectory() as tmp, mock_net():
+            real, enrich.http = enrich.http, broken
+            got = enrich.profile_checks({"usernames": ["markw_rig99"]}, tmp)
+        self.assertIn("Telegram", [p["platform"] for p in got])
+
+    def test_a_domain_that_refuses_email(self):
+        with tempfile.TemporaryDirectory() as tmp, mock_net({"https://dns.google/": (200, {"Status": 0, "Answer": [{"data": "0 ."}]}, {})}):
+            self.assertIn("can't receive email", text_of(enrich.email_checks({"email": "a@example.com"}, tmp)))
+
+    def test_proton_makes_up_recent_keys_for_missing_addresses(self):
+        for days, dated in ((20, False), (450, False), (1500, True)):
+            made = int(time.time()) - days * 86400
+            with tempfile.TemporaryDirectory() as tmp, mock_net({"https://api.protonmail.ch/": (200, f"info:1:1\npub:abc:22::{made}::\nuid:x@proton.me <x@proton.me>:{made}::\n", {})}):
+                out = enrich.email_checks({"email": "x@proton.me"}, tmp)
+            self.assertEqual(any(f["label"] == "Proton address created" for f in out["facts"]), dated, days)
+            self.assertNotIn("warn", [s["level"] for s in out["signals"] if "Proton" in s["text"]])
 
 
 class PastedChat(unittest.TestCase):

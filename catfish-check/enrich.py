@@ -19,6 +19,7 @@ import email
 import email.policy
 import email.utils
 import hashlib
+import html as html_lib
 import ipaddress
 import json
 import os
@@ -35,14 +36,15 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-from common import (MAJOR_SITES, clean_person_name, country_name, country_of, looks_like_name, names_match, plural,
+from common import (MAJOR_SITES, clean_person_name, country_name, country_of, fold, looks_like_name, names_match, plural,
                     us_state, the_country)
 
 UA = "Mozilla/5.0 (compatible; catfish-check/3.0; personal safety research)"
 CACHE = os.path.join(os.environ.get("CATFISH_TOOLS", os.path.expanduser("~/.local/share/catfish-check")), "cache")
 CACHE_HOURS = 24
+PROTON_REAL = 730   # days. For addresses that don't exist, Proton makes up a key up to about 15 months old
 # Lookups whose answers barely change within a day; cached so reruns are fast.
-CACHED_HOSTS = ("rdap.org", "dns.google", "ipinfo.io", "urlscan.io", "api.blockchair.com", "apilist.tronscanapi.com",
+CACHED_HOSTS = ("rdap.org", "dns.google", "ipinfo.io", "urlscan.io", "api.blockchair.com", "api.trongrid.io", "mempool.space",
                 "web.archive.org", "npiregistry.cms.hhs.gov", "pub.orcid.org", "api.brokercheck.finra.org")
 OFFLINE = False
 CHECKS = []  # run list shown in the dashboard: {name, status, detail}
@@ -74,9 +76,10 @@ MAIL_RELAYS = re.compile(r"google\.com|googlemail\.com|outlook\.com|protection\.
 # Regulator pages listing unregistered or scam "investment" sites.
 WATCHLISTS = [
     ("California DFPI Crypto Scam Tracker", "https://dfpi.ca.gov/consumers/crypto/crypto-scam-tracker/"),
-    ("CFTC RED list", "https://www.cftc.gov/RED"),
-    ("SEC PAUSE list", "https://www.sec.gov/enforce/public-alerts"),
+    ("CFTC RED list", "https://www.cftc.gov/LearnAndProtect/Resources/Check/redlist.htm?items_per_page=All"),
+    ("SEC PAUSE list", "https://www.sec.gov/enforcement-litigation/public-alerts-unregistered-soliciting-entities"),
 ]
+WATCHLIST_MIN = 50   # fewer entries than this means the page wasn't read properly
 DOC_EDITORS = ("photoshop", "illustrator", "canva", "gimp", "ilovepdf", "smallpdf", "sejda", "pdfescape",
                "pixelmator", "affinity", "inkscape", "pdffiller", "dochub", "online2pdf")
 IBAN_LEN = {"AD": 24, "AE": 23, "AL": 28, "AT": 20, "AZ": 28, "BA": 20, "BE": 16, "BG": 22, "BH": 22, "BI": 27,
@@ -281,7 +284,10 @@ def registrable(host):
 
 def save_image(case_dir, name, url):
     """Keep a profile picture found online so it joins reverse search and cross-case matching."""
-    status, body, hdrs = http(url, raw=True, timeout=15)
+    try:
+        status, body, hdrs = http(url, raw=True, timeout=15)
+    except (OSError, RuntimeError):   # losing the picture mustn't lose the profile it belongs to
+        return ""
     if status != 200 or len(body) < 2000 or "image" not in hdrs.get("Content-Type", "image"):
         return ""
     ext = ".png" if body[:4] == b"\x89PNG" else ".jpg"
@@ -393,7 +399,7 @@ def email_checks(case, case_dir):
             out["signals"].append(sig("bad", "Disposable (throwaway) email provider"))
 
     def mx():
-        if not dns(domain, "MX"):
+        if all(r.split()[-1:] == ["."] for r in dns(domain, "MX")):   # none, or the "0 ." that means "no email here"
             out["signals"].append(sig("bad", f"{domain} has no mail servers, so this address can't receive email"))
 
     def age():
@@ -410,12 +416,13 @@ def email_checks(case, case_dir):
         m = re.search(r"^pub:[^:]*:[^:]*:[^:]*:(\d{9,11}):", text or "", re.M)
         if m:
             made = datetime.fromtimestamp(int(m.group(1)), timezone.utc)
+            if days_since(made) < PROTON_REAL:
+                out["signals"].append(sig("info", "Proton gives the same kind of answer for new addresses and for ones that don't exist, so its age can't be told"))
+                return
             out["facts"].append(fact("Proton address created", f"{iso_day(made)} ({age_text(made)})"))
             out["events"].append({"date": iso_day(made), "what": "Proton email address created"})
-            if days_since(made) < 60:
-                out["signals"].append(sig("warn", f"Proton address was created only {plural(days_since(made), 'day')} ago"))
         elif status == 200 and "info:1:0" in (text or ""):
-            out["signals"].append(sig("warn", "Proton has no public key for this address. It may not exist, or may be mistyped"))
+            out["signals"].append(sig("info", "Proton has no public key for this address. It may not exist, or may be mistyped"))
 
     def forum_spam():
         status, data, _ = http("https://api.stopforumspam.org/api?json&email=" + urllib.parse.quote(addr))
@@ -833,12 +840,62 @@ def expand(url):
     return hops
 
 
-def listed_domains(html):
-    """Registrable domains that a regulator page lists in its text (not in its own navigation links)."""
-    text = re.sub(r"(?is)<(script|style|nav|header|footer)\b.*?</\1>", " ", html)
-    text = re.sub(r"(?s)<[^>]+>", " ", text)  # drops href attributes along with the tags
+def _cells(html):
+    """Table rows as lists of plain text."""
+    rows = []
+    for row in re.findall(r"(?is)<tr\b.*?</tr>", html):
+        rows.append([re.sub(r"\s+", " ", re.sub(r"(?s)<[^>]+>", " ", c)).strip() for c in re.findall(r"(?is)<t[dh]\b.*?</t[dh]>", row)])
+    return [r for r in rows if r]
+
+
+def domains_in(text):
     found = {registrable(h.lower().removeprefix("www.")) for h in re.findall(r"\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b", text, re.I)}
     return {d for d in found if d not in MAJOR_SITES and not d.endswith((".gov", ".mil"))}
+
+
+def company_key(name):
+    """"24 Option Forex, Ltd." -> "24optionforex", to compare with a site's address."""
+    name = re.sub(r"\b(ltd|limited|llc|inc|incorporated|corp|corporation|co|plc|gmbh|sa|ag)\b\.?", " ", fold(html_lib.unescape(name)))
+    return re.sub(r"[^a-z0-9]", "", name)
+
+
+def load_dfpi(name, url):
+    """Only the Website column counts. The other columns also name the honest companies that scammers imitate."""
+    rows = _cells(cached_text(name + ".html", url))
+    head = next((r for r in rows if "Website" in r), None)
+    if not head:
+        raise RuntimeError("the list has a new layout, so it wasn't used")
+    col = head.index("Website")
+    return {"domains": set().union(*(domains_in(r[col]) for r in rows if len(r) > col and r is not head)), "names": {}}
+
+
+def load_names(name, urls, only=()):
+    """Lists of company names. A site matches when its address is the name, so this is a hint, not proof."""
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        pages = list(pool.map(lambda iu: cached_text(f"{name}_{iu[0]}.html", iu[1]), enumerate(urls)))
+    out = {"domains": set(), "names": {}}
+    for row in (r for p in pages for r in _cells(p)):
+        shown = next((c for c in row if c and not re.fullmatch(r"\d\d/\d\d/\d{4}", c)), "")
+        if len(row) < 2 or not shown or row[0] in ("Date Entered", "Name") or len(shown) > 120 or (only and not row[1].startswith(only)):
+            continue
+        out["domains"] |= domains_in(shown)
+        if len(company_key(shown)) >= 6:
+            out["names"][company_key(shown)] = html_lib.unescape(shown)
+    return out
+
+
+def load_watchlist(name, url):
+    key = re.sub(r"\W+", "_", name) + "_v2"
+    if "DFPI" in name:
+        got = load_dfpi(key, url)
+    elif "SEC" in name:   # its third category lists the genuine firms being imitated
+        last = max([int(n) for n in re.findall(r"[?&]page=(\d+)", cached_text(key + "_0.html", url))] or [0])
+        got = load_names(key, [url] + [f"{url}?page={n}" for n in range(1, min(last, 40) + 1)], only=("Unregistered Soliciting", "Fictitious"))
+    else:
+        got = load_names(key, [url])
+    if len(got["domains"]) + len(got["names"]) < WATCHLIST_MIN:   # a cut-off or redesigned page must not pass for "not on the list"
+        raise RuntimeError("the list has a new layout, so it wasn't used")
+    return got
 
 
 def host_of(url):
@@ -856,7 +913,7 @@ def link_checks(case, extra=()):
     watch = {}
 
     def load_one(name, url):
-        watch[name] = listed_domains(cached_text(re.sub(r"\W+", "_", name) + ".html", url))
+        watch[name] = load_watchlist(name, url)
 
     def one(raw, source):
         url = raw if re.match(r"^https?://", raw, re.I) else "http://" + raw
@@ -923,13 +980,14 @@ def link_checks(case, extra=()):
             status, d, _ = http("https://urlscan.io/api/v1/search/?size=3&q=" + urllib.parse.quote("page.domain:" + domain), timeout=20)
             if status != 200 or not isinstance(d, dict):
                 raise RuntimeError(f"HTTP {status}")
-            total = d.get("total", 0)
-            r["facts"].append(fact("urlscan.io scans", total))
+            total, days = d.get("total", 0), d.get("search_date_limit_days")
+            since = f" in the last {plural(days, 'day')}" if isinstance(days, int) and days > 0 else ""
+            r["facts"].append(fact("urlscan.io scans", f"{total}{since}"))
             first = (d.get("results") or [{}])[0].get("page", {})
             if first.get("title"):
                 r["facts"].append(fact("Page title", first["title"][:90]))
             if total == 0:
-                r["signals"].append(sig("info", "Nobody has scanned this site on urlscan.io, which is typical of new or obscure sites"))
+                r["signals"].append(sig("info", f"Nobody has scanned this site on urlscan.io{since}, which is typical of new or obscure sites"))
 
         def virustotal():
             status, d, _ = http("https://www.virustotal.com/api/v3/domains/" + domain, headers={"x-apikey": os.environ["VT_API_KEY"]})
@@ -947,10 +1005,13 @@ def link_checks(case, extra=()):
         if os.environ.get("VT_API_KEY"):
             jobs.append((f"VirusTotal {domain}", virustotal))
         run_parallel(jobs, workers=4)
-        checked = [n for n, doms in watch.items() if doms is not None]
+        checked = [n for n, listed in watch.items() if listed]
+        label = re.sub(r"[^a-z0-9]", "", domain.split(".")[0])
         for name in checked:
-            if domain in watch[name]:
+            if domain in watch[name]["domains"]:
                 r["signals"].append(sig("bad", f"Listed on the {name}", "reports"))
+            elif label in watch[name]["names"]:
+                r["signals"].append(sig("warn", f"The {name} has a company called \"{watch[name]['names'][label]}\". The list doesn't give its address, so check it's the same one"))
         if checked:
             r["facts"].append(fact("Regulator lists checked", len(checked)))
         return r
@@ -972,6 +1033,10 @@ def link_checks(case, extra=()):
 
 
 # ---------------------------------------------------------------- money
+
+HIGH_TURNOVER = "High turnover with a low balance. Scam collection wallets look like this, and so do exchange and everyday wallets"
+USDT = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"   # the Tether contract on Tron
+
 
 def wallet_checks(case, extra=()):
     def usd(n):
@@ -1003,8 +1068,10 @@ def wallet_checks(case, extra=()):
                 raise RuntimeError(f"HTTP {status}")
             a = next(iter((d.get("data") or {}).values()), {}).get("address", {})
             txs = a.get("transaction_count") or 0
-            w["facts"].append(fact("Transactions", f"{txs:,}"))
-            if a.get("received_usd") is not None:
+            # Its Ethereum answers can say 0 transactions for a wallet full of money, so a 0 is only believed for Bitcoin.
+            if txs or chain == "bitcoin":
+                w["facts"].append(fact("Transactions", f"{txs:,}"))
+            if a.get("received_usd") is not None and (txs or chain == "bitcoin"):
                 w["facts"].append(fact("Total received", usd(a["received_usd"])))
             if a.get("balance_usd") is not None:
                 w["facts"].append(fact("Balance now", usd(a["balance_usd"])))
@@ -1012,24 +1079,48 @@ def wallet_checks(case, extra=()):
             if first:
                 w["facts"].append(fact("First used", f"{iso_day(first)} ({age_text(first)})"))
                 w["first_used"] = iso_day(first)
-            if txs == 0:
+            if txs == 0 and chain == "bitcoin":
                 w["signals"].append(sig("info", "This wallet has never been used"))
+            elif txs == 0:
+                w["signals"].append(sig("info", "Its activity isn't in the free data. Open it on Etherscan to see it"))
             if txs > 50 and (a.get("balance_usd") or 0) < 0.05 * (a.get("received_usd") or 0):
-                w["signals"].append(sig("info", "High turnover with a low balance. Scam collection wallets look like this, "
-                                                "and so do exchange and everyday wallets"))
+                w["signals"].append(sig("info", HIGH_TURNOVER))
             w["links"].append({"label": "Blockchair", "url": f"https://blockchair.com/{chain}/address/{addr}"})
 
-        def tron():
-            status, d, _ = http("https://apilist.tronscanapi.com/api/accountv2?address=" + addr, timeout=20)
-            if status != 200 or not isinstance(d, dict):
+        def bitcoin():
+            """Blockchair knows when it was first used, but turns people away quickly. Mempool.space is the backup."""
+            try:
+                return blockchair("bitcoin")
+            except RuntimeError:
+                pass
+            status, d, _ = http(f"https://mempool.space/api/address/{addr}", timeout=20)
+            c = (d or {}).get("chain_stats") if status == 200 and isinstance(d, dict) else None
+            if not c:
                 raise RuntimeError(f"HTTP {status}")
-            n = d.get("totalTransactionCount")
-            w["facts"].append(fact("Transactions", f"{n:,}" if isinstance(n, int) else "?"))
-            if d.get("date_created"):
-                made = datetime.fromtimestamp(d["date_created"] / 1000, timezone.utc)
+            txs, got, spent = c.get("tx_count", 0), c.get("funded_txo_sum", 0), c.get("spent_txo_sum", 0)
+            w["facts"] += [fact("Transactions", f"{txs:,}"), fact("Total received", f"{got / 1e8:,.4f} BTC"), fact("Balance now", f"{(got - spent) / 1e8:,.4f} BTC")]
+            if txs == 0:
+                w["signals"].append(sig("info", "This wallet has never been used"))
+            if txs > 50 and got - spent < 0.05 * got:
+                w["signals"].append(sig("info", HIGH_TURNOVER))
+            w["links"].append({"label": "Mempool.space", "url": f"https://mempool.space/address/{addr}"})
+
+        def tron():
+            status, d, _ = http("https://api.trongrid.io/v1/accounts/" + addr, timeout=20)
+            if status != 200 or not isinstance(d, dict) or not isinstance(d.get("data"), list):
+                raise RuntimeError(f"HTTP {status}")
+            w["links"].append({"label": "Tronscan", "url": "https://tronscan.org/#/address/" + addr})
+            if not d["data"]:
+                w["signals"].append(sig("info", "Tron has no record of this wallet ever being used"))
+                return
+            d = d["data"][0]
+            usdt = next((t[USDT] for t in d.get("trc20") or [] if USDT in t), None)
+            if str(usdt or "").isdigit():
+                w["facts"].append(fact("USDT balance now", f"${int(usdt) / 1e6:,.2f}"))
+            if d.get("create_time"):
+                made = datetime.fromtimestamp(d["create_time"] / 1000, timezone.utc)
                 w["facts"].append(fact("Created", f"{iso_day(made)} ({age_text(made)})"))
                 w["first_used"] = iso_day(made)
-            w["links"].append({"label": "Tronscan", "url": "https://tronscan.org/#/address/" + addr})
 
         def chainabuse():
             token = base64.b64encode(f"{os.environ['CHAINABUSE_KEY']}:{os.environ['CHAINABUSE_KEY']}".encode()).decode()
@@ -1043,12 +1134,12 @@ def wallet_checks(case, extra=()):
 
         jobs = []
         if w["chain"] == "Bitcoin":
-            jobs.append(("Blockchair BTC", lambda: blockchair("bitcoin")))
+            jobs.append(("Bitcoin wallet", bitcoin))
         elif w["chain"].startswith("Ethereum"):
             jobs.append(("Blockchair ETH", lambda: blockchair("ethereum")))
             w["links"].append({"label": "Etherscan", "url": "https://etherscan.io/address/" + addr})
         else:
-            jobs.append(("Tronscan", tron))
+            jobs.append(("Tron wallet", tron))
             w["signals"].append(sig("info", "Tron (usually USDT) is the chain most often used for pig-butchering payments, and for ordinary transfers too"))
         if os.environ.get("CHAINABUSE_KEY"):
             jobs.append(("Chainabuse", chainabuse))

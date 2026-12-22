@@ -18,7 +18,7 @@ from dashboard import coverage
 
 TOOLS = ("sherlock", "maigret", "socialscan", "holehe", "exiftool", "ffmpeg", "ai-model", "twilio", "llm")
 SERVICES = ("GitHub", "Reddit", "Telegram", "Gravatar", "Email MX records", "StopForumSpam email", "Disposable email list", "Email domain age (RDAP)", "Email origin IP",
-            "Email headers", "Domain age", "Hosting", "urlscan", "Wayback", "Tronscan", "Blockchair", "Chainabuse", "VirusTotal", "IPQS phone", "IPQS email", "IPQS",
+            "Email headers", "Domain age", "Hosting", "urlscan", "Wayback", "Tron wallet", "Bitcoin wallet", "Blockchair", "Chainabuse", "VirusTotal", "IPQS phone", "IPQS email", "IPQS",
             "Watchlist: California DFPI Crypto Scam Tracker", "Watchlist: CFTC RED list", "Watchlist: SEC PAUSE list", "Proton", "NPI", "ORCID", "FINRA",
             "Links", "Story", "Wallets", "IBAN", "Documents", "MRZ")
 SAFE_DETAIL = re.compile(r"\d+ handle\(s\), \d+ failed(, \d+ blocked)?|exit \d+|HTTP (\d{3}|none)|\d+ file\(s\)|not installed( \(setup --with-ai\))?|not requested \(--email-probe\)"

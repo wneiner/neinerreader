@@ -65,10 +65,13 @@ ROUTES = {
     "https://ipinfo.io/203.0.113.9": (200, {"country": "SC", "org": "AS0000 Offshore Hosting Ltd"}, {}),
     "https://ipinfo.io/": (200, {"city": "Lagos", "region": "Lagos", "country": "NG", "org": "AS29465 MTN Nigeria"}, {}),
     "https://urlscan.io/api/v1/search/": (200, {"total": 2, "results": [{"page": {"title": "Quantum FX Pro | Smart Crypto Trading"}}]}, {}),
-    "https://dfpi.ca.gov/": (200, "<table><tr><td>Quantum FX Pro</td><td>quantum-fx-pro.com</td><td>Pig butchering</td></tr></table>", {}),
-    "https://www.cftc.gov/RED": (200, "<ul><li>Some Other Entity - example-broker.io</li></ul>", {}),
+    "https://dfpi.ca.gov/": (200, "<table><tr><th>Primary Subject</th><th>Complaint Narrative</th><th>Website</th></tr>"
+                             "<tr><td>Quantum FX Pro (impersonating honest-firm.com)</td><td>They copied honest-firm.com</td><td>https://quantum-fx-pro.com/</td></tr>"
+                             + "".join(f"<tr><td>x</td><td>x</td><td>scam-{i}.top</td></tr>" for i in range(60)) + "</table>", {}),
+    "https://www.cftc.gov/": (200, "<table><tr><th>Date Entered</th><th>Company</th></tr>"
+                              + "".join(f"<tr><td>04/25/2017</td><td>Forex Broker {i} Ltd.</td></tr>" for i in range(60)) + "<tr><td>06/12/2023</td><td>24 OptionForex, Ltd.</td></tr></table>", {}),
     "https://www.sec.gov/": (403, "denied", {}),
     "https://api.blockchair.com/": (200, {"data": {"x": {"address": {"transaction_count": 412, "received_usd": 1843200.0, "balance_usd": 12.5,
                                                                   "first_seen_receiving": "2026-06-11 09:14:02"}}}}, {}),
-    "https://apilist.tronscanapi.com/": (200, {"totalTransactionCount": 2210, "date_created": (NOW - 90 * 86400) * 1000}, {}),
+    "https://api.trongrid.io/": (200, {"data": [{"create_time": (NOW - 90 * 86400) * 1000, "balance": 5, "trc20": [{"TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t": "1250000000"}]}]}, {}),
 }
