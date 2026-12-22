@@ -143,7 +143,7 @@ def parse_text(text):
             r = rows[-1]
             rows[-1] = r[:8] + (r[8] + "\n" + line,) + r[9:]
     if not rows:
-        return []
+        return parse_undated(text)
     # Decide day/month order once for the whole export. Dotted dates are day-first everywhere.
     plain = [r for r in rows if not r[9] and len(r[0]) != 4]
     firsts, seconds = [int(r[0]) for r in plain], [int(r[2]) for r in plain]
@@ -168,6 +168,30 @@ def parse_text(text):
         except ValueError:
             continue
     return out
+
+
+def parse_undated(text):
+    """A chat copied out of an app or typed up by hand: "Name: text" lines with no dates.
+    Only names that come back count as people, so "PS: ..." or "Note: ..." stays part of the message above it."""
+    line_re = re.compile(r"^\s*([^\W\d_][^:\n/@]{0,39}?)\s*:(?!//)\s*(.*)$")
+    lines = [(line, line_re.match(line)) for line in text.replace("\xa0", " ").splitlines()]
+    heads = [fold(m.group(1)) for _, m in lines if m and len(m.group(1).split()) <= 4]
+    counts = Counter(heads)
+    people = {h for h, n in counts.items() if n >= 2} if len(counts) > 2 else set(counts)
+    if not people or len(people) > 6:
+        return []
+    names, out = {}, []
+    for line, m in lines:
+        head = fold(m.group(1)) if m else ""
+        if head in people:
+            out.append({"at": None, "sender": names.setdefault(head, m.group(1).strip()), "text": m.group(2).strip()})
+        elif out and line.strip():
+            out[-1]["text"] = (out[-1]["text"] + "\n" + line.strip()).strip()
+    return [m for m in out if m["text"]]
+
+
+def stamp(m):
+    return m["at"].isoformat(timespec="minutes") if m["at"] else ""
 
 
 def parse_telegram(data):
@@ -242,16 +266,20 @@ def pick_them(messages, case):
     """Which sender is the person being checked. Returns (name, how) or (None, reason):
     analysing the wrong person would pin the user's own words on their contact, so we never guess."""
     senders = Counter(m["sender"] for m in messages)
-    if len(senders) < 2:
-        return None, "Only one person's messages are in this export, so there is nothing to compare."
     wanted, me = fold(case.get("chat_them")), fold(case.get("chat_me"))
     if wanted:
         hits = [s for s in senders if wanted in fold(s)]
         if len(hits) == 1:
             return hits[0], "you told us"
         return None, f"--chat-them \"{case.get('chat_them')}\" matches {len(hits)} people in this chat."
+    if len(senders) < 2:
+        return None, "Only one person's messages are in this chat."
     if me:
         others = [s for s in senders if me not in fold(s)]
+        if len(others) == 1:
+            return others[0], "everyone except you"
+    if len(senders) == 2:   # how people label themselves when they copy a chat by hand
+        others = [s for s in senders if fold(s) not in ("me", "you", "i", "myself")]
         if len(others) == 1:
             return others[0], "everyone except you"
     claimed = name_tokens(case.get("name"))
@@ -314,14 +342,23 @@ def analyse(messages, case, phone_tz=""):
     them, how = pick_them(messages, case)
     senders = dict(Counter(m["sender"] for m in messages))
     base = {"senders": senders, "count": len(messages),
-            "first": messages[0]["at"].isoformat(timespec="minutes"), "last": messages[-1]["at"].isoformat(timespec="minutes"),
-            "days": max(1, (messages[-1]["at"].date() - messages[0]["at"].date()).days + 1)}
+            "first": stamp(messages[0]), "last": stamp(messages[-1]), "days": 0}
+    dated = messages[0]["at"] is not None
+    if dated:
+        base["days"] = max(1, (messages[-1]["at"].date() - messages[0]["at"].date()).days + 1)
     if not them:
         return dict(base, needs_them=how, them="", signals=[], patterns=[], scripts=[], found={}), []
     theirs = [(i, m) for i, m in enumerate(messages) if m["sender"] == them]
     out = dict(base, them=them, them_how=how, their_count=len(theirs), signals=[], patterns=[], scripts=[])
-    start = messages[0]["at"]
+    if dated:
+        read_hours(theirs, case, phone_tz, out)
+    else:
+        out["signals"].append({"level": "info", "text": "This chat has no dates, so their active hours and how fast things moved can't be checked"})
+    read_words(theirs, messages[0]["at"], out)
+    return out, [m for _, m in theirs]
 
+
+def read_hours(theirs, case, phone_tz, out):
     # --- activity by hour. Export times are in the exporter's zone.
     my_tz, my_name = (zone(case.get("my_timezone")), case.get("my_timezone")) if zone(case.get("my_timezone")) else system_zone()
     their_name = case.get("their_timezone") or phone_tz
@@ -365,6 +402,8 @@ def analyse(messages, case, phone_tz=""):
         out["signals"].append({"level": "info", "text": f"Only {len(theirs)} messages from them, too few to read a sleep pattern "
                                                         f"(needs {MIN_FOR_HOURS})"})
 
+
+def read_words(theirs, start, out):
     # --- keyword matches
     for key, level, label, rx in PATTERNS:
         cre = re.compile(rx, re.I)
@@ -376,20 +415,21 @@ def analyse(messages, case, phone_tz=""):
             mt = cre.search(m["text"])
             lo = max(0, mt.start() - 70)
             snippet = ("…" if lo else "") + m["text"][lo:mt.end() + 90].replace("\n", " ") + ("…" if mt.end() + 90 < len(m["text"]) else "")
-            ex.append({"at": m["at"].isoformat(timespec="minutes"), "text": snippet, "n": i + 1})
-        day = (hits[0][1]["at"].date() - start.date()).days + 1
+            ex.append({"at": stamp(m), "text": snippet, "n": i + 1})
+        day = (hits[0][1]["at"].date() - start.date()).days + 1 if start else None
+        when = f"on day {day}" if start else f"at message {hits[0][0] + 1}"
         out["patterns"].append({"key": key, "level": level, "label": label, "count": len(hits), "first_day": day, "examples": ex})
         n = len(hits)
         if key == "money":
             out["signals"].append({"level": "bad", "tag": "money", "text": f"{n} message{'s' if n != 1 else ''} from them match{'es' if n == 1 else ''} money or "
-                                   f"payment requests, the first on day {day}. Read the quotes below to check"})
+                                   f"payment requests, the first {when}. Read the quotes below to check"})
         if key == "codes":
             out["signals"].append({"level": "bad", "tag": "codes", "text": f"{n} message{'s' if n != 1 else ''} from them ask{'s' if n == 1 else ''} for a login or verification "
-                                   f"code, the first on day {day}. Anyone who gets that code can take over your account"})
+                                   f"code, the first {when}. Anyone who gets that code can take over your account"})
         if key == "investment":
             out["signals"].append({"level": "bad", "tag": "money", "text": f"{n} message{'s' if n != 1 else ''} from them match{'es' if n == 1 else ''} "
-                                   f"investment or trading pitches, the first on day {day}. Read the quotes below to check"})
-        if key == "lovebomb" and day <= 7:
+                                   f"investment or trading pitches, the first {when}. Read the quotes below to check"})
+        if key == "lovebomb" and day and day <= 7:
             out["signals"].append({"level": "warn", "text": f"Declarations of love by day {day} of the chat"})
 
     # --- things they wrote that other checks can use
@@ -402,7 +442,7 @@ def analyse(messages, case, phone_tz=""):
                 hit = hit.rstrip(".,;:!?")
                 if kind == "phones" and len(re.sub(r"\D", "", hit)) < 9:
                     continue
-                seen.setdefault(hit, {"value": hit, "at": m["at"].isoformat(timespec="minutes"), "n": i + 1})
+                seen.setdefault(hit, {"value": hit, "at": stamp(m), "n": i + 1})
         if seen:
             found[kind] = list(seen.values())[:20]
     out["found"] = found
@@ -419,7 +459,6 @@ def analyse(messages, case, phone_tz=""):
     for _, s in sorted(cands, reverse=True)[:5]:
         phrase = " ".join(s.strip(" .!?\"'").split()[:14])
         out["scripts"].append({"text": s[:220], "url": "https://www.google.com/search?q=" + quote_plus(f'"{phrase}"')})
-    return out, [m for _, m in theirs]
 
 
 # ---------------------------------------------------------------- Claude review (opt-in)
@@ -454,7 +493,7 @@ In `tactics`, quote the other person's exact words, short enough to locate in th
 def llm_review(messages, them, case, findings=None):
     import anthropic
 
-    transcript = "\n".join(f"[{m['at']:%Y-%m-%d %H:%M}] {m['sender']}: {m['text']}" for m in messages)
+    transcript = "\n".join((f"[{m['at']:%Y-%m-%d %H:%M}] " if m["at"] else "") + f"{m['sender']}: {m['text']}" for m in messages)
     if len(transcript) > LLM_MAX_CHARS:
         return {"error": f"The chat is {len(transcript):,} characters, over the {LLM_MAX_CHARS:,} limit for one review. "
                          "Export a shorter date range (for example the last three months) and run --llm again."}
@@ -533,10 +572,11 @@ def main():
     if not messages:
         with open(out_path, "w", encoding="utf-8") as f:
             json.dump({"error": "Could not read any messages from the chat file. Supported: WhatsApp \"Export chat\" .txt, "
-                                "Telegram result.json, Instagram or Facebook message_1.json, or lines like \"2025-01-31 21:04 Name: text\"."}, f)
+                                "Telegram result.json, Instagram or Facebook message_1.json, or a chat copied into a text file with a name at the start of each message, like \"Mark: hello\"."}, f)
         print("  ! no messages parsed from the chat file")
         return
-    messages.sort(key=lambda m: m["at"])
+    if messages[0]["at"]:   # a chat without dates is already in order
+        messages.sort(key=lambda m: m["at"])
 
     phone_tz = ""
     try:

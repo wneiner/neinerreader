@@ -98,7 +98,9 @@ Things they told you or sent you:
 
 - `--chat` takes a WhatsApp "Export chat" .txt or .zip, a Telegram `result.json`, an Instagram or
   Facebook `message_1.json` (from "Download your information"), or plain
-  `2026-01-31 21:04 Name: text` lines. If it can't tell which person in the chat is them, it asks
+  `2026-01-31 21:04 Name: text` lines. Hinge, Tinder and Bumble have no export, so copy or type the
+  chat into a text file with each message starting with `Me:` or their name and a colon. Without
+  dates it can still check the wording, but not their active hours. If it can't tell which person in the chat is them, it asks
   rather than guesses: answer with `--chat-them NAME` (or `--chat-me NAME`).
 - Links and wallets they wrote in the chat are found and checked automatically. Emails and phone
   numbers get a "Check it" button that copies the command to look them up.
@@ -226,7 +228,7 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 python3 -m unittest discover -s tests
 ```
 
-86 tests cover the offline logic directly, every online service through canned responses in
+90 tests cover the offline logic directly, every online service through canned responses in
 `tests/mock_services.py`, and regression cases for false positives (innocent chat messages,
 accented names, foreign phone numbers, common job titles). They don't prove the live services still answer in that format.
 

@@ -90,7 +90,8 @@ What they sent you
   --image-url URL      public image URL (repeatable)
   --video FILE         video; frames are extracted and treated as photos (repeatable)
   --chat FILE          exported chat (WhatsApp .txt or .zip, Telegram result.json,
-                       Instagram or Facebook message_1.json)
+                       Instagram or Facebook message_1.json), or a text file you typed or
+                       pasted, with each message starting with "Me:" or their name and a colon
   --chat-them NAME     their name as it appears in the chat export
   --chat-me NAME       your name as it appears in the chat export
   --my-timezone TZ     time zone of the device that exported the chat (default: this computer's)
@@ -453,7 +454,7 @@ cmd_wizard() {
   ask loc "Where do they say they live?" "like Houston, TX or Paris, France"
   ask job "What job do they say they have?"
   ask_checked photos ok_path "I can't find that folder or file." "Folder with the photos they sent, or one photo file?" "you can paste a Windows path"
-  ask_checked chat ok_file "I can't find that file." "Exported chat file?" "WhatsApp: open the chat, More, Export chat, Without media"
+  ask_checked chat ok_file "I can't find that file." "Exported chat file?" "WhatsApp: More, Export chat. Hinge or Tinder: copy it into a text file, each message starting with Me: or their name:"
   args=(--case "$title")
   [[ -n "$name" ]] && args+=(--name "$name")
   local u; local -a handles; read -ra handles <<<"$user"

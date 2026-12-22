@@ -390,12 +390,12 @@ const DATA = /*__CATFISH_DATA__*/null;
     { id: "money", w: 3, text: "They asked for money, gift cards, crypto or a login code, or pitched an investment", auto: () => (pat("money") && { text: plural(pat("money").count, "message") + (pat("money").count === 1 ? " matches" : " match") + " money requests", card: "chat-card" }) || (pat("investment") && { text: "Messages match an investment pitch", card: "chat-card" }) || (pat("codes") && { text: "They asked for a login or verification code", card: "chat-card" }) || ((wallets.length || ibans.length) && { text: "They gave you a wallet or bank account", card: "sent-card" }) },
     { id: "sent", w: 2, text: "A link, account or document they sent is reported, brand new or fails checks", auto: () => (hasLevel(sentAll, "bad") && { text: "See the red items", card: "sent-card" }) || (hasTag(sentAll, "edited") && { text: "A document shows signs of editing", card: "sent-card" }) },
     { id: "hours", w: 1, text: "Their active hours don't fit where they say they live", auto: () => hoursIssue && { text: "Their clock points to another time zone", card: cross.some((c) => c.tag === "hours") ? "cross-card" : "chat-card" } },
-    { id: "offapp", w: 1, text: "They pushed to move off the app quickly (WhatsApp, Telegram, text)", auto: () => pat("offplatform") && { text: "Came up on day " + pat("offplatform").first_day + " of the chat", card: "chat-card" } },
+    { id: "offapp", w: 1, text: "They pushed to move off the app quickly (WhatsApp, Telegram, text)", auto: () => pat("offplatform") && { text: pat("offplatform").first_day ? "Came up on day " + pat("offplatform").first_day + " of the chat" : "Came up in the chat", card: "chat-card" } },
     { id: "voip", w: 1, text: "Their phone number is an app (internet) number", auto: () => isVoip && { text: phone.twilio ? "Confirmed by the phone lookup" : "The number is in an internet-phone range", card: "contact-card" } },
     { id: "reports", w: 1, text: "Their phone, email, username, link or photos appear in scam reports", auto: () => reportHits && { text: "A reputation list or regulator list has an entry", card: hasTag(sentAll, "reports") ? "sent-card" : "contact-card" } },
     { id: "handles", w: 1, text: "Their username belongs to accounts with other identities or places" },
     { id: "abroad", w: 1, text: "They claim a job overseas (oil rig, military, doctor abroad, ship)", auto: () => (story && (story.kinds || []).some((k) => ["military", "oil", "sea"].includes(k)) && { text: "The job they gave is one scammers often claim", card: "story-card" }) || (pat("persona") && { text: "Mentioned in the chat", card: "chat-card" }) },
-    { id: "lovebomb", w: 1, text: "Intense affection very early, talk of fate or marriage", auto: () => pat("lovebomb") && pat("lovebomb").first_day <= 7 && { text: "Declarations of love by day " + pat("lovebomb").first_day, card: "chat-card" } },
+    { id: "lovebomb", w: 1, text: "Intense affection very early, talk of fate or marriage", auto: () => pat("lovebomb") && pat("lovebomb").first_day && pat("lovebomb").first_day <= 7 && { text: "Declarations of love by day " + pat("lovebomb").first_day, card: "chat-card" } },
     { id: "live_ok", w: -2, text: "You had a live video call and they matched their photos" },
     { id: "aligned", w: -1, text: "Several independent details check out (name, job, mutual friends)" },
   ];
@@ -758,7 +758,7 @@ const DATA = /*__CATFISH_DATA__*/null;
     $("chat-hint").textContent = "Analysing messages from \"" + chat.them + "\" (" + chat.them_how + ")";
     box.append(el("div", { class: "stats" },
       el("span", null, el("b", { text: fmtNum(chat.count) }), " messages"), el("span", null, el("b", { text: fmtNum(chat.their_count) }), " from them"),
-      el("span", null, el("b", { text: fmtNum(chat.days) }), chat.days === 1 ? " day" : " days"), el("span", { text: fmtDay(chat.first) + " to " + fmtDay(chat.last) })));
+      chat.first ? [el("span", null, el("b", { text: fmtNum(chat.days) }), chat.days === 1 ? " day" : " days"), el("span", { text: fmtDay(chat.first) + " to " + fmtDay(chat.last) })] : null));
     if (chat.signals.length) box.append(signalList(chat.signals, "margin-bottom:16px"));
     if (chat.hours && chat.their_count) box.append(hourChart(chat.hours));
 
@@ -781,8 +781,8 @@ const DATA = /*__CATFISH_DATA__*/null;
         el("p", { class: "hint", style: "margin:0 0 8px", text: "These are word matches, so read each quote: an innocent message can match." }));
       for (const p of chat.patterns) {
         box.append(el("details", { class: "pattern", open: p.level === "bad" },
-          el("summary", null, badge(p.level, p.count + "×"), p.label, el("span", { class: "n", text: "first on day " + p.first_day })),
-          p.examples.map((x) => el("blockquote", null, el("span", { class: "when", text: fmtDateTime(x.at) + " · message " + fmtNum(x.n) + " of " + fmtNum(chat.count) }), x.text))));
+          el("summary", null, badge(p.level, p.count + "×"), p.label, el("span", { class: "n", text: p.first_day ? "first on day " + p.first_day : "" })),
+          p.examples.map((x) => el("blockquote", null, el("span", { class: "when", text: (x.at ? fmtDateTime(x.at) + " · " : "") + "message " + fmtNum(x.n) + " of " + fmtNum(chat.count) }), x.text))));
       }
     } else box.append(el("p", { class: "hint", text: "No scam keywords in their messages. That alone doesn't clear them." }));
     const found = chat.found || {};
@@ -797,7 +797,7 @@ const DATA = /*__CATFISH_DATA__*/null;
     if (kinds.length) {
       box.append(el("div", { class: "sub-title", text: "Things they wrote in the chat" }),
         el("p", { class: "hint", style: "margin:0 0 8px" }, "Links and wallets are checked automatically under ", el("a", { href: "#sent-card", text: "what they sent" }), ". 'Check it' copies the command that looks up an email or number."),
-        el("dl", { class: "kv" }, kinds.flatMap(([k, label]) => [el("dt", { text: label }), el("dd", null, found[k].map((x) => el("div", { class: "mono" }, x.value, " ", copyBtn(x.value, label.toLowerCase()), checkBtn(k, x.value), el("span", { class: "hint xs", text: "  " + fmtDay(x.at) }))))])));
+        el("dl", { class: "kv" }, kinds.flatMap(([k, label]) => [el("dt", { text: label }), el("dd", null, found[k].map((x) => el("div", { class: "mono" }, x.value, " ", copyBtn(x.value, label.toLowerCase()), checkBtn(k, x.value), el("span", { class: "hint xs", text: x.at ? "  " + fmtDay(x.at) : "" }))))])));
     }
     if (chat.scripts.length) {
       box.append(el("div", { class: "sub-title", text: "Search for reused scripts" }),

@@ -652,6 +652,35 @@ class Exports(unittest.TestCase):
         self.assertEqual(dates("".join(line.format(d, 5) for d in (1, 2, 3))), [(1, 5), (2, 5), (3, 5)])      # day first
 
 
+class PastedChat(unittest.TestCase):
+    TEXT = "Me: hey, how was work?\nMark: Good morning my queen, I love you\nMark: listen\nPS: this is part of the same message\n" \
+           "me: ok?\nMark: send me $500 now\nand hurry: please\nMark: write to mark@example.com or https://quantum-fx-pro.com/x"
+
+    def test_reads_names_and_keeps_side_notes_in_the_message(self):
+        m = chat.parse_text(self.TEXT)
+        self.assertEqual([x["sender"] for x in m], ["Me", "Mark", "Mark", "Me", "Mark", "Mark"])
+        self.assertIn("PS: this", m[2]["text"])
+        self.assertIn("and hurry", m[4]["text"])
+
+    def test_analysis_without_dates_claims_nothing_about_time(self):
+        out, _ = chat.analyse(chat.parse_text(self.TEXT), {"location": "Houston, TX", "their_timezone": "America/Chicago"})
+        self.assertEqual((out["them"], out["days"], out["first"]), ("Mark", 0, ""))
+        self.assertIn("the first at message 5", text_of(out))
+        self.assertNotIn("day", text_of(out).replace("days", ""))
+        self.assertNotIn("hours", out)
+        self.assertEqual(out["found"]["links"][0]["at"], "")
+        dashboard.cross_checks({"location": "Houston, TX"}, {}, out, None, [])
+        dashboard.build_timeline({}, {}, out, [])
+
+    def test_other_text_is_not_a_chat(self):
+        for text in ("just some notes\nwith no names", "https://a.com\nhttps://b.com", "", "31 Jan 21:04 Mark: hi", "Name: x\nAge: y\nCity: z\nJob: w"):
+            self.assertEqual(chat.parse_text(text), [], text)
+
+    def test_never_guesses_between_two_names(self):
+        self.assertIsNone(chat.pick_them(chat.parse_text("Sam: hi\nAlex: hello\nSam: ok"), {})[0])
+        self.assertEqual(chat.pick_them(chat.parse_text("Mark: hi\nMark: there"), {"chat_them": "mark"})[0], "Mark")
+
+
 class MorePhrases(unittest.TestCase):
     def hits(self, text):
         return [k for k, _, _, rx in chat.PATTERNS if re.search(rx, text, re.I)]
