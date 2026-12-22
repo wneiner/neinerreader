@@ -13,6 +13,7 @@
 #   ./catfish-check.sh report NAME|--all rebuild dashboards from saved results
 #   ./catfish-check.sh twilio-setup      save Twilio Lookup credentials (optional, about 2 cents a check)
 #   ./catfish-check.sh doctor            show what is installed
+#   ./catfish-check.sh problem NAME      which checks worked, with nothing private in it, to paste when asking for help
 #
 # Only checks public information. It never logs in, never scrapes behind a login,
 # and never sends anything to the person being checked.
@@ -50,7 +51,7 @@ RUN_FLAGS="--case --username --variants --email --phone --region --name --locati
 --email-headers --chat --chat-them --chat-me --llm --offline --email-probe --twilio --ai-model --quick --refresh --remove --no-open"
 
 usage() {
-  sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
   cat <<'EOF'
 
 The basics (everything is optional except the case name):
@@ -938,6 +939,14 @@ cmd_delete() {
   echo "  On an SSD, deleted files can sometimes be recovered. Full-disk encryption is the real protection."
 }
 
+# Which checks worked, without anything about the person, to paste when asking for help.
+cmd_problem() {
+  case "${1:-}" in ""|-h|--help) echo "$SELF problem NAME   show which checks worked, safe to paste when asking for help. See names with: $SELF list"; return ;; esac
+  local dir; dir="$CASES_HOME/$(slugify "$1")"
+  [[ -d "$dir" ]] || die "there is no case called \"$1\". See your cases with: $SELF list"
+  "$(report_python)" "$SCRIPT_DIR/problem_report.py" "$dir"
+}
+
 # Open a web address, in the Windows browser under WSL.
 open_url() {
   if is_wsl; then
@@ -1018,6 +1027,7 @@ case "${1:-}" in
   list) shift; cmd_list ;;
   demo) shift; cmd_demo "$@" ;;
   app) shift; cmd_app "$@" ;;
+  problem) shift; cmd_problem "$@" ;;
   -h|--help|help) usage ;;
   *) die "unknown command: $1. Run $SELF --help to see the commands" ;;
 esac

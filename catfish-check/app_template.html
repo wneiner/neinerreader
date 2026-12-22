@@ -146,7 +146,10 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
     <ol class="steps" id="steps" aria-live="polite"></ol>
     <div id="p-end" style="margin-top:16px"></div>
     <div class="actions" style="margin-top:16px"><a class="btn primary bigbtn" id="p-open" hidden>See what we found →</a><button type="button" id="p-again" hidden>Check someone else</button><button type="button" id="p-stop">Stop</button></div>
-    <details class="more" style="margin-top:16px"><summary>Full output</summary><pre class="mono" id="p-raw" style="white-space:pre-wrap;margin:8px 0 0"></pre></details>
+    <details class="more" id="p-help" style="margin-top:16px" hidden><summary>Something look wrong? Get a report to paste</summary>
+      <p class="hint" style="margin:8px 0">It says which checks worked. No names, usernames, links, messages or file names are in it. Read it before you share it.</p>
+      <pre class="mono" id="p-report" tabindex="0" aria-label="Problem report" style="white-space:pre-wrap;background:var(--surface-2);padding:12px;border-radius:8px;margin:0 0 8px"></pre><button type="button" class="sm" id="p-copy">Copy the report</button></details>
+    <details class="more" style="margin-top:8px"><summary>Full output</summary><pre class="mono" id="p-raw" style="white-space:pre-wrap;margin:8px 0 0"></pre></details>
   </section>
   </main>
 </div>
@@ -277,10 +280,12 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
     $("p-title").textContent = s.stopped ? "Stopped" : ok ? "Finished" : "It didn't finish";
     $("h1").textContent = s.stopped ? "Check stopped" : ok ? "Your results are ready" : "Something went wrong"; $("lead").textContent = ok ? "" : s.stopped ? "Anything finished before you stopped it has been kept." : "The message below says why. Nothing you added before is lost.";
     $("p-stop").hidden = true; $("p-again").hidden = false;
+    if (s.dashboard) fetch("/api/problem?case=" + encodeURIComponent(s.dashboard)).then((r) => r.json()).then((r) => { if (r.text) { $("p-report").textContent = r.text; $("p-help").hidden = false; } }).catch(() => {});
     if (s.dashboard) { $("p-open").hidden = false; $("p-open").href = "/cases/" + encodeURIComponent(s.dashboard) + "/dashboard.html"; $("p-open").focus(); }
     document.title = (ok ? "✓ " : "") + $("h1").textContent;
   }
   $("p-stop").addEventListener("click", () => { if (confirm("Stop this check?")) post("/api/stop").catch(() => {}); });
+  $("p-copy").addEventListener("click", () => copy($("p-report").textContent, "the report"));
   $("p-again").addEventListener("click", () => location.assign("/?new=1"));
   $("quit").addEventListener("click", async () => { if (!confirm("Close the app? Your checks are saved.")) return; await post("/api/quit").catch(() => {}); document.body.replaceChildren(el("p", { class: "wrap", text: "Closed. You can shut this tab. To start again, run ./catfish-check.sh app" })); });
 

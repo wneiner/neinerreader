@@ -24,6 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from dashboard import _partials
+from problem_report import report
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAX_FILE = 200 << 20
@@ -87,12 +88,12 @@ def build_args(form, folder):
 class Job:
     """One check at a time: its output, and how it ended."""
 
-    def __init__(self, script, args, folder):
+    def __init__(self, script, args, folder, home):
         self.lines, self.started, self.ended, self.code, self.stopped = [], time.time(), None, None, False
         self.folder = folder
         self.dashboard = ""
         self.proc = subprocess.Popen([script, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                     encoding="utf-8", errors="replace", start_new_session=True)
+                                     encoding="utf-8", errors="replace", start_new_session=True, env=dict(os.environ, CATFISH_HOME=home))
         threading.Thread(target=self.read, daemon=True).start()
 
     def read(self):
@@ -204,6 +205,11 @@ class Handler(BaseHTTPRequestHandler):
             start = (query.get("from") or ["0"])[0]
             job = self.app.job
             return self.send(200, job.state(int(start) if start.isdigit() else 0) if job else {"none": True})
+        if url.path == "/api/problem":
+            case = (query.get("case") or [""])[0]
+            if case not in [c["id"] for c in self.app.cases()]:
+                return self.send(404, {"error": "Not found"})
+            return self.send(200, {"text": report(os.path.join(self.app.home, case))})
         if url.path.startswith("/cases/"):
             return self.case_file(unquote(url.path[7:]))
         return self.send(404, {"error": "Not found"})
@@ -297,7 +303,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.app.job and self.app.job.ended is None:
                 return self.send(409, {"error": "Another check is still running"})
             self.app.batches.pop(str(form.get("batch")), None)
-            self.app.job = Job(self.app.script, args, folder)
+            self.app.job = Job(self.app.script, args, folder, self.app.home)
         return self.send(200, {})
 
 

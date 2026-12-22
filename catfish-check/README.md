@@ -258,7 +258,7 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 python3 -m unittest discover -s tests
 ```
 
-102 tests cover the offline logic directly, every online service through canned responses in
+104 tests cover the offline logic directly, every online service through canned responses in
 `tests/mock_services.py`, and regression cases for false positives (innocent chat messages,
 accented names, foreign phone numbers, common job titles). They don't prove the live services still answer in that format.
 
@@ -286,6 +286,16 @@ Sites often block or rate-limit these tools. A blocked check says nothing either
 dashboard keeps "couldn't be checked" apart from "nothing found": it shows how many sites
 answered, lists every unanswered check at the top under "What couldn't be checked", and never
 shows an all-clear while there are gaps. Blocked scans aren't reused; they run again next time.
+
+## If something looks wrong
+
+```bash
+./catfish-check.sh problem hinge-mark
+```
+
+This prints which checks worked and why others failed, to paste when you ask for help. It holds no
+names, usernames, links, messages or file names. The page from `app` offers the same report when a
+check finishes.
 
 ## Fixing a mistake
 

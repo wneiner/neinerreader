@@ -24,6 +24,7 @@ import common  # noqa: E402
 import dashboard  # noqa: E402
 import enrich  # noqa: E402
 import mock_services  # noqa: E402
+import problem_report  # noqa: E402
 
 PASSPORT = "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<|L898902C36UTO7408122F1204159ZE184226B<<<<<10"  # ICAO 9303 specimen
 
@@ -805,6 +806,35 @@ class SplittingCosts(unittest.TestCase):
         for text in ("please send me $40 for my phone bill", "send me $50 for the bus so I can visit you", "send me $400 for the tickets", "I need you to send $30 for lunch",
                      "send me money for dinner", "send me $20 for the tickets and wire $900"):
             self.assertEqual(self.money(text), ["bad"], text)
+
+
+class ProblemReport(unittest.TestCase):
+    def test_nothing_private_gets_in(self):
+        """Every text field anywhere in the results is replaced with a marker. None may come out."""
+        mark = "PRIVATEmarker"
+        with tempfile.TemporaryDirectory() as tmp:
+            r = os.path.join(tmp, "results")
+            os.makedirs(os.path.join(r, "sherlock"))
+            rows = [{"tool": "ffmpeg", "status": "ok", "seconds": 1, "detail": mark + ".mp4"}, {"tool": "sherlock", "status": "error", "seconds": 9, "detail": f"1 handle(s), 0 failed, 1 blocked {mark}"},
+                    {"tool": mark, "status": mark, "seconds": mark, "detail": mark}, {"tool": "twilio", "status": mark, "seconds": mark, "detail": f"HTTP 401 {mark}"}]
+            with open(os.path.join(r, "runlog.jsonl"), "w") as f:
+                f.write("\n".join(json.dumps(x) for x in rows) + "\nnot json\n[1]\n")
+            with open(os.path.join(r, "sherlock", mark + ".csv"), "w") as f:
+                f.write(f"username,name,url_main,url_user,exists,http_status,response_time_s\n{mark},{mark},{mark},{mark},Claimed,200,1\n{mark},{mark},{mark},{mark},Unknown,0,1\n")
+            with open(os.path.join(r, "enrich.json"), "w") as f:
+                json.dump({"checks": [{"name": "Reddit @" + mark, "status": "error", "detail": f"URLError: timed out for {mark}"}, {"name": mark, "status": mark, "detail": mark},
+                                      {"name": "GitHub @" + mark, "status": "error", "detail": f"RuntimeError: {mark} (HTTP 403)"}, {"name": "Domain age " + mark, "status": "ok"}],
+                           "profiles": [{"name": mark, "signals": [{"level": "bad", "text": mark}, {"level": mark, "text": mark}]}]}, f)
+            with open(os.path.join(r, "chat.json"), "w") as f:
+                json.dump({"them": mark, "count": 3, "first": mark, "signals": [{"level": "warn", "text": mark}]}, f)
+            text = problem_report.report(tmp)
+        self.assertNotIn(mark.lower(), text.lower())
+        for expected in ("Reddit: timed out", "GitHub: HTTP 403", "Domain age: ok", "answered 1 of 2", "lookups: 1 serious", "3 messages, with dates", "HTTP 401"):
+            self.assertIn(expected, text)
+
+    def test_empty_case(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIn("No run log", problem_report.report(tmp))
 
 
 class PastedChat(unittest.TestCase):
