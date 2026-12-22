@@ -82,6 +82,19 @@ PATTERNS = [
      r"|\bspend (the rest of )?my life with you\b|\bwe (are|were) meant to be\b(?! (a|an|the|funny|joking))|\byou complete me\b|\bfell in love with you\b"),
 ]
 
+# Friends and dates split small bills. Only a small, stated amount for something shared counts, and nothing that
+# sounds like need: "send me $20 for the tickets" yes, "please send $40 for my phone bill" no.
+SHARED = re.compile(r"\b(dinner|lunch|brunch|breakfast|drinks?|pizza|takeaway|takeout|coffees?|tickets?|cinema|movie|concert|gig|cab|taxi|uber|lyft|your (half|share)|split)\b", re.I)
+NEEDY = re.compile(r"\b(please|need|urgent\w*|emergency|help|borrow|lend|loan|visa|flight|plane|airport|bus|train|visit you|see you|come to you|gift ?cards?|crypto|bitcoin|btc|usdt|"
+                   r"fees?|customs|bills?|rent|phone|data|account|wire|western union|money ?gram)\b", re.I)
+AMOUNT = re.compile(r"[$€£]\s?(\d[\d,]*)|(\d[\d,]*)(?:\.\d+)?\s?(?:usd|dollars?|euros?|pounds|bucks)", re.I)
+
+
+def splitting_costs(text):
+    amounts = [int((a or b).replace(",", "") or 0) for a, b in AMOUNT.findall(text)]
+    return bool(amounts) and max(amounts) <= 60 and bool(SHARED.search(text)) and not NEEDY.search(text)
+
+
 # Things written in the chat that the other checks can use.
 FOUND = {
     # Endings that are also words ("love you.me too") only count when a path follows.
@@ -408,6 +421,8 @@ def read_words(theirs, start, out):
     for key, level, label, rx in PATTERNS:
         cre = re.compile(rx, re.I)
         hits = [(i, m) for i, m in theirs if cre.search(m["text"])]
+        if key == "money":
+            hits = [(i, m) for i, m in hits if not splitting_costs(m["text"])]
         if not hits:
             continue
         ex = []

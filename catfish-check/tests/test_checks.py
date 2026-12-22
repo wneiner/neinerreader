@@ -792,6 +792,21 @@ class LocalPage(unittest.TestCase):
         self.assertTrue(self.finish()["stopped"])
 
 
+class SplittingCosts(unittest.TestCase):
+    def money(self, text):
+        out, _ = chat.analyse(chat.parse_text("Me: hi\nSam: " + text), {})
+        return [s["level"] for s in out["signals"] if s.get("tag") == "money"]
+
+    def test_small_shared_costs_are_not_a_scam(self):
+        for text in ("I'll get dinner, you can send me $20 for the tickets", "send me £15 for the pizza", "just send me 12 euros for your half"):
+            self.assertEqual(self.money(text), [], text)
+
+    def test_need_pressure_or_real_money_still_counts(self):
+        for text in ("please send me $40 for my phone bill", "send me $50 for the bus so I can visit you", "send me $400 for the tickets", "I need you to send $30 for lunch",
+                     "send me money for dinner", "send me $20 for the tickets and wire $900"):
+            self.assertEqual(self.money(text), ["bad"], text)
+
+
 class PastedChat(unittest.TestCase):
     TEXT = "Me: hey, how was work?\nMark: Good morning my queen, I love you\nMark: listen\nPS: this is part of the same message\n" \
            "me: ok?\nMark: send me $500 now\nand hurry: please\nMark: write to mark@example.com or https://quantum-fx-pro.com/x"

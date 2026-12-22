@@ -290,6 +290,16 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
   const open = D.cases.filter((c) => c.page).slice(0, 6);
   $("recent-card").hidden = !open.length;
   $("recent").append(...open.map((c) => el("li", null, el("a", { href: "/cases/" + encodeURIComponent(c.id) + "/dashboard.html", text: c.title }), el("span", { class: "hint", text: fmtDay(c.updated) }))));
+  // Sent here from a results page: fill in what it already knows and go to the right box.
+  const want = new URLSearchParams(location.search), earlier = D.cases.find((c) => c.id === want.get("case"));
+  if (earlier || want.get("title")) {
+    typed = true; $("title").value = earlier ? earlier.title : want.get("title").slice(0, 80);
+    for (const id of ["email", "phone", "chat_them"]) if (want.get(id)) $(id).value = want.get(id);
+    if (want.get("email_probe")) $("email_probe").checked = true;
+    if (earlier) { $("h1").textContent = "Add to " + earlier.title; $("lead").textContent = "Fill in only what's new. Everything from before is kept."; }
+    const box = ["f-images", "usernames", "email", "phone"].includes(want.get("at")) ? $(want.get("at")) : want.get("chat_them") ? $("chat_them") : null;
+    if (box) { box.closest("section").scrollIntoView(); box.focus({ preventScroll: true }); }
+  }
   plan();
   if (D.running) watch();
 })();

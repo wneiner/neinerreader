@@ -69,8 +69,11 @@ const signalList = (signals, style) => signals && signals.length
 const factList = (facts) => facts && facts.length
   ? el("dl", { class: "kv" }, facts.flatMap((f) => [el("dt", { text: f.label }), el("dd", null, safeUrl(f.value) ? extLink(f.value) : f.value)])) : null;
 const pills = (links) => links && links.length ? el("div", { class: "pill-links" }, links.filter((l) => safeUrl(l.url)).map((l) => extLink(l.url, l.label))) : null;
-function empty(text, command) {
-  return el("div", { class: "empty" }, text, command ? el("code", null, command, " ", copyBtn(command, "command")) : null);
+// Opened through the local page ("app"), things are added with its form. Opened as a file, with a command to copy.
+const IN_APP = /^http/.test(location.protocol) && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && location.pathname.startsWith("/cases/");
+const formLink = (label, params, cls) => el("a", { class: cls || "btn sm no-print", href: "/?" + new URLSearchParams(params), text: label });
+function empty(text, command, params) {
+  return el("div", { class: "empty" }, text, IN_APP && params ? el("div", { style: "margin-top:10px" }, formLink("Add it", params)) : command ? el("code", null, command, " ", copyBtn(command, "command")) : null);
 }
 
 let toastTimer;

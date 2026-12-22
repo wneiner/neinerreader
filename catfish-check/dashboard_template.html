@@ -407,6 +407,7 @@ const DATA = /*__CATFISH_DATA__*/null;
   // ---------- header
   $("title").textContent = C.title || C.id || "Untitled case";
   $("example").hidden = !C.demo;
+  if (IN_APP) $("theme").before(formLink("+ Add to this check", { case: C.id }, "btn"));
   $("meta").textContent = [C.platform && "Met on " + C.platform, C.created && "Opened " + fmtDay(C.created), (C.updated || C.created) && "Last run " + fmtDateTime(C.updated || C.created)].filter(Boolean).join(" · ");
   const chipDefs = [["Name", C.name], ["Job", [C.occupation, C.employer].filter(Boolean).join(" at ")], ...(C.usernames || []).map((u) => ["User", "@" + u]),
     ["Email", C.email], ["Phone", C.phone], ["Location", C.location]];
@@ -569,7 +570,7 @@ const DATA = /*__CATFISH_DATA__*/null;
   const ORIGIN = { found: "found online", video: "video frame", provided: "original" };
   function renderPhotos() {
     const box = $("photos"); box.textContent = "";
-    if (!images.length) { box.append(empty("No photos yet. Add the ones they sent you. Your earlier results are kept.", D.command + " --images 'C:\\Users\\you\\Downloads\\their-photos'")); return; }
+    if (!images.length) { box.append(empty("No photos yet. Add the ones they sent you. Your earlier results are kept.", D.command + " --images 'C:\\Users\\you\\Downloads\\their-photos'", { case: C.id, at: "f-images" })); return; }
     const linkedBy = {};
     for (const l of linked) for (const m of l.matches) if (m.kind === "photo") linkedBy[m.a] = { href: l.href + "#photo-" + encodeURIComponent(m.b), title: l.title };
     const grid = el("div", { class: "photos" });
@@ -648,7 +649,7 @@ const DATA = /*__CATFISH_DATA__*/null;
     if (!acc.rows.length) {
       box.append(handles.length
         ? empty(ranAny && acc.reach !== "ok" ? (acc.reach === "blocked" ? "This couldn't be checked. " : "No accounts found, but this isn't a clear result. ") + reachNote(acc) + " Sites often block these tools; try again later." : ranAny ? "No public accounts found for " + (handles.length === 1 ? "this handle" : "these handles") + ". Scammers often use fresh handles, and so do private people." : "The username search didn't finish. Open the run log at the bottom of the page to see why.")
-        : empty("No username yet. Add their handle from the app or from Instagram, Snapchat or Telegram.", D.command + " --username theirhandle"));
+        : empty("No username yet. Add their handle from the app or from Instagram, Snapchat or Telegram.", D.command + " --username theirhandle", { case: C.id, at: "usernames" }));
       return;
     }
     let handle = "";
@@ -786,7 +787,7 @@ const DATA = /*__CATFISH_DATA__*/null;
       const names = Object.entries(D.chat.senders || {});
       box.append(el("div", { class: "flag warn" }, el("span", { text: D.chat.needs_them + " Tell the tool which one is the person you're checking, then it will analyse their messages only." })),
         el("div", { class: "items", style: "margin-top:12px" }, names.map(([n, c]) => el("div", { class: "item" }, el("div", { class: "head" }, el("span", { class: "title", text: n }), el("span", { class: "hint", text: plural(c, "message") })),
-          el("code", { class: "mono" }, D.command + " --chat-them \"" + n + "\" ", copyBtn(D.command + " --chat-them \"" + n + "\"", "command"))))));
+          IN_APP ? formLink("This is them", { case: C.id, chat_them: n }) : el("code", { class: "mono" }, D.command + " --chat-them \"" + n + "\" ", copyBtn(D.command + " --chat-them \"" + n + "\"", "command"))))));
       return;
     }
     $("chat-hint").textContent = "Analysing messages from \"" + chat.them + "\" (" + chat.them_how + ")";
@@ -824,6 +825,7 @@ const DATA = /*__CATFISH_DATA__*/null;
     const checkBtn = (kind, value) => {
       const field = { emails: "email", phones: "phone" }[kind];
       if (!field || (C[field] || "").replace(/[^\w@.]/g, "") === value.replace(/[^\w@.]/g, "")) return null;
+      if (IN_APP) return formLink("Check it", { ...(C[field] ? { title: (C.title || C.id) + " " + field } : { case: C.id }), [field]: value }, "btn sm no-print");
       const cmd = (C[field] ? D.command + "-" + field : D.command) + " --" + field + " \"" + value + "\"";
       return el("button", { type: "button", class: "sm no-print", "data-tip": cmd, onclick: () => copy(cmd, "the command. Paste it in your terminal"), text: "Check it" });
     };
@@ -878,10 +880,10 @@ const DATA = /*__CATFISH_DATA__*/null;
   // ---------- email / phone
   function renderEmail() {
     const box = $("email");
-    if (!email) { box.append(empty("No email yet. Add it if they've given you one.", D.command + " --email them@example.com")); return; }
+    if (!email) { box.append(empty("No email yet. Add it if they've given you one.", D.command + " --email them@example.com", { case: C.id, at: "email" })); return; }
     box.append(el("dl", { class: "kv" }, el("dt", { text: "Address" }), el("dd", { class: "mono" }, email.address, " ", copyBtn(email.address, "email")), el("dt", { text: "Provider" }), el("dd", { text: email.domain })));
     if (!email.probe_ran) {
-      box.append(el("p", { class: "hint" }, "To see which sites this address has an account on, add --email-probe. ", copyBtn(D.command + " --email-probe", "command")));
+      box.append(el("p", { class: "hint" }, "To see which sites this address has an account on, " + (IN_APP ? "run the check again with that box ticked. " : "add --email-probe. "), IN_APP ? formLink("Do that", { case: C.id, email: email.address, email_probe: "1" }) : copyBtn(D.command + " --email-probe", "command")));
     } else if (!email.services.length) {
       box.append(el("p", { class: "hint", text: email.reach === "blocked" ? "This couldn't be checked. " + reachNote(email) + " Sites often block this tool; try again later."
         : email.reach === "partial" ? "No accounts found, but this isn't a clear result. " + reachNote(email)
@@ -902,7 +904,7 @@ const DATA = /*__CATFISH_DATA__*/null;
   }
   function renderPhone() {
     const box = $("phone");
-    if (!phone) { box.append(empty("No phone number yet. Add it if you have one.", D.command + " --phone \"+1 415 555 0132\"")); return; }
+    if (!phone) { box.append(empty("No phone number yet. Add it if you have one.", D.command + " --phone \"+1 415 555 0132\"", { case: C.id, at: "phone" })); return; }
     $("phone-src").textContent = phone.twilio ? "Number analysis + paid lookup" : "Number analysis";
     if (phone.parsed) {
       const rows = [["Number", phone.international], ["Type", phone.type], ["Registered in", [phone.location, phone.region].filter(Boolean).join(" · ")],

@@ -112,6 +112,7 @@ const DATA = /*__CATFISH_DATA__*/null;
   }
   const byId = Object.fromEntries(D.cases.map((c) => [c.id, c]));
   $("example").hidden = !D.demo;
+  if (IN_APP) $("theme").before(formLink("+ New check", {}, "btn primary"));
   $("meta").textContent = plural(D.cases.length, "case") + " · updated " + fmtDateTime(D.generated);
   const needsReview = (c) => !c.reviewed || c.pending > 0;
 
