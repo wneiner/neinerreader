@@ -169,6 +169,9 @@ seconds. Each run also cross-checks the case against all your others and refresh
   cases) show as suggestions. You tick them yourself. The score is a reason to slow down, not proof.
 - **On a phone**: sections fold into rows with a count of what needs a look. Tap one to open it;
   links into a section open it for you.
+
+  <img src="screenshots/phone.png" width="280" alt="The case page on a phone, with sections folded into rows">
+
 - **Notes**, **Export review** (JSON), **Print / PDF**.
 
 ## The overview

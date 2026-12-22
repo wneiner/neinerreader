@@ -155,7 +155,14 @@ details.pattern > summary .n { margin-left: auto; color: var(--muted); font-weig
 @media (max-width: 640px) {
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .two, .linked { grid-template-columns: 1fr; }
-  .summary { grid-template-columns: 1fr; }
+  .summary { grid-template-columns: auto minmax(0, 1fr); gap: 0 var(--s4); padding: var(--s5); }
+  .summary > div:nth-child(2) { display: contents; }
+  .summary > div:nth-child(2) > * { grid-column: 1 / -1; }
+  .summary .gauge { grid-row: 1 / span 2; width: 60px; height: 60px; }
+  .summary .gauge span { width: 46px; height: 46px; font-size: 18px; }
+  .summary #verdict, .summary #verdict-sub { grid-column: 2; }
+  .summary #verdict { align-self: end; }
+  .summary .do { margin-top: var(--s4); }
   .timeline li { grid-template-columns: 1fr; gap: 0; }
   .photo .frames { max-height: 300px; }
   .seg.scroll { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; } .seg.scroll > button { flex: none; }
@@ -177,7 +184,7 @@ button.fold { display: none; }
   .foldable > header button.fold { display: grid; place-items: center; position: absolute; inset: -18px -18px -18px auto; width: 100%; width: calc(100% + 36px); min-height: 0;
     border: 0; background: none; justify-content: end; padding: 0 20px; border-radius: var(--r-lg); font-size: 16px; color: var(--muted); }
   .folded > header { margin-bottom: 0; }
-  .folded > header .hint, .foldable:not(.folded) > header .sum { display: none; }
+  .folded > header .hint:not(.sum), .foldable:not(.folded) > header .sum { display: none; }
   .folded > :not(header) { display: none; }
 }
 @media screen and (min-width: 641px) { .sum { display: none; } }
@@ -204,7 +211,7 @@ button.fold { display: none; }
 
   <main>
   <section class="card summary" id="summary-card" aria-labelledby="verdict">
-    <div class="gauge" id="gauge" data-tip="The total of the boxes you ticked in the red-flag checklist"><span id="score">0</span></div>
+    <div class="gauge" id="gauge" data-tip="The total of the boxes you ticked in the red-flag checklist"><span id="score">–</span></div>
     <div>
       <h2 class="verdict" id="verdict"></h2>
       <div class="hint" id="verdict-sub"></div>
@@ -375,7 +382,7 @@ const DATA = /*__CATFISH_DATA__*/null;
 
   // ---------- header
   $("title").textContent = C.title || C.id || "Untitled case";
-  $("meta").textContent = [C.platform && "Met on " + C.platform, C.created && "Opened " + fmtDay(C.created), D.generated && "Checks last run " + fmtDateTime(D.generated)].filter(Boolean).join(" · ");
+  $("meta").textContent = [C.platform && "Met on " + C.platform, C.created && "Opened " + fmtDay(C.created), (C.updated || C.created) && "Last run " + fmtDateTime(C.updated || C.created)].filter(Boolean).join(" · ");
   const chipDefs = [["Name", C.name], ["Job", [C.occupation, C.employer].filter(Boolean).join(" at ")], ...(C.usernames || []).map((u) => ["User", "@" + u]),
     ["Email", C.email], ["Phone", C.phone], ["Location", C.location]];
   for (const [k, v] of chipDefs) if (v) $("chips").append(el("span", { class: "chip" }, el("b", { text: k }), v, ["User", "Email", "Phone"].includes(k) ? copyBtn(v.replace(/^@/, ""), k.toLowerCase()) : null));
@@ -452,11 +459,12 @@ const DATA = /*__CATFISH_DATA__*/null;
     if (gaps.length && v.key === "none" && !pending.length) v.sub = "Nothing stood out, but some checks didn't get an answer. This is not an all-clear.";
     if (gaps.length && v.key === "low") Object.assign(v, { level: "info", sub: "Nothing strong so far, but some checks didn't get an answer. Keep verifying." });
     $("summary-card").dataset.level = v.level;
-    $("score").textContent = s;
+    const shown = ticked.length ? s : "–";   // a 0 before anything is reviewed would read as a clean result
+    $("score").textContent = shown;
     $("verdict").textContent = v.label;
     $("verdict-sub").textContent = v.sub;
     $("gauge").style.setProperty("--pct", Math.max(0, Math.min(100, (s / maxScore) * 220)));
-    const k = $("kpi-score"); if (k) { k.textContent = s; k.parentNode.classList.toggle("alert", v.level === "bad"); }
+    const k = $("kpi-score"); if (k) { k.textContent = shown; k.parentNode.classList.toggle("alert", v.level === "bad"); }
     const ks = $("kpi-score-sub"); if (ks) ks.textContent = v.label;
     const act = $("summary-actions"); act.textContent = "";
     if (pending.length) act.append(el("a", { class: "btn sm", href: "#checklist-card", text: "Review " + plural(pending.length, "suggestion") }),
@@ -497,7 +505,7 @@ const DATA = /*__CATFISH_DATA__*/null;
     kpi("Email", email ? (email.probe_ran && (email.services.length || email.reach === "ok") ? plural(email.services.length, "site") : email.probe_ran ? "Unclear" : "Checked") : "–", email ? (email.probe_ran && email.reach !== "ok" ? "Many sites didn't answer" : email.probe_ran ? "where the address has an account" : "Site check not run") : "No email given", { card: "contact-card", small: true, alert: hasLevel([email], "bad") }),
     kpi("Phone", phone ? (phone.parsed || phone.twilio ? phone.type : "Not readable") : "–", phone ? ([phone.region, phone.carrier].filter(Boolean).join(" · ") || "No carrier data") : "No phone given", { small: true, alert: isVoip, card: "contact-card" }),
     kpi("Linked cases", String(linked.length), linked.length ? "Share evidence with this one" : "Compared with " + plural(D.other_cases || 0, "other case"), { alert: linked.length > 0, card: linked.length ? "linked-card" : "summary-card" }),
-    kpi("Your score", "0", "", { id: "kpi-score", subId: "kpi-score-sub", card: "checklist-card" }),
+    kpi("Your score", "–", "", { id: "kpi-score", subId: "kpi-score-sub", card: "checklist-card" }),
   );
 
   // ---------- linked cases
@@ -941,6 +949,7 @@ const DATA = /*__CATFISH_DATA__*/null;
       const head = card.querySelector(":scope > header");
       if (!head || ["linked-card", "cross-card"].includes(card.id)) continue;
       const bad = card.querySelectorAll(".flag.bad").length, warn = card.querySelectorAll(".flag.warn").length;
+      if (!bad && !warn && card.querySelector(".empty")) head.append(el("span", { class: "sum hint xs", text: "Nothing here yet" }));
       if (bad || warn) head.append(el("span", { class: "sum" }, badge(bad ? "bad" : "warn", bad ? bad + " serious" : warn + " to check")));
       const b = el("button", { type: "button", class: "fold no-print", "aria-label": card.querySelector("h2").textContent });
       b.addEventListener("click", () => setFold(card, !card.classList.contains("folded")));
