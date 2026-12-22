@@ -181,7 +181,9 @@ seconds. Each run also cross-checks the case against all your others and refresh
 
   <img src="screenshots/phone.png" width="280" alt="The case page on a phone, with sections folded into rows">
 
-- **Notes**, **Export review** (JSON), **Print / PDF**.
+- **Notes** and **Export review** (JSON).
+- **Print / PDF** makes a report you can hand to a bank, the app or the police: the verdict, what you
+  ticked and your notes first, then the evidence and file fingerprints. Search links and buttons stay out.
 
 ## The overview
 

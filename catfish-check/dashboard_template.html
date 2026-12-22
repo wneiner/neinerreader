@@ -189,7 +189,19 @@ button.fold { display: none; }
 }
 @media screen and (min-width: 641px) { .sum { display: none; } }
 @media print { .sum { display: none; } }
-@media print { .layout { grid-template-columns: 1fr; } aside { position: static; max-height: none; overflow: visible; } }
+/* on paper: a short report. Your review comes right after the summary; buttons, search links and tool logs stay on screen */
+@media print {
+  .layout { display: block; } .main { display: block; } .layout > *, .main > * { margin-bottom: var(--s6); }
+  .layout { display: flex; flex-direction: column; align-items: stretch; } .layout > * { width: 100%; } aside { order: -1; display: block; position: static; max-height: none; overflow: visible; } aside > * { margin-bottom: var(--s6); }
+  .kpis, .howto, .search-row, .pill-links, .photo select, #notes, #reset, #erase, #saved, .check .auto a, .check input, .linked .btn, .divider, .two > .unused { display: none !important; }
+  .check:not(.on) { display: none; }
+  .photos { display: block; } .photo { display: grid; grid-template-columns: 130px minmax(0, 1fr); margin-bottom: var(--s4); }   /* one per row, so a photo never splits across pages */
+  .photo .frames { grid-template-columns: 1fr; background: none; } .photo .frames:not(.single) .frame:nth-child(2), .photo .frame .tag { display: none; } .photo .frame { aspect-ratio: 4 / 5; }
+  .accts td:nth-child(2) div, #evidence td:last-child { white-space: nowrap; }
+  .summary { grid-template-columns: auto minmax(0, 1fr); }
+  #print-notes { white-space: pre-wrap; }
+  .viz-head, .bars { break-after: avoid; } .bars { break-inside: avoid; }
+}
 </style>
 </head>
 <body>
@@ -290,7 +302,7 @@ button.fold { display: none; }
         <section class="card" aria-labelledby="phone-h"><header><h2 id="phone-h">Phone</h2><span id="phone-src" class="hint"></span></header><div id="phone"></div></section>
       </div>
 
-      <section class="card" id="links-card">
+      <section class="card no-print" id="links-card">
         <header><h2>Quick searches</h2><span class="hint">Ready-made searches. Each opens in a new tab; nothing is sent from this page on its own.</span></header>
         <div class="link-groups" id="links"></div>
         <details class="more" id="advanced" hidden style="margin-top:14px">
@@ -303,10 +315,10 @@ button.fold { display: none; }
       <section class="card" id="evidence-card">
         <details>
           <summary>Evidence fingerprints &amp; run log</summary>
-          <h3>Tool runs</h3>
-          <div class="table-wrap" style="margin-bottom:16px"><table aria-label="Tool runs"><thead><tr><th scope="col">Tool</th><th scope="col">Status</th><th scope="col">Time</th><th scope="col">Detail</th></tr></thead><tbody id="log"></tbody></table></div>
-          <h3>Online lookups</h3>
-          <div class="table-wrap" style="margin-bottom:16px"><table aria-label="Online lookups"><thead><tr><th scope="col">Lookup</th><th scope="col">Status</th><th scope="col">Time</th><th scope="col">Detail</th></tr></thead><tbody id="lookups"></tbody></table></div>
+          <h3 class="no-print">Tool runs</h3>
+          <div class="table-wrap no-print" style="margin-bottom:16px"><table aria-label="Tool runs"><thead><tr><th scope="col">Tool</th><th scope="col">Status</th><th scope="col">Time</th><th scope="col">Detail</th></tr></thead><tbody id="log"></tbody></table></div>
+          <h3 class="no-print">Online lookups</h3>
+          <div class="table-wrap no-print" style="margin-bottom:16px"><table aria-label="Online lookups"><thead><tr><th scope="col">Lookup</th><th scope="col">Status</th><th scope="col">Time</th><th scope="col">Detail</th></tr></thead><tbody id="lookups"></tbody></table></div>
           <h3>SHA-256 fingerprints (also saved in evidence/sha256.txt)</h3>
           <div class="table-wrap"><table aria-label="File fingerprints"><thead><tr><th scope="col">File</th><th scope="col">SHA-256</th><th scope="col">Size</th></tr></thead><tbody id="evidence"></tbody></table></div>
         </details>
@@ -316,11 +328,13 @@ button.fold { display: none; }
     <aside aria-label="Your review">
       <section class="card" id="checklist-card">
         <header><h2>Red-flag checklist</h2><button type="button" class="sm" id="reset">Reset</button></header>
-        <p class="hint" style="margin:0 0 10px">Tick what is true. Items marked "Suggested" were spotted by the checks; open the evidence before you agree.</p>
+        <p class="hint no-print" style="margin:0 0 10px">Tick what is true. Items marked "Suggested" were spotted by the checks; open the evidence before you agree.</p>
         <div class="checks" id="checks"></div>
+        <p class="print-only hint" id="print-none">Nothing has been ticked yet, so there is no score.</p>
       </section>
       <section class="card">
         <header><h2 id="notes-h">Notes</h2><span class="saved" id="saved"></span></header>
+        <div class="print-only" id="print-notes"></div>
         <button type="button" class="sm" id="erase" style="margin-bottom:8px" data-tip="Removes what you typed and ticked on this page from this browser">Erase my ticks and notes</button>
         <textarea id="notes" aria-labelledby="notes-h" placeholder="Timeline, what they told you, what didn't add up..."></textarea>
       </section>
@@ -341,6 +355,15 @@ const DATA = /*__CATFISH_DATA__*/null;
   const C = D.case || {};
   initTheme($("theme"));
   $("print").addEventListener("click", () => window.print());
+  // Things that are controls on screen have to become words on paper.
+  addEventListener("beforeprint", () => {
+    $("print-notes").textContent = $("notes").value.trim() || "No notes.";
+    $("print-none").hidden = CHECKS.some((c) => state.checks[c.id]);
+    document.querySelectorAll(".photo select").forEach((s) => {
+      const line = s.nextElementSibling && s.nextElementSibling.matches(".print-only") ? s.nextElementSibling : s.parentNode.insertBefore(el("p", { class: "print-only hint", style: "margin:0" }), s.nextSibling);
+      line.textContent = "Image search: " + s.options[s.selectedIndex].text.toLowerCase();
+    });
+  });
 
   // ---------- per-viewer state. Keyed by case id and creation time, so a new case that reuses a name starts clean.
   const KEY = (C.id || "case");
@@ -420,6 +443,7 @@ const DATA = /*__CATFISH_DATA__*/null;
       for (const c of CHECKS) {
         const p = checkParts[c.id], hint = c.auto && c.auto();
         p.input.checked = !!state.checks[c.id];
+        p.input.parentNode.classList.toggle("on", p.input.checked);
         p.hint.hidden = !hint;
         if (hint) { p.lead.textContent = (p.input.checked ? "Found: " : "Suggested: ") + hint.text + ". "; p.link.href = "#" + hint.card; }
       }
@@ -521,7 +545,7 @@ const DATA = /*__CATFISH_DATA__*/null;
           el("div", { class: "who" }, l.title, l.platform ? el("span", { class: "hint", text: " · " + l.platform }) : null),
           el("ul", null, l.matches.map((m) => el("li", null,
             badge(m.strength === "strong" ? "bad" : "warn", KIND[m.kind] || m.kind, m.strength === "strong" ? "Strong evidence the cases are connected" : "Suggestive, not conclusive"),
-            el("span", null, m.text, m.a ? [" ", el("a", { href: "#photo-" + encodeURIComponent(m.a), text: "this photo" }), " · ", el("a", { href: l.href + "#photo-" + encodeURIComponent(m.b), text: "theirs" })] : null))))),
+            el("span", null, m.text, m.a ? el("span", { class: "no-print" }, " ", el("a", { href: "#photo-" + encodeURIComponent(m.a), text: "this photo" }), " · ", el("a", { href: l.href + "#photo-" + encodeURIComponent(m.b), text: "theirs" })) : null))))),
         el("a", { class: "btn sm", href: l.href + "#linked-card", text: "Open case →" })));
     }
   }
@@ -554,20 +578,20 @@ const DATA = /*__CATFISH_DATA__*/null;
       const card = el("div", { class: "photo" + (status === "match" || status === "stock" ? " status-match" : status === "clean" ? " status-clean" : ""), id: "photo-" + encodeURIComponent(im.file) });
       const src = im.url ? safeUrl(im.thumb) : im.thumb;
       const b = AI_BADGE[im.ai_level];
-      const img = (cls, alt) => src ? el("img", { src, alt, class: cls, loading: "lazy", decoding: "async", referrerpolicy: "no-referrer",
+      const img = (cls, alt) => src ? el("img", { src, alt, class: cls, loading: images.length > 40 ? "lazy" : "eager", decoding: "async", referrerpolicy: "no-referrer",
         onerror: (e) => e.target.replaceWith(el("div", { class: "empty", style: "height:100%;display:grid;place-items:center;border-radius:0", text: "Preview unavailable" })) }) : null;
       const frames = el("div", { class: "frames" + (im.flipped ? "" : " single") },
         el("div", { class: "frame" }, img("", im.file), el("span", { class: "tag", text: ORIGIN[im.origin] || "original" }), b ? el("span", { class: "badge ai-tag " + b[0], "data-tip": b[2], text: b[1] }) : null),
         im.flipped ? el("div", { class: "frame" }, img("mirror", "Mirrored copy of " + im.file), el("span", { class: "tag", "data-tip": "A flipped copy. Scammers flip stolen photos so image search misses them", text: "mirrored" })) : null);
       const body = el("div", { class: "body" });
       body.append(el("div", { class: "name" }, el("span", { text: im.file }), el("span", { class: "hint xs", text: fmtBytes(im.bytes) })));
-      if (linkedBy[im.file]) body.append(el("div", { class: "flag bad" }, el("span", null, "This photo also appears in your case \"" + linkedBy[im.file].title + "\". ", el("a", { href: linkedBy[im.file].href, text: "Show it there" }))));
+      if (linkedBy[im.file]) body.append(el("div", { class: "flag bad" }, el("span", null, "This photo also appears in your case \"" + linkedBy[im.file].title + "\". ", el("a", { class: "no-print", href: linkedBy[im.file].href, text: "Show it there" }))));
       if (im.exif.length) body.append(el("details", { class: "more" }, el("summary", { "data-tip": "Details the camera or editing app saved inside the photo file", text: "Details saved in the file (" + im.exif.length + ")" }), factList(im.exif)));
       if (im.flags.length) body.append(signalList(im.flags));
 
       if (im.ai && im.ai.length) {
         const model = im.ai.find((s) => s.model_pct != null);
-        const det = el("details", { class: "more", open: im.ai_level !== "info" }, el("summary", { text: "AI-generated check" }));
+        const det = el("details", { class: "more" + (im.ai_level === "info" ? " no-print" : ""), open: im.ai_level !== "info" }, el("summary", { text: "AI-generated check" }));
         if (model) det.append(el("div", { class: "hint xs", "data-tip": "An automated estimate from a detector model. It misses newer generators and sometimes flags filtered real photos" },
           "Detector model" + (D.ai_model ? " (" + D.ai_model + ")" : "") + ": " + model.model_pct + "%",
           el("div", { class: "meter" }, el("i", { style: "width:" + model.model_pct + "%;background:var(--" + (model.model_pct >= 60 ? "warn" : "info") + ")" }))));
@@ -691,7 +715,7 @@ const DATA = /*__CATFISH_DATA__*/null;
     $("accounts").append(el("div", { class: "sub-title", text: "Profile details" }), el("div", { class: "items" },
       profiles.map((p) => el("div", { class: "item " + levelOf(p.signals) },
         el("div", { class: "head" }, el("span", { class: "title" }, p.platform + " · ", extLink(p.url, "@" + p.handle)),
-          p.image && images.some((im) => im.file === p.image) ? el("a", { class: "badge info", href: "#photo-" + encodeURIComponent(p.image), "data-tip": "Its profile picture was saved to the photos above, so you can search it too", text: "Photo saved ↑" }) : null),
+          p.image && images.some((im) => im.file === p.image) ? el("a", { class: "badge info no-print", href: "#photo-" + encodeURIComponent(p.image), "data-tip": "Its profile picture was saved to the photos above, so you can search it too", text: "Photo saved ↑" }) : null),
         factList(p.facts), signalList(p.signals, "margin-top:8px"))),
       pw.map((w) => el("div", { class: "item" }, el("div", { class: "head" }, el("span", { class: "title", text: "Dating profile history" })),
         el("p", { class: "detail", text: w.first ? "First saved by the Wayback Machine on " + fmtDay(w.first) + " (" + w.age + ")." : "The Wayback Machine has never saved this profile. That is normal for app profiles." }),
@@ -733,7 +757,7 @@ const DATA = /*__CATFISH_DATA__*/null;
     const bars = el("div", { class: "bars", role: "group" });
     const axis = el("div", { class: "axis", "aria-hidden": "true" }, Array.from({ length: 24 }, (_, h) => el("span", { text: h % 3 === 0 ? String(h).padStart(2, "0") : "" })));
     const tbody = el("tbody");
-    const table = el("details", { class: "more", style: "margin-top:8px" }, el("summary", { text: "Show as a table" }),
+    const table = el("details", { class: "more no-print", style: "margin-top:8px" }, el("summary", { text: "Show as a table" }),
       el("div", { class: "table-wrap", style: "margin-top:8px" }, el("table", { "aria-label": "Messages by hour" }, el("thead", null, el("tr", null, el("th", { scope: "col", text: "Hour" }), el("th", { scope: "col", text: "Messages" }))), tbody)));
     function draw() {
       const data = mode === "theirs" ? hours.theirs : hours.mine;
@@ -806,13 +830,13 @@ const DATA = /*__CATFISH_DATA__*/null;
     const kinds = [["links", "Links"], ["wallets", "Crypto wallets"], ["emails", "Email addresses"], ["phones", "Phone numbers"], ["ibans", "Bank accounts"]].filter(([k]) => (found[k] || []).length);
     if (kinds.length) {
       box.append(el("div", { class: "sub-title", text: "Things they wrote in the chat" }),
-        el("p", { class: "hint", style: "margin:0 0 8px" }, "Links and wallets are checked automatically under ", el("a", { href: "#sent-card", text: "what they sent" }), ". 'Check it' copies the command that looks up an email or number."),
+        el("p", { class: "hint no-print", style: "margin:0 0 8px" }, "Links and wallets are checked automatically under ", el("a", { href: "#sent-card", text: "what they sent" }), ". 'Check it' copies the command that looks up an email or number."),
         el("dl", { class: "kv" }, kinds.flatMap(([k, label]) => [el("dt", { text: label }), el("dd", null, found[k].map((x) => el("div", { class: "mono" }, x.value, " ", copyBtn(x.value, label.toLowerCase()), checkBtn(k, x.value), el("span", { class: "hint xs", text: x.at ? "  " + fmtDay(x.at) : "" }))))])));
     }
     if (chat.scripts.length) {
-      box.append(el("div", { class: "sub-title", text: "Search for reused scripts" }),
-        el("p", { class: "hint", style: "margin:0 0 8px", text: "Scammers copy and paste. One of these sentences turning up word for word on a scam-report site is strong evidence the text is a reused script." }),
-        el("div", { class: "items" }, chat.scripts.map((sc) => el("div", { class: "item" }, el("div", { style: "font-size:13px;margin-bottom:6px", text: "“" + sc.text + "”" }), pills([{ label: "Search for this exact sentence", url: sc.url }])))));
+      box.append(el("div", { class: "sub-title no-print", text: "Search for reused scripts" }),
+        el("p", { class: "hint no-print", style: "margin:0 0 8px", text: "Scammers copy and paste. One of these sentences turning up word for word on a scam-report site is strong evidence the text is a reused script." }),
+        el("div", { class: "items no-print" }, chat.scripts.map((sc) => el("div", { class: "item" }, el("div", { style: "font-size:13px;margin-bottom:6px", text: "“" + sc.text + "”" }), pills([{ label: "Search for this exact sentence", url: sc.url }])))));
     }
   }
 

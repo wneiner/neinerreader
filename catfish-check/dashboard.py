@@ -13,6 +13,7 @@ are skipped.
 """
 
 import csv
+import functools
 import glob
 import hashlib
 import json
@@ -142,14 +143,20 @@ def dhash_pair(im, n=16):
 
 
 def hamming(a, b):
-    return bin(int(a, 16) ^ int(b, 16)).count("1")
+    return bin(_bits(a) ^ _bits(b)).count("1")
 
 
+@functools.lru_cache(maxsize=None)   # comparing every case with every other asks for the same few hashes over and over
+def _bits(h):
+    return int(h, 16)
+
+
+@functools.lru_cache(maxsize=None)
 def usable_hash(h):
     """False for hashes of near-blank or flat images, which sit close to every other flat image."""
     if not h:
         return False
-    ones = bin(int(h, 16)).count("1")
+    ones = bin(_bits(h)).count("1")
     return DHASH_FLAT <= ones <= len(h) * 4 - DHASH_FLAT
 
 

@@ -185,5 +185,5 @@ function glossarize(root) {
 })();
 
 // Closed sections are opened for printing, so the printout is complete.
-addEventListener("beforeprint", () => document.querySelectorAll("details:not([open])").forEach((d) => { d.open = true; d.dataset.printOpened = "1"; }));
+addEventListener("beforeprint", () => document.querySelectorAll("details:not([open])").forEach((d) => { if (d.closest(".no-print")) return; d.open = true; d.dataset.printOpened = "1"; }));
 addEventListener("afterprint", () => document.querySelectorAll("details[data-print-opened]").forEach((d) => { d.open = false; delete d.dataset.printOpened; }));

@@ -42,6 +42,8 @@ a { color: var(--accent); }
 
 .example { background: var(--accent-soft); border: 1px solid var(--accent); border-radius: var(--r-md); padding: var(--s4) var(--s5); margin-bottom: var(--s5); font-size: var(--fs-md); }
 
+.print-only { display: none; }
+
 /* header */
 .top { display: flex; flex-wrap: wrap; gap: var(--s4) 24px; align-items: flex-start; justify-content: space-between; margin-bottom: 18px; }
 .top > * { min-width: 0; }
@@ -163,7 +165,11 @@ details[open] > summary { margin-bottom: var(--s3); }
     --warn-soft: #fcf0d9; --bad: #bf3128; --bad-soft: #fbe6e4; --info: #52606f; --info-soft: #eceff3; --series-1: #2a78d6; color-scheme: light; }
   .bar, .badge, .flag, .meter > i, .gauge { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .no-print, .actions, .toolbar, .seg, .jump, .crumb, #tip, .toast, button.icon, .star { display: none !important; }
-  .card, .kpi { box-shadow: none; break-inside: avoid; }
+  .card, .kpi { box-shadow: none; }
+  .item, .flag, .photo, .linked, blockquote, tr, .check, .timeline li, .viz { break-inside: avoid; }
+  h2, h3, .sub-title, .card > header { break-after: avoid; }
   .table-wrap { max-height: none; overflow: visible; }
   a.ext::after { content: none; }
+  a { color: inherit; text-decoration: none; }
+  .print-only { display: block; }
 }
