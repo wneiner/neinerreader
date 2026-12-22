@@ -34,6 +34,9 @@ warn()  { printf '  %s!%s %s\n' "$c_yellow" "$c_off" "$*" >&2; }
 die()   { printf '%serror:%s %s\n' "$c_red" "$c_off" "$*" >&2; exit 1; }
 have()  { command -v "$1" >/dev/null 2>&1; }
 
+# Being on the PATH isn't enough: a Python upgrade leaves these tools installed but unable to start.
+runs() { timeout 60 "$1" --help >/dev/null 2>&1; }
+
 is_wsl() { grep -qi microsoft /proc/version 2>/dev/null; }
 
 # Tool versions whose output format the parsers were checked against.
@@ -129,9 +132,13 @@ cmd_setup() {
   esac
 
   info "Installing system packages (needs sudo)"
-  sudo apt-get update -qq || die "apt-get update failed"
-  sudo apt-get install -y -qq python3 python3-venv python3-pip pipx \
-    libimage-exiftool-perl jq ca-certificates curl ffmpeg || die "apt-get install failed"
+  have apt-get || die "setup needs a Debian or Ubuntu system (apt-get wasn't found)"
+  mkdir -p "$TOOLS_HOME"
+  local log="$TOOLS_HOME/setup.log"; : >"$log"
+  sudo -v || die "setup needs your Linux password to install packages"
+  sudo apt-get update -qq >>"$log" 2>&1 || { tail -n 5 "$log" >&2; die "couldn't refresh the package list. Check your internet connection, then run setup again (full log: $log)"; }
+  sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 python3-venv python3-pip pipx \
+    libimage-exiftool-perl jq ca-certificates curl ffmpeg >>"$log" 2>&1 || { tail -n 5 "$log" >&2; die "installing packages failed (full log: $log)"; }
   if is_wsl && ! have wslview; then
     sudo apt-get install -y -qq wslu >/dev/null 2>&1 || warn "wslu not installed; will fall back to explorer.exe"
   fi
@@ -142,20 +149,20 @@ cmd_setup() {
   installed="$(pipx list --short 2>/dev/null)"
   for pkg in $PINNED_TOOLS; do
     name="${pkg%%==*}"
-    if grep -qx "$name ${pkg##*==}" <<<"$installed"; then
+    if grep -qx "$name ${pkg##*==}" <<<"$installed" && runs "${name%-project}"; then
       ok "$name ${pkg##*==} already installed"
       continue
     fi
     info "Installing $name ${pkg##*==}"
-    if pipx install --force "$pkg" >/dev/null 2>&1; then
+    if pipx install --force "$pkg" >>"$log" 2>&1 && runs "${name%-project}"; then
       ok "$name"
     else
-      warn "$name failed to install; that check will be skipped (try: pipx install $pkg)"
+      warn "$name failed to install; that check will be skipped (details in $log)"
     fi
   done
 
   info "Creating helper venv at $VENV"
-  mkdir -p "$TOOLS_HOME"
+  [[ -d "$VENV" ]] && ! runs "$VENV/bin/python" && rm -rf "$VENV"   # left behind by an older Python
   python3 -m venv "$VENV" || die "could not create venv"
   "$VENV/bin/pip" install -q --upgrade pip
   "$VENV/bin/pip" install -q -r "$SCRIPT_DIR/requirements.txt" || die "installing pillow and phonenumbers failed"
@@ -173,7 +180,7 @@ cmd_setup() {
   echo
   cmd_doctor
   echo
-  info "Done. Open a new terminal (so PATH picks up ~/.local/bin), then start a check with:"
+  info "Done. Start a check with:"
   echo "    $SELF"
 }
 
@@ -181,9 +188,13 @@ cmd_doctor() {
   info "Tool check"
   local t
   for t in sherlock maigret holehe socialscan exiftool ffmpeg jq curl python3; do
-    if have "$t"; then ok "$t"; else warn "$t missing"; fi
+    if ! have "$t"; then warn "$t missing (run setup)"
+    elif [[ " sherlock maigret holehe socialscan " == *" $t "* ]] && ! runs "$t"; then warn "$t is installed but doesn't start (run setup again to repair it)"
+    else ok "$t"; fi
   done
-  if [[ -x "$VENV/bin/python" ]]; then ok "helper venv"; else warn "helper venv missing (run setup)"; fi
+  if [[ ! -x "$VENV/bin/python" ]]; then warn "helper venv missing (run setup)"
+  elif ! "$VENV/bin/python" -c "import PIL, phonenumbers" 2>/dev/null; then warn "helper venv is damaged (run setup again to repair it)"
+  else ok "helper venv"; fi
   if [[ -x "$VENV/bin/python" ]] && "$VENV/bin/python" -c "import transformers, torch" 2>/dev/null; then
     ok "AI detector model support"
   else
@@ -245,8 +256,8 @@ slugify() {
 to_linux_path() {
   local p="$1"
   p="${p%\"}"; p="${p#\"}"
-  if [[ "$p" =~ ^[A-Za-z]:[\\/] ]] && have wslpath; then
-    wslpath -u "$p"
+  if [[ "$p" =~ ^([A-Za-z]:[\\/]|\\\\) ]] && have wslpath; then
+    wslpath -u "$p" 2>/dev/null || printf '%s' "$p"
   else
     printf '%s' "${p/#\~/$HOME}"
   fi

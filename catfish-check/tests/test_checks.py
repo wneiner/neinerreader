@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
+import warnings
 import zipfile
 from datetime import datetime, timedelta
 
@@ -730,6 +731,23 @@ class PhotoPlaces(unittest.TestCase):
         self.assertEqual(self.places(self.LAGOS, self.LAGOS, location="Springfield"), [])
 
 
+class Files(unittest.TestCase):
+    ROOT = os.path.dirname(HERE)
+
+    def test_linux_line_endings(self):
+        with open(os.path.join(self.ROOT, "catfish-check.sh"), "rb") as f:
+            self.assertNotIn(b"\r", f.read())
+        with open(os.path.join(self.ROOT, ".gitattributes")) as f:
+            self.assertIn("eol=lf", f.read())
+
+    def test_python_files_compile_without_warnings(self):
+        for name in os.listdir(self.ROOT):
+            if name.endswith(".py"):
+                with open(os.path.join(self.ROOT, name), encoding="utf-8") as f, warnings.catch_warnings():
+                    warnings.simplefilter("error")
+                    compile(f.read(), name, "exec")
+
+
 class Wording(unittest.TestCase):
     def test_countries_read_naturally(self):
         self.assertEqual([common.the_country(c) for c in ("US", "GB", "NG", "")], ["the United States", "the United Kingdom", "Nigeria", ""])
@@ -808,6 +826,17 @@ class Script(unittest.TestCase):
         self.assertIn("damaged", self.sh("run", "bad", "--offline", "--no-open").stderr)
         self.assertEqual(self.sh("compare", "--no-open").returncode, 0)
         self.assertIn("damaged", self.sh("list").stdout)
+
+    def test_a_tool_that_no_longer_starts_is_reported(self):
+        bin_dir = os.path.join(self.tmp.name, ".local", "bin")   # first on the script's PATH
+        os.makedirs(bin_dir)
+        for name, code in (("holehe", 1), ("socialscan", 0)):
+            with open(os.path.join(bin_dir, name), "w") as f:
+                f.write(f"#!/bin/sh\nexit {code}\n")
+            os.chmod(os.path.join(bin_dir, name), 0o755)
+        r = self.sh("doctor")
+        self.assertIn("holehe is installed but doesn't start", r.stderr)
+        self.assertIn("✓ socialscan", r.stdout)
 
     def test_names_in_other_alphabets(self):
         self.assertEqual(self.sh("run", "Марк", "--offline", "--no-open").returncode, 0)

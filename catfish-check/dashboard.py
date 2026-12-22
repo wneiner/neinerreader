@@ -98,7 +98,7 @@ _WIN_BASE = {}
 
 
 def win_path(path):
-    """Windows-visible path (\\wsl.localhost\...) so it can be pasted into upload dialogs.
+    """The path as Windows sees it, starting with wsl.localhost, so it can be pasted into upload dialogs.
     wslpath is called once per folder; the rest is string work."""
     folder, name = os.path.split(path)
     if folder not in _WIN_BASE:

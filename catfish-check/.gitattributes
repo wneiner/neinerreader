@@ -1,0 +1,3 @@
+# Windows checkouts must keep Linux line endings, or bash cannot run the script.
+* text=auto eol=lf
+*.png binary

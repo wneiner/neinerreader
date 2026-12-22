@@ -53,7 +53,8 @@ chmod +x catfish-check.sh
 ./catfish-check.sh doctor             # shows what's installed
 ```
 
-Open a new terminal after setup so `~/.local/bin` is on your PATH.
+Setup takes a minute or two and asks for your Linux password once. If a tool stops working later
+(a Python upgrade can do that), `doctor` says which one and running `setup` again repairs it.
 
 ### Twilio Lookup (optional)
 
@@ -225,7 +226,7 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 python3 -m unittest discover -s tests
 ```
 
-83 tests cover the offline logic directly, every online service through canned responses in
+86 tests cover the offline logic directly, every online service through canned responses in
 `tests/mock_services.py`, and regression cases for false positives (innocent chat messages,
 accented names, foreign phone numbers, common job titles). They don't prove the live services still answer in that format.
 
