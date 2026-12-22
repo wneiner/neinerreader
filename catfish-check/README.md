@@ -75,7 +75,23 @@ lookup costs about $0.008 for line type plus $0.01 for caller name.
 
 ## Use
 
-The easy way is guided mode. It asks a few questions, runs the check, and shows the command it
+The easiest way is the page in your browser:
+
+```bash
+./catfish-check.sh app
+```
+
+![The start page](screenshots/app.png)
+
+Drop in photos, paste the chat, press Start and watch it run. When it's done, the results open in
+the same tab. Keep the terminal window open while you use it; Ctrl-C closes it.
+
+The page is served by your own computer and nothing else can reach it. The address it prints has a
+one-time key in it, so other websites and other users of the computer can't open your cases. Ticks
+and notes are stored by your browser per address, so those you make here are separate from ones on
+a dashboard you opened as a file.
+
+Guided mode asks the same things in the terminal. It asks a few questions, runs the check, and shows the command it
 used so you can repeat it:
 
 ```bash
@@ -242,7 +258,7 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 python3 -m unittest discover -s tests
 ```
 
-95 tests cover the offline logic directly, every online service through canned responses in
+100 tests cover the offline logic directly, every online service through canned responses in
 `tests/mock_services.py`, and regression cases for false positives (innocent chat messages,
 accented names, foreign phone numbers, common job titles). They don't prove the live services still answer in that format.
 

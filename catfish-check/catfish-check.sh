@@ -2,6 +2,7 @@
 # catfish-check: free, consent-based dating-profile verification toolkit for WSL / Linux.
 #
 #   ./catfish-check.sh                   guided mode: answers a few questions, then runs the check
+#   ./catfish-check.sh app               the same from a page in your browser: drop in photos, paste the chat
 #   ./catfish-check.sh setup [--with-ai] install the tools (run this once)
 #   ./catfish-check.sh run NAME [flags]  check a profile, or add to a case you already have
 #   ./catfish-check.sh demo              see a finished, made-up example (no setup or internet needed)
@@ -49,7 +50,7 @@ RUN_FLAGS="--case --username --variants --email --phone --region --name --locati
 --email-headers --chat --chat-them --chat-me --llm --offline --email-probe --twilio --ai-model --quick --refresh --remove --no-open"
 
 usage() {
-  sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
   cat <<'EOF'
 
 The basics (everything is optional except the case name):
@@ -182,7 +183,9 @@ cmd_setup() {
   echo
   cmd_doctor
   echo
-  info "Done. Start a check with:"
+  info "Done. Start a check in your browser:"
+  echo "    $SELF app"
+  echo "  or by answering questions here:"
   echo "    $SELF"
 }
 
@@ -935,6 +938,39 @@ cmd_delete() {
   echo "  On an SSD, deleted files can sometimes be recovered. Full-disk encryption is the real protection."
 }
 
+# Open a web address, in the Windows browser under WSL.
+open_url() {
+  if is_wsl; then
+    if have wslview && wslview "$1" >/dev/null 2>&1; then return; fi
+    if have explorer.exe; then explorer.exe "$1" >/dev/null 2>&1; return 0; fi
+  fi
+  if have xdg-open; then xdg-open "$1" >/dev/null 2>&1 & fi
+  return 0
+}
+
+# The same checks from a page in the browser. Only this computer can reach it.
+cmd_app() {
+  local no_open=0
+  case "${1:-}" in
+    -h|--help) echo "$SELF app [--no-open]   start checks from a page in your browser instead of typing. Stop it with Ctrl-C."; return ;;
+    --no-open) no_open=1 ;;
+    "") ;;
+    *) die "unknown option for app: $1 (try: $SELF app --help)" ;;
+  esac
+  [[ -x "$VENV/bin/python" ]] || have sherlock || have maigret || die "the tools aren't installed yet. Run this first: $SELF setup"
+  mkdir -p "$CASES_HOME"; chmod 700 "$CASES_HOME"
+  local url
+  exec 8< <(exec "$(report_python)" "$SCRIPT_DIR/app.py" "$CASES_HOME" "$SCRIPT_DIR/$(basename "$0")")
+  local server=$!
+  IFS= read -r url <&8 || die "the page could not be started"
+  info "Catfish Check is open at:"
+  echo "    $url"
+  echo "  Keep this window open while you use it. Press Ctrl-C to close it."
+  (( no_open )) || open_url "$url"
+  trap 'kill "$server" 2>/dev/null; echo; echo "Closed."; exit 0' INT TERM
+  while kill -0 "$server" 2>/dev/null; do sleep 0.5; done
+}
+
 # A finished example, built from made-up data in its own folder. Needs no setup and no internet.
 cmd_demo() {
   case "${1:-}" in
@@ -981,6 +1017,7 @@ case "${1:-}" in
   delete) shift; cmd_delete "$@" ;;
   list) shift; cmd_list ;;
   demo) shift; cmd_demo "$@" ;;
+  app) shift; cmd_app "$@" ;;
   -h|--help|help) usage ;;
   *) die "unknown command: $1. Run $SELF --help to see the commands" ;;
 esac

@@ -1,6 +1,7 @@
 """Run with:  python3 -m unittest discover -s tests   (from the catfish-check folder)"""
 
 import os
+import http.client
 import json
 import re
 import shutil
@@ -12,6 +13,7 @@ import unittest
 import warnings
 import zipfile
 from datetime import datetime, timedelta
+from urllib.parse import quote
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -691,6 +693,103 @@ class Demo(unittest.TestCase):
             with open(os.path.join(tmp, "documents", "a.pdf"), "w") as f:
                 f.write("%PDF-1.4\n1 0 obj << /Creator (Adobe Photoshop 24.1) /Author (Peter Lindqvist) >> endobj\n%%EOF")
             self.assertEqual(enrich.document_checks(tmp)[0]["author"], "Peter Lindqvist")
+
+
+@unittest.skipUnless(shutil.which("bash"), "needs bash")
+class LocalPage(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = os.path.join(self.tmp.name, "cases")
+        os.makedirs(os.path.join(self.home, "mark", "images"))
+        os.makedirs(os.path.join(self.home, "mark", "input"))
+        for rel, text in (("mark/dashboard.html", "DASH"), ("mark/case.json", '{"title": "Mark </script>"}'), ("mark/input/chat.txt", "PRIVATE"), ("mark/images/a.jpg", "PIC"),
+                          ("mark/images/x.html", "<script>"), ("overview.html", "ALL"), ("../outside.jpg", "OUT")):
+            with open(os.path.join(self.home, rel), "w") as f:
+                f.write(text)
+        os.symlink(os.path.join(self.tmp.name, "outside.jpg"), os.path.join(self.home, "mark", "images", "link.jpg"))
+        script = os.path.join(self.tmp.name, "fake.sh")
+        with open(script, "w") as f:   # says what it was given, and shows the uploaded files
+            f.write('#!/bin/bash\nprintf "ARG %s\\n" "$@"\nfor a in "$@"; do [ -d "$a" ] && ls "$a" | sed "s/^/FILE /"; [ -f "$a" ] && sed "s/^/TEXT /" "$a"; done\n'
+                    '[[ "$*" == *slow* ]] && sleep 30\necho "    /x/cases/mark/dashboard.html"\n')
+        os.chmod(script, 0o755)
+        self.proc = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(HERE), "app.py"), self.home, script, "0"], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(self.proc.stdout.close)
+        self.addCleanup(self.proc.wait)
+        self.addCleanup(self.proc.terminate)
+        self.url = self.proc.stdout.readline().strip()
+        self.port = int(re.search(r":(\d+)/", self.url).group(1))
+        status, headers, _ = self.ask("GET", "/" + self.url.split("/", 3)[3], cookie=None)
+        self.assertEqual(status, 303)
+        self.cookie = headers["Set-Cookie"].split(";")[0]
+        self.assertIn("HttpOnly", headers["Set-Cookie"])
+
+    def ask(self, method, path, body=None, cookie="mine", **headers):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        if cookie:
+            headers["Cookie"] = self.cookie if cookie == "mine" else cookie
+        headers.setdefault("Host", f"localhost:{self.port}")
+        c.request(method, path, body, headers)
+        r = c.getresponse()
+        out = r.status, r.headers, r.read()
+        c.close()
+        return out
+
+    def post(self, path, body):
+        return self.ask("POST", path, body if isinstance(body, bytes) else json.dumps(body), **{"X-Catfish": "1"})
+
+    def finish(self):
+        for _ in range(100):
+            job = json.loads(self.ask("GET", "/api/job")[2])
+            if not job["running"]:
+                return job
+            time.sleep(0.05)
+        self.fail("still running")
+
+    def test_locked_without_the_key(self):
+        for path in ("/", "/api/job", "/cases/mark/dashboard.html", "/?key=wrong"):
+            self.assertEqual(self.ask("GET", path, cookie=None)[0], 403, path)
+            self.assertEqual(self.ask("GET", path, cookie="catfish=wrong")[0], 403, path)
+        self.assertEqual(self.ask("GET", "/", Host="evil.example")[0], 403)               # DNS rebinding
+        self.assertEqual(self.ask("POST", "/api/run", '{"title": "x"}')[0], 403)          # a form on another site
+
+    def test_only_pages_and_pictures_are_served(self):
+        self.assertEqual(self.ask("GET", "/cases/mark/dashboard.html")[2], b"DASH")
+        self.assertEqual(self.ask("GET", "/cases/mark/images/a.jpg")[2], b"PIC")
+        self.assertEqual(self.ask("GET", "/cases/overview.html")[2], b"ALL")
+        for path in ("mark/input/chat.txt", "mark/case.json", "../outside.jpg", "%2e%2e/outside.jpg", "mark/images/..%2f..%2f..%2foutside.jpg", "mark/images/link.jpg",
+                     "mark/images/x.html", "mark/images", "", "/etc/passwd"):
+            self.assertEqual(self.ask("GET", "/cases/" + path)[0], 404, path)
+        self.assertNotIn(b"Mark </script>", self.ask("GET", "/")[2])
+
+    def test_a_filled_in_form_becomes_a_check(self):
+        batch = "abcdef123456"
+        for name in ("../../evil.jpg", "../../evil.jpg", "gone.jpg"):
+            self.assertEqual(self.post(f"/api/upload?batch={batch}&kind=images&name={quote(name, safe='')}", b"x")[0], 200)
+        form = {"batch": batch, "title": "Mark; rm -rf $(x)", "name": "Mark", "usernames": ["a", "b"], "chat_text": "Mark: hi", "quick": True, "files": {"images": ["evil.jpg", "evil-2.jpg"]}}
+        self.assertEqual(self.post("/api/run", form)[0], 200)
+        job = self.finish()
+        self.assertEqual((job["code"], job["dashboard"]), (0, "mark"))
+        out = "\n".join(job["lines"])
+        for expected in ("ARG Mark; rm -rf $(x)", "ARG --quick", "ARG --no-open", "FILE evil.jpg", "FILE evil-2.jpg", "TEXT Mark: hi"):
+            self.assertIn(expected, out)
+        self.assertEqual(out.count("ARG --username"), 2)
+        self.assertNotIn("gone.jpg", out)
+        self.assertEqual([f for f in os.listdir(self.tmp.name) if "evil" in f], [])
+
+    def test_bad_forms_are_explained(self):
+        for form in ({}, {"batch": "abcdef123456"}, {"batch": "abcdef123456", "title": "--case"}, {"batch": "abcdef123456", "title": "x", "name": "--llm"}, {"batch": "../..", "title": "x"},
+                     {"batch": "abcdef123456", "title": "x", "name": "y" * 3000}):
+            status, _, body = self.post("/api/run", form)
+            self.assertEqual(status, 400, form)
+            self.assertTrue(json.loads(body)["error"])
+        self.assertEqual(self.post("/api/run", b"[1")[0], 400)
+
+    def test_one_at_a_time_and_stop(self):
+        self.assertEqual(self.post("/api/run", {"batch": "abcdef123456", "title": "slow"})[0], 200)
+        self.assertEqual(self.post("/api/run", {"batch": "abcdef654321", "title": "x"})[0], 409)
+        self.post("/api/stop", {})
+        self.assertTrue(self.finish()["stopped"])
 
 
 class PastedChat(unittest.TestCase):

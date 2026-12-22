@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catfish Check: new check</title>
+<style>
+/*__SHARED_CSS__*/
+
+/* ---- start page only ---- */
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--s6); align-items: start; }
+.layout > * { min-width: 0; }
+form { display: grid; gap: var(--s6); }
+aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s5); }
+.grid .wide { grid-column: 1 / -1; }
+.field { display: grid; gap: var(--s1); min-width: 0; }
+.field > span, .field > label { font-weight: 600; font-size: var(--fs-md); }
+.field small { color: var(--muted); font-size: var(--fs-sm); }
+.field input, .field textarea { width: 100%; font: inherit; font-size: var(--fs-base); padding: 9px 12px; border-radius: var(--r-sm); border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); }
+.field ::placeholder { color: var(--muted); opacity: 1; }
+.field input:user-invalid { border-color: var(--bad); }
+#chat_text { min-height: 150px; }
+.drop { display: grid; place-items: center; gap: var(--s2); text-align: center; padding: 26px var(--s5); border: 2px dashed var(--border-strong); border-radius: var(--r-lg); background: var(--surface-2); cursor: pointer; }
+.drop:hover, .drop.over { border-color: var(--accent); background: var(--accent-soft); }
+.drop:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.drop strong { font-size: var(--fs-base); }
+.drop.slim { padding: 14px var(--s5); }
+.files { display: flex; flex-wrap: wrap; gap: var(--s3); margin-top: var(--s4); padding: 0; list-style: none; }
+.files:empty { display: none; }
+.files li { position: relative; width: 92px; height: 115px; border-radius: var(--r-md); overflow: hidden; background: var(--surface-2); border: 1px solid var(--border); display: grid; place-items: center; font-size: var(--fs-xs); text-align: center; padding: 4px; }
+.files li.doc { width: auto; height: auto; max-width: 100%; padding: 6px 34px 6px 12px; font-size: var(--fs-md); }
+.files img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.files button { position: absolute; top: 3px; right: 3px; min-height: 24px; min-width: 24px; padding: 0; justify-content: center; border-radius: 50%; background: var(--scrim); color: var(--on-scrim); border: 0; }
+.opt { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; padding: 7px 0; font-size: var(--fs-md); cursor: pointer; }
+.opt small { display: block; color: var(--muted); }
+.plan { list-style: none; margin: 0 0 var(--s5); padding: 0; display: grid; gap: var(--s3); font-size: var(--fs-md); }
+.plan li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: var(--s3); color: var(--muted); }
+.plan li::before { content: "○"; text-align: center; }
+.plan li.on { color: var(--text); }
+.plan li.on::before { content: "✓"; color: var(--good); font-weight: 700; }
+#go { width: 100%; justify-content: center; font-size: var(--fs-lg); font-weight: 600; padding: 12px; }
+#go:disabled { opacity: .55; cursor: progress; }
+.recent { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); font-size: var(--fs-md); }
+.recent li { display: flex; justify-content: space-between; gap: var(--s4); }
+.recent li > :first-child { min-width: 0; }
+
+#progress { max-width: 760px; margin: 0 auto; }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.steps > li { padding: 10px 12px 10px 44px; position: relative; border-radius: var(--r-md); }
+.steps > li::before { content: ""; position: absolute; left: 14px; top: 13px; width: 16px; height: 16px; border-radius: 50%; box-sizing: border-box; border: 2px solid var(--border-strong); }
+.steps > li.now { background: var(--accent-soft); }
+.steps > li.now::before { border-color: var(--accent); border-top-color: transparent; animation: spin .9s linear infinite; }
+.steps > li.done::before { content: "✓"; border: 0; color: var(--good); font-weight: 700; line-height: 16px; text-align: center; }
+.steps b { font-weight: 600; }
+.steps div { color: var(--muted); font-size: var(--fs-md); }
+.steps div.warn { color: var(--warn); } .steps div.good { color: var(--good); }
+@keyframes spin { to { transform: rotate(1turn); } }
+.bigbtn { font-size: var(--fs-lg); padding: 12px 22px; }
+.clock { font-variant-numeric: tabular-nums; }
+
+@media (max-width: 1000px) { .layout { grid-template-columns: minmax(0, 1fr); } aside { position: static; } }
+@media (max-width: 640px) { .grid { grid-template-columns: minmax(0, 1fr); } .field input, .field textarea { font-size: 16px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <div class="eyebrow">Catfish Check</div>
+      <h1 id="h1">Check a profile</h1>
+      <div class="meta" id="lead">Fill in what you know. Everything except the first box is optional.</div>
+    </div>
+    <div class="actions"><a class="btn" id="all" href="/cases/overview.html" hidden>All cases</a><button id="theme" type="button">◐ Theme</button><button id="quit" type="button" data-tip="Stops the program running this page">Close app</button></div>
+  </header>
+
+  <main>
+  <div class="layout" id="start">
+    <form id="form" autocomplete="off">
+      <section class="card" aria-labelledby="h-who">
+        <header><h2 id="h-who">Who they say they are</h2></header>
+        <div class="grid">
+          <label class="field wide"><span>What do you want to call this check?</span><input id="title" name="title" required maxlength="80" list="titles" placeholder="Mark from Hinge"><small id="title-note">Use the name of an earlier check to add to it.</small></label>
+          <label class="field"><span>Their name</span><input id="name" name="name" maxlength="120" placeholder="Mark Williams"></label>
+          <label class="field"><span>Where you met</span><input id="platform" name="platform" maxlength="60" list="platforms" placeholder="Hinge"></label>
+          <label class="field"><span>Where they say they live</span><input id="location" name="location" maxlength="120" placeholder="Houston, TX"></label>
+          <label class="field"><span>Their job</span><input id="occupation" name="occupation" maxlength="120" placeholder="Engineer on an oil rig"></label>
+        </div>
+        <datalist id="platforms"><option>Hinge<option>Tinder<option>Bumble<option>Match<option>OkCupid<option>Facebook Dating<option>Instagram<option>Facebook<option>WhatsApp<option>Telegram</datalist>
+        <datalist id="titles"></datalist>
+      </section>
+
+      <section class="card" aria-labelledby="h-photos">
+        <header><h2 id="h-photos">Their photos</h2><span class="hint">You can also paste a screenshot anywhere on this page.</span></header>
+        <label class="drop" data-kind="images"><input class="sr" type="file" id="f-images" accept="image/*,.heic" multiple><strong>Drop photos here, or choose files</strong><span class="hint">Checked for AI marks, editing, location, and the same photo in your other checks</span></label>
+        <ul class="files" id="list-images" aria-label="Photos added"></ul>
+      </section>
+
+      <section class="card" aria-labelledby="h-chat">
+        <header><h2 id="h-chat">Your chat with them</h2><span class="hint">Read on this computer and not sent anywhere. Links and crypto addresses in it are looked up.</span></header>
+        <div class="field"><label for="chat_text">Paste the messages</label>
+          <textarea id="chat_text" name="chat_text" placeholder="Me: hey, how was work?&#10;Mark: Good morning my queen&#10;Mark: my camera is broken, no video calls"></textarea>
+          <small id="chat-note">Start each message with Me: or their name.</small></div>
+        <div style="margin-top:12px"><label class="drop slim" data-kind="chat"><input class="sr" type="file" id="f-chat" accept=".txt,.json,.zip"><span><strong>Or add an exported chat</strong> <span class="hint">WhatsApp, Telegram, Instagram or Facebook</span></span></label>
+        <ul class="files" id="list-chat" aria-label="Chat file added"></ul></div>
+        <label class="field" style="margin-top:12px"><span>Their name in the chat</span><input id="chat_them" name="chat_them" maxlength="80" placeholder="Only needed if it isn't clear who is who"></label>
+      </section>
+
+      <section class="card" aria-labelledby="h-reach">
+        <header><h2 id="h-reach">How you reach them</h2><span class="hint">Looked up on public sites. The person isn't told.</span></header>
+        <div class="grid">
+          <label class="field wide"><span>Usernames</span><input id="usernames" name="usernames" placeholder="mark.w.drilling, or paste a profile link"><small>Separate several with spaces.</small></label>
+          <label class="field"><span>Phone number</span><input id="phone" name="phone" type="tel" maxlength="40" placeholder="+1 415 555 0132"></label>
+          <label class="field"><span>Email address</span><input id="email" name="email" type="email" maxlength="200" placeholder="them@example.com"></label>
+        </div>
+      </section>
+
+      <details class="card" id="more">
+        <summary>Things they sent you: links, crypto addresses, bank details, documents</summary>
+        <div class="grid" style="margin-top:14px">
+          <label class="field wide"><span>Links</span><input id="links" name="links" placeholder="https://bit.ly/3xyz"><small>Never opened. Only checked from the outside. Separate several with spaces.</small></label>
+          <label class="field"><span>Crypto addresses</span><input id="wallets" name="wallets"></label>
+          <label class="field"><span>Bank account (IBAN)</span><input id="ibans" name="ibans" placeholder="GB82 WEST 1234 5698 7654 32"></label>
+          <div class="wide"><label class="drop slim" data-kind="documents"><input class="sr" type="file" id="f-documents" accept=".pdf,image/*" multiple><span><strong>Add documents</strong> <span class="hint">PDFs or pictures of letters, IDs, contracts</span></span></label>
+          <ul class="files" id="list-documents" aria-label="Documents added"></ul></div>
+        </div>
+      </details>
+    </form>
+
+    <aside aria-label="Start">
+      <section class="card">
+        <header><h2>What will be checked</h2></header>
+        <ul class="plan" id="plan"></ul>
+        <label class="opt" for="thorough"><input type="checkbox" id="thorough" checked><span>Search thoroughly<small id="thorough-note">About 8 minutes per username. Turn off for about 2.</small></span></label>
+        <label class="opt" for="email_probe"><input type="checkbox" id="email_probe"><span>See which sites the email is used on<small>Skips anything that would send them a message.</small></span></label>
+        <div class="flag bad" id="error" role="alert" hidden style="margin:8px 0"><span></span></div>
+        <button class="btn primary" id="go" type="submit" form="form" style="margin-top:8px">Start the check</button>
+        <p class="hint xs" style="margin:10px 0 0">Your photos, chat and documents stay on this computer. Names, usernames, jobs, emails, links and crypto addresses are looked up on public sites. The person isn't told.</p>
+      </section>
+      <section class="card" id="recent-card" hidden><header><h2>Recent checks</h2></header><ul class="recent" id="recent"></ul></section>
+    </aside>
+  </div>
+
+  <section class="card" id="progress" hidden aria-labelledby="p-title">
+    <header><h2 id="p-title">Checking…</h2><span class="hint clock" id="p-clock"></span></header>
+    <ol class="steps" id="steps" aria-live="polite"></ol>
+    <div id="p-end" style="margin-top:16px"></div>
+    <div class="actions" style="margin-top:16px"><a class="btn primary bigbtn" id="p-open" hidden>See what we found →</a><button type="button" id="p-again" hidden>Check someone else</button><button type="button" id="p-stop">Stop</button></div>
+    <details class="more" style="margin-top:16px"><summary>Full output</summary><pre class="mono" id="p-raw" style="white-space:pre-wrap;margin:8px 0 0"></pre></details>
+  </section>
+  </main>
+</div>
+
+<script>
+/*__SHARED_JS__*/
+</script>
+<script>
+(() => {
+  const D = /*__CATFISH_DATA__*/null || { cases: [] };
+  initTheme($("theme"));
+  const batch = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
+  const files = { images: [], chat: [], documents: [] };   // {name, saved, url, busy}
+  let uploading = 0;
+  const words = (id) => $(id).value.split(/[\s,]+/).filter(Boolean);
+  const post = async (path, body, raw) => {
+    let r;
+    try { r = await fetch(path, { method: "POST", headers: { "X-Catfish": "1" }, body: raw ? body : JSON.stringify(body || {}) }); }
+    catch (e) { throw new Error("The app isn't running any more. Start it again with ./catfish-check.sh app"); }
+    const out = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(out.error || "Something went wrong");
+    return out;
+  };
+  function fail(msg) { $("error").hidden = !msg; $("error").firstChild.textContent = msg || ""; if (msg) $("error").scrollIntoView({ block: "nearest" }); }
+
+  // ---------- files
+  function drawFiles(kind) {
+    $("list-" + kind).replaceChildren(...files[kind].map((f) => el("li", { class: f.url ? null : "doc", title: f.name },
+      f.url ? el("img", { src: f.url, alt: f.name, onerror: (e) => { e.target.replaceWith(document.createTextNode(f.name)); } }) : f.name + (f.busy ? " …" : ""),
+      el("button", { type: "button", "aria-label": "Remove " + f.name, text: "×", onclick: () => { files[kind].splice(files[kind].indexOf(f), 1); if (f.url) URL.revokeObjectURL(f.url); drawFiles(kind); plan(); } }))));
+  }
+  async function add(kind, list) {
+    fail("");
+    for (const file of list) {
+      const f = { name: file.name || "pasted.png", busy: true, url: kind === "images" && /^image\//.test(file.type) ? URL.createObjectURL(file) : null };
+      if (kind === "chat") files.chat = [];
+      files[kind].push(f); uploading++; drawFiles(kind); plan();
+      try { f.saved = (await post("/api/upload?batch=" + batch + "&kind=" + kind + "&name=" + encodeURIComponent(f.name), file, true)).name; }
+      catch (e) { const i = files[kind].indexOf(f); if (i >= 0) files[kind].splice(i, 1); fail(e.message); }
+      f.busy = false; uploading--; drawFiles(kind); plan();
+    }
+  }
+  for (const zone of document.querySelectorAll(".drop")) {
+    const kind = zone.dataset.kind, input = zone.querySelector("input");
+    input.addEventListener("change", () => { add(kind, [...input.files]); input.value = ""; });
+    zone.addEventListener("dragover", (e) => { e.preventDefault(); zone.classList.add("over"); });
+    zone.addEventListener("dragleave", () => zone.classList.remove("over"));
+    zone.addEventListener("drop", (e) => { e.preventDefault(); zone.classList.remove("over"); add(kind, [...e.dataTransfer.files]); });
+  }
+  for (const t of ["dragover", "drop"]) addEventListener(t, (e) => { if (!e.target.closest || !e.target.closest(".drop, textarea, input")) e.preventDefault(); });   // a missed drop must not replace the page
+  addEventListener("paste", (e) => { const pics = [...(e.clipboardData ? e.clipboardData.files : [])].filter((f) => /^image\//.test(f.type)); if (pics.length) { e.preventDefault(); add("images", pics); } });
+
+  // ---------- live summary
+  function plan() {
+    const n = words("usernames").length, chat = $("chat_text").value.trim(), ph = files.images.length, sent = words("links").length + words("wallets").length + ($("ibans").value.trim() ? 1 : 0) + files.documents.length;
+    const rows = [
+      [ph, ph ? plural(ph, "photo") + " for AI marks, edits, location and matches" : "Photos"],
+      [chat || files.chat.length, chat || files.chat.length ? "The chat for scam patterns and reused scripts" : "Chat"],
+      [n, n ? plural(n, "username") + " across hundreds of sites" : "Usernames"],
+      [$("phone").value.trim(), $("phone").value.trim() ? "Where the phone number is from" : "Phone number"],
+      [$("email").value.trim(), $("email").value.trim() ? "Age and reputation of the email" : "Email address"],
+      [$("occupation").value.trim(), $("occupation").value.trim() ? "Whether their job fits public records" : "Job"],
+      [sent, sent ? plural(sent, "thing") + " they sent you" : "Links, crypto, documents"],
+    ];
+    $("plan").replaceChildren(...rows.map(([on, text]) => el("li", { class: on ? "on" : null }, el("span", null, text, on ? null : el("span", { class: "sr", text: " (not given)" })))));
+    $("thorough").parentNode.hidden = !n; $("email_probe").parentNode.hidden = !$("email").value.trim();
+    $("go").textContent = uploading ? "Adding files…" : "Start the check"; $("go").disabled = uploading > 0;
+    const known = D.cases.find((c) => c.title.toLowerCase() === $("title").value.trim().toLowerCase() && $("title").value.trim());
+    $("title-note").textContent = known ? "This adds to your check from " + fmtDay(known.updated) + ". Earlier results are kept." : "Use the name of an earlier check to add to it.";
+    const lines = chat.split("\n").filter((l) => l.trim()), named = lines.filter((l) => /^\s*[^\s:][^:\n]{0,40}:\s/.test(l) || /^\[?\d/.test(l)).length;
+    $("chat-note").textContent = chat && !named ? "Each message needs a name in front, like Me: or Mark:, or it can't be read." : chat ? plural(named, "message") + " recognised so far." : "Start each message with Me: or their name.";
+    $("chat-note").style.color = chat && !named ? "var(--warn)" : "";
+  }
+  $("form").addEventListener("input", plan);
+  // Suggest a name for the check until one is typed.
+  let typed = false;
+  $("title").addEventListener("input", () => { typed = !!$("title").value; });
+  for (const id of ["name", "platform"]) $(id).addEventListener("input", () => { if (!typed) { const n = $("name").value.trim().split(/\s+/)[0], p = $("platform").value.trim(); $("title").value = n ? n + (p ? " from " + p : "") : ""; plan(); } });
+
+  // ---------- start
+  $("form").addEventListener("submit", async (e) => {
+    e.preventDefault(); fail("");
+    if (uploading) return;
+    const body = { batch, quick: !$("thorough").checked, email_probe: $("email_probe").checked && !!$("email").value.trim(), files: Object.fromEntries(Object.entries(files).map(([k, v]) => [k, v.map((f) => f.saved)])) };
+    for (const id of ["title", "name", "platform", "location", "occupation", "phone", "email", "chat_text", "chat_them"]) body[id] = $(id).value.trim();
+    if (body.chat_text && files.chat.length) return fail("Use the pasted chat or the exported file, not both. Remove one of them.");
+    for (const id of ["usernames", "links", "wallets"]) body[id] = words(id);
+    body.ibans = $("ibans").value.trim() ? [$("ibans").value.trim()] : [];
+    $("go").disabled = true;
+    try { await post("/api/run", body); watch(); } catch (err) { fail(err.message); $("go").disabled = false; }
+  });
+
+  // ---------- progress
+  const clock = (s) => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  let from = 0, step = null, tail = false;
+  const PLAIN = [[/^==> (Sherlock|Maigret \(deep scan\)): checking (\d+) handle\(s\)\. About (\d+) minutes\.$/, (m, t, n, min) => "==> " + (t === "Sherlock" ? "Searching about 450 sites for " : "Searching deeper for ") + plural(+n, "username") + " (about " + min + " min)"],
+    [/^==> New case: .*/, "==> Saving what you gave us"], [/^==> Adding to case: .*/, "==> Adding to your earlier check"], [/^==> Extra checks.*/, "==> Looking up the rest: email, profiles, job, links, money, documents"], [/^==> Building the dashboard/, "==> Putting your results together"],
+    [/(\d+) photo\(s\)/, (m, n) => plural(+n, "photo")], [/for (\d+) handle\(s\)/, (m, n) => "for " + plural(+n, "username")], [/^(\s+[✓!] )(Sherlock|Maigret \(deep scan\)) \d+\/\d+ (@\S+)/, "$1$3"], [/Big-platform check \(socialscan\)/, "Big platforms"]];
+  function line(raw) {
+    $("p-raw").textContent += raw + "\n";
+    let text = raw; for (const [a, b] of PLAIN) text = text.replace(a, b);
+    if (text.startsWith("==> ")) {
+      if (step) step.className = "done";
+      step = el("li", { class: "now" }, el("b", { text: text.slice(4) })); $("steps").append(step); tail = false; return;
+    }
+    if (/^(Done\.|Skipped or not found:|error:)/.test(text)) { tail = true; if (step) step.className = "done"; if (text.startsWith("error:")) $("p-end").append(el("div", { class: "flag bad" }, el("span", { text: text.slice(6).trim() }))); if (text.startsWith("Skipped")) $("p-end").append(el("div", { class: "sub-title", text: "Couldn't be done this time" })); return; }
+    if (tail) { if (/^\s+- /.test(text)) $("p-end").append(el("div", { class: "flag info", style: "margin-bottom:6px" }, el("span", { text: text.replace(/^\s+- /, "") }))); return; }
+    if (!step) return;
+    const t = text.trim(), busy = /still working/.test(t);
+    const old = step.querySelector("[data-busy]"); if (old) old.remove();
+    step.append(el("div", { class: t.startsWith("!") ? "warn" : t.startsWith("✓") ? "good" : null, "data-busy": busy ? "1" : null, text: t.replace(/^[!✓]\s*/, "") }));
+  }
+  async function watch() {
+    $("start").hidden = true; $("progress").hidden = false; $("h1").textContent = "Checking"; $("lead").textContent = "You can leave this open and do something else. It keeps going.";
+    scrollTo(0, 0);
+    for (;;) {
+      let s;
+      try { s = await (await fetch("/api/job?from=" + from)).json(); } catch (e) { $("p-title").textContent = "Lost contact with the app"; $("p-stop").hidden = true; return; }
+      if (s.none) return location.reload();
+      from = s.next; s.lines.forEach(line); $("p-clock").textContent = clock(s.seconds);
+      if (!s.running) return done(s);
+      await new Promise((r) => setTimeout(r, 700));
+    }
+  }
+  function done(s) {
+    if (step) step.className = "done";
+    const ok = s.code === 0 && s.dashboard;
+    $("p-title").textContent = s.stopped ? "Stopped" : ok ? "Finished" : "It didn't finish";
+    $("h1").textContent = s.stopped ? "Check stopped" : ok ? "Your results are ready" : "Something went wrong"; $("lead").textContent = ok ? "" : s.stopped ? "Anything finished before you stopped it has been kept." : "The message below says why. Nothing you added before is lost.";
+    $("p-stop").hidden = true; $("p-again").hidden = false;
+    if (s.dashboard) { $("p-open").hidden = false; $("p-open").href = "/cases/" + encodeURIComponent(s.dashboard) + "/dashboard.html"; $("p-open").focus(); }
+    document.title = (ok ? "✓ " : "") + $("h1").textContent;
+  }
+  $("p-stop").addEventListener("click", () => { if (confirm("Stop this check?")) post("/api/stop").catch(() => {}); });
+  $("p-again").addEventListener("click", () => location.assign("/?new=1"));
+  $("quit").addEventListener("click", async () => { if (!confirm("Close the app? Your checks are saved.")) return; await post("/api/quit").catch(() => {}); document.body.replaceChildren(el("p", { class: "wrap", text: "Closed. You can shut this tab. To start again, run ./catfish-check.sh app" })); });
+
+  // ---------- earlier checks
+  $("all").hidden = !D.overview;
+  $("titles").append(...D.cases.map((c) => el("option", { value: c.title })));
+  const open = D.cases.filter((c) => c.page).slice(0, 6);
+  $("recent-card").hidden = !open.length;
+  $("recent").append(...open.map((c) => el("li", null, el("a", { href: "/cases/" + encodeURIComponent(c.id) + "/dashboard.html", text: c.title }), el("span", { class: "hint", text: fmtDay(c.updated) }))));
+  plan();
+  if (D.running) watch();
+})();
+</script>
+</body>
+</html>
