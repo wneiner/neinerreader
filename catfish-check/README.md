@@ -99,7 +99,8 @@ Things they told you or sent you:
   Facebook `message_1.json` (from "Download your information"), or plain
   `2026-01-31 21:04 Name: text` lines. If it can't tell which person in the chat is them, it asks
   rather than guesses: answer with `--chat-them NAME` (or `--chat-me NAME`).
-- Links and wallets they wrote in the chat are found and checked automatically.
+- Links and wallets they wrote in the chat are found and checked automatically. Emails and phone
+  numbers get a "Check it" button that copies the command to look them up.
 - `--my-timezone` is the zone of the device that exported the chat, if it isn't this computer's.
 - `--llm` sends the whole conversation to the Anthropic API for a written review. It needs
   `ANTHROPIC_API_KEY` and costs a few cents for a typical chat. Nothing is sent without this flag.
@@ -143,6 +144,8 @@ seconds. Each run also cross-checks the case against all your others and refresh
 - **Matches with your other cases**: shown when any evidence is shared.
 - **Things that don't add up**: comparisons across sources. Two or more independent sources
   giving a different name, pointing to another country, or showing another time zone.
+  Photos that carry a GPS position are compared with the country they claim: one is treated as a trip,
+  several with none at home as a question to ask.
 - **Timeline**: when accounts, sites and wallets were created against when you started talking.
 - **Photos**: original and mirrored side by side, EXIF, warnings, an AI-generated check, search
   buttons, and a result picker. Marking a photo "found under a different name" ticks that item on
@@ -203,6 +206,8 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 - Findings say what was observed, not what it proves, and name the innocent explanation.
 - Names only "mismatch" when both sides are real personal names and the surname differs.
   Sharing a first name is not a match; a caller ID of "WIRELESS CALLER" is not a name.
+- Names in Cyrillic or Greek are matched with their Latin spelling, but only ever to say they agree.
+  Spellings vary too much to call a difference a mismatch.
 - Registry lookups run only where they apply (the US medical registry for US locations, the
   broker registry only for broker claims), and "no record" is worded as "no match under this
   spelling".
@@ -218,7 +223,7 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 python3 -m unittest discover -s tests
 ```
 
-75 tests cover the offline logic directly, every online service through canned responses in
+82 tests cover the offline logic directly, every online service through canned responses in
 `tests/mock_services.py`, and regression cases for false positives (innocent chat messages,
 accented names, foreign phone numbers, common job titles). They don't prove the live services still answer in that format.
 

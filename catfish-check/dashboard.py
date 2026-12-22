@@ -24,7 +24,8 @@ import sys
 from datetime import datetime, timezone
 from urllib.parse import quote, quote_plus
 
-from common import (MAJOR_SITES, country_name, country_of, looks_like_name, name_tokens, names_match, plural, us_state)
+from common import (MAJOR_SITES, country_name, country_of, km_outside, looks_like_name, name_tokens, names_match, parse_gps, plural,
+                    the_country, us_state)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATE = os.path.join(HERE, "dashboard_template.html")
@@ -33,6 +34,7 @@ IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".heic"}
 DHASH_MATCH = 12   # max differing bits (of 256) to call two photos visually the same
 DHASH_FLAT = 40    # hashes with fewer set (or unset) bits come from near-blank images and match anything
 THUMB = (480, 600)
+GPS_MARGIN_KM = 100  # country outlines are rough, so ignore anything near a border
 THIRD_PARTY = "This may be an unrelated person, or someone whose details were stolen. Don't contact them"
 SHORTENERS = {"bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "is.gd", "buff.ly", "rebrand.ly", "cutt.ly",
               "shorturl.at", "rb.gy", "t.ly", "tiny.cc", "lnkd.in", "s.id", "v.gd", "bitly.com", "tr.ee", "linktr.ee"}
@@ -261,8 +263,12 @@ def build_images(case_dir, case):
         flags = []
         if not any(meta.get(k) for k in ("Make", "Model", "DateTimeOriginal", "GPSPosition")):
             flags.append({"level": "info", "text": "No camera details in the file. Normal for photos saved from apps or social media"})
-        if meta.get("GPSPosition"):
-            flags.append({"level": "info", "text": "The file contains the GPS location where it was taken. Compare it with where they say they are"})
+        gps = parse_gps(meta.get("GPSPosition"))
+        if gps:
+            away = km_outside(gps, country_of(case.get("location", "")))
+            flags.append({"level": "info", "text": f"The file says where it was taken: {gps[0]:.4f}, {gps[1]:.4f}. " + (
+                "Paste that into a map and compare it with where they say they live" if away is None or away <= GPS_MARGIN_KM else
+                f"That is about {away:,.0f} km outside {the_country(country_of(case.get('location', '')))}, where they say they live. A trip explains this")})
         software = str(meta.get("Software", ""))
         if any(e in software.lower() for e in EDITORS):
             flags.append({"level": "warn", "text": "Edited with " + software + ". Filters and retouching are common on dating photos", "tag": "edited"})
@@ -282,7 +288,7 @@ def build_images(case_dir, case):
             "flipped": "images/flipped/" + quote(name) if ok else "",
             "win_path": win_path(path),
             "win_path_flipped": win_path(flip_path) if ok else "",
-            "sha256": c["sha256"], "bytes": st.st_size,
+            "sha256": c["sha256"], "bytes": st.st_size, "gps": list(gps) if gps else None,
             "exif": fields, "flags": flags, "ai": ai, "ai_level": ai_level, "url": "",
             "taken": str(meta.get("DateTimeOriginal", ""))[:10].replace(":", "-"),
             "dhash": c.get("dhash", ""), "dhash_mirror": c.get("dhash_mirror", ""),
@@ -818,7 +824,7 @@ def collect_names(case, enrich, phone):
     return out
 
 
-def collect_places(case, enrich, phone):
+def collect_places(case, enrich, phone, chat=None):
     """Country evidence about where the person is, with its source."""
     e = enrich or {}
     out = [p for p in (e.get("email") or {}).get("places", []) if p.get("country")]
@@ -832,7 +838,32 @@ def collect_places(case, enrich, phone):
     for i in e.get("ibans", []):
         if i.get("valid"):
             out.append({"source": "Bank account", "text": i["country"], "country": i["cc"], "weak": True})
+    main = re.sub(r"\D", "", (phone or {}).get("e164", ""))
+    for number, region in chat_phones(chat):
+        if re.sub(r"\D", "", number) != main:
+            out.append({"source": f"Number in the chat ({number})", "text": country_name(region), "country": region, "weak": True})
     return out
+
+
+def chat_phones(chat):
+    """(number, country) for numbers they wrote in the chat with a country code. Local ones could be from anywhere."""
+    found = ((chat or {}).get("found") or {}).get("phones", [])
+    try:
+        import phonenumbers
+    except ImportError:
+        return []
+    out = {}
+    for x in found:
+        if not x["value"].startswith("+"):
+            continue
+        try:
+            n = phonenumbers.parse(x["value"], None)
+        except phonenumbers.NumberParseException:
+            continue
+        region = phonenumbers.region_code_for_number(n)
+        if region and region.isalpha() and phonenumbers.is_valid_number(n):
+            out[phonenumbers.format_number(n, phonenumbers.PhoneNumberFormat.E164)] = region
+    return list(out.items())
 
 
 def cross_checks(case, enrich, chat, phone, images):
@@ -858,7 +889,7 @@ def cross_checks(case, enrich, chat, phone, images):
 
     # 2. Places.
     claimed_country = country_of(case.get("location", ""))
-    places = collect_places(case, enrich, phone)
+    places = collect_places(case, enrich, phone, chat)
     by_country = {}
     for p in places:
         by_country.setdefault(p["country"], []).append(p)
@@ -875,6 +906,15 @@ def cross_checks(case, enrich, chat, phone, images):
         if m and m.group(1) != state:
             out.append({"level": "info", "tag": "place", "cards": ["contact-card"], "text":
                         f"The phone number's area code is from {loc}; they say they live in {case.get('location')}. People keep numbers when they move"})
+
+    # Where their own photos were taken. One is a holiday; several with none at home is worth a question.
+    tagged = [im for im in images if im.get("origin") == "provided" and im.get("gps")]
+    away = [im for im in tagged if (km_outside(im["gps"], claimed_country) or 0) > GPS_MARGIN_KM]
+    if away:
+        nowhere_near = len(away) >= 2 and len(away) == len(tagged)
+        out.append({"level": "warn" if nowhere_near else "info", "tag": "place", "cards": ["photos-card"], "text":
+                    f"{len(away)} of {plural(len(tagged), 'photo')} with a location {'was' if len(away) == 1 else 'were'} taken outside "
+                    f"{the_country(claimed_country)}, where they say they live. Trips explain this, so ask about the places"})
 
     # 3. Clocks: the email they sent, the chat pattern and the zone they claim.
     h = (enrich or {}).get("headers") or {}

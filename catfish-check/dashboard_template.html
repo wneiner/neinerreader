@@ -760,11 +760,18 @@ const DATA = /*__CATFISH_DATA__*/null;
       }
     } else box.append(el("p", { class: "hint", text: "No scam keywords in their messages. That alone doesn't clear them." }));
     const found = chat.found || {};
+    // Adds it to this case if there's room, otherwise to a new case so nothing already entered is replaced.
+    const checkBtn = (kind, value) => {
+      const field = { emails: "email", phones: "phone" }[kind];
+      if (!field || (C[field] || "").replace(/[^\w@.]/g, "") === value.replace(/[^\w@.]/g, "")) return null;
+      const cmd = (C[field] ? D.command + "-" + field : D.command) + " --" + field + " \"" + value + "\"";
+      return el("button", { type: "button", class: "sm no-print", "data-tip": cmd, onclick: () => copy(cmd, "the command. Paste it in your terminal"), text: "Check it" });
+    };
     const kinds = [["links", "Links"], ["wallets", "Crypto wallets"], ["emails", "Email addresses"], ["phones", "Phone numbers"], ["ibans", "Bank accounts"]].filter(([k]) => (found[k] || []).length);
     if (kinds.length) {
       box.append(el("div", { class: "sub-title", text: "Things they wrote in the chat" }),
-        el("p", { class: "hint", style: "margin:0 0 8px" }, "Links and wallets are checked automatically under ", el("a", { href: "#sent-card", text: "what they sent" }), ". Other emails and numbers can be checked in a run of their own."),
-        el("dl", { class: "kv" }, kinds.flatMap(([k, label]) => [el("dt", { text: label }), el("dd", null, found[k].map((x) => el("div", { class: "mono" }, x.value, " ", copyBtn(x.value, label.toLowerCase()), el("span", { class: "hint xs", text: "  " + fmtDay(x.at) }))))])));
+        el("p", { class: "hint", style: "margin:0 0 8px" }, "Links and wallets are checked automatically under ", el("a", { href: "#sent-card", text: "what they sent" }), ". 'Check it' copies the command that looks up an email or number."),
+        el("dl", { class: "kv" }, kinds.flatMap(([k, label]) => [el("dt", { text: label }), el("dd", null, found[k].map((x) => el("div", { class: "mono" }, x.value, " ", copyBtn(x.value, label.toLowerCase()), checkBtn(k, x.value), el("span", { class: "hint xs", text: "  " + fmtDay(x.at) }))))])));
     }
     if (chat.scripts.length) {
       box.append(el("div", { class: "sub-title", text: "Search for reused scripts" }),

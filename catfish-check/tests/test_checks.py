@@ -683,6 +683,77 @@ class MoreNamesAndPlaces(unittest.TestCase):
             self.assertEqual(common.country_of(place), want, place)
 
 
+class OtherAlphabets(unittest.TestCase):
+    def test_same_name_in_two_alphabets(self):
+        for a, b in (("Иван Петров", "Ivan Petrov"), ("Юлия Соколова", "Julia Sokolova"), ("Елена Кузнецова", "Yelena Kuznetsova"),
+                     ("Олександр Шевченко", "Oleksandr Shevchenko"), ("Νίκος Παπαδόπουλος", "Nikos Papadopoulos"), ("Михаил Волков", "Mikhail Volkov")):
+            self.assertIs(common.names_match(a, b), True, a)
+            self.assertIs(common.names_match(b, a), True, a)
+
+    def test_never_calls_it_a_mismatch(self):
+        for a, b in (("Иван Петров", "Mark Williams"), ("Марк", "Ivan Petrov"), ("名前", "Mark Williams"), ("", "Иван Петров")):
+            self.assertIsNone(common.names_match(a, b), a)
+
+
+class PhotoPlaces(unittest.TestCase):
+    HOUSTON, LAGOS = (29.76, -95.37), (6.45, 3.39)
+
+    def test_reading_coordinates(self):
+        lat, lon = common.parse_gps("40 deg 42' 46.00\" N, 74 deg 0' 21.00\" W")
+        self.assertAlmostEqual(lat, 40.7128, 3)
+        self.assertAlmostEqual(lon, -74.0058, 3)
+        self.assertEqual(common.parse_gps("-33.9, 18.4"), (-33.9, 18.4))
+        for bad in ("", None, "0 deg 0' 0.00\" N, 0 deg 0' 0.00\" E", "x, y", "95.0, 10.0", "1,2,3", 5):
+            self.assertIsNone(common.parse_gps(bad), bad)
+
+    def test_every_country_has_an_outline_and_capitals_are_inside(self):
+        self.assertEqual(set(common.BOXES), set(common.COUNTRY))
+        for code, at in {"US": (38.9, -77.0), "GB": (51.5, -0.1), "NG": (9.06, 7.49), "RU": (55.75, 37.6), "AU": (-35.3, 149.1), "PH": (14.6, 121.0),
+                         "NZ": (-41.3, 174.8), "CA": (45.4, -75.7), "GH": (5.6, -0.2), "UA": (50.45, 30.5), "BR": (-15.8, -47.9), "ZA": (-33.9, 18.4)}.items():
+            self.assertEqual(common.km_outside(at, code), 0, code)
+        self.assertEqual(common.km_outside((21.3, -157.8), "US"), 0)     # Honolulu
+        self.assertEqual(common.km_outside((66.0, -175.0), "RU"), 0)     # across the date line
+        self.assertGreater(common.km_outside(self.LAGOS, "US"), 7000)
+        self.assertIsNone(common.km_outside(self.LAGOS, ""))
+
+    def places(self, *points, origin="provided", location="Houston, TX"):
+        images = [{"origin": origin, "gps": p} for p in points]
+        return [(c["level"], c["text"]) for c in dashboard.cross_checks({"location": location}, {}, None, None, images)]
+
+    def test_one_trip_is_not_a_warning(self):
+        self.assertEqual([lv for lv, _ in self.places(self.LAGOS)], ["info"])
+        self.assertEqual([lv for lv, _ in self.places(self.LAGOS, self.LAGOS, self.HOUSTON)], ["info"])
+        self.assertEqual([lv for lv, _ in self.places(self.LAGOS, self.LAGOS)], ["warn"])
+        self.assertEqual(self.places(self.HOUSTON), [])
+        self.assertEqual(self.places((32.0, -116.6)), [])                           # just over the Mexican border
+        self.assertEqual(self.places(self.LAGOS, self.LAGOS, origin="found"), [])
+        self.assertEqual(self.places(self.LAGOS, self.LAGOS, location="Springfield"), [])
+
+
+class ChatNumbers(unittest.TestCase):
+    def setUp(self):
+        try:
+            import phonenumbers  # noqa: F401
+        except ImportError:
+            self.skipTest("phonenumbers not installed")
+
+    def chat(self, *values):
+        return {"found": {"phones": [{"value": v} for v in values]}}
+
+    def test_only_full_international_numbers_count(self):
+        got = dashboard.chat_phones(self.chat("+234 803 123 4567", "0803 123 4567", "+999 1234 56789", "+1 555"))
+        self.assertEqual(got, [("+2348031234567", "NG")])
+        self.assertEqual(dashboard.chat_phones(None), [])
+
+    def test_a_number_alone_accuses_nobody(self):
+        case, enr = {"location": "Houston, TX"}, {"profiles": [{"platform": "GitHub", "handle": "m", "place": "Lagos", "country": "NG"}]}
+        chat_out = self.chat("+234 803 123 4567")
+        self.assertEqual(dashboard.cross_checks(case, {}, chat_out, None, []), [])
+        out = dashboard.cross_checks(case, enr, chat_out, None, [])
+        self.assertEqual([c["level"] for c in out], ["warn"])
+        self.assertIn("+2348031234567", out[0]["text"])
+
+
 @unittest.skipUnless(shutil.which("bash") and shutil.which("jq"), "needs bash and jq")
 class Script(unittest.TestCase):
     def setUp(self):

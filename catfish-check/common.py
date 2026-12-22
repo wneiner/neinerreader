@@ -1,5 +1,6 @@
 """Helpers shared by the catfish-check modules: name matching, countries, wording."""
 
+import math
 import re
 import unicodedata
 
@@ -89,9 +90,47 @@ def looks_like_name(s):
     return True
 
 
+# Cyrillic and Greek letters to rough Latin ones, enough to see that Иван and Ivan are the same name.
+_LETTERS = dict(zip("абвгґдеєжзиіїйклмнопрстуфхцчшщъыьэюя",
+                    "a b v g g d e e zh z i i i i k l m n o p r s t u f kh ts ch sh shch - y - e yu ya".replace("-", "_").split()))
+_LETTERS.update({"ё": "e", "ў": "u", "ј": "j", "љ": "l", "њ": "n", "ћ": "c", "ђ": "d", "џ": "dz", "ѓ": "g", "ќ": "k", "ѕ": "z"})
+_LETTERS.update(zip("αβγδεζηθικλμνξοπρσςτυφχψω", "a v g d e z i th i k l m n x o p r s s t i f ch ps o".split()))
+_OTHER_ALPHABET = re.compile(r"[\u0370-\u03ff\u0400-\u052f]")
+
+
+def to_latin(s):
+    """Spell Cyrillic and Greek letters in Latin ones; everything else is left alone."""
+    out = []
+    s = re.sub("ο[υύ]", "ou", re.sub("Ο[υύΥΎ]", "Ou", unicodedata.normalize("NFC", s or "")))   # one Greek sound, two letters
+    for c in s:
+        t = _LETTERS.get(c.lower())
+        if t is None and _OTHER_ALPHABET.match(c):   # accented Greek: ά -> α
+            t = _LETTERS.get(unicodedata.normalize("NFD", c.lower())[0])
+        out.append(c if t is None else "" if t == "_" else t.capitalize() if c.isupper() else t)
+    return "".join(out)
+
+
+def _sound(s):
+    """One spelling for the ways a transliterated name gets written: Yulia, Julia, Iuliia."""
+    s = fold(to_latin(s))
+    for a, b in (("shch", "sh"), ("sch", "sh"), ("kh", "h"), ("ph", "f"), ("tz", "ts"), ("ks", "x"), ("ck", "k"),
+                 ("w", "v"), ("j", "i"), ("y", "i")):
+        s = s.replace(a, b)
+    s = re.sub(r"\bie", "e", s)            # Yelena, Elena
+    s = re.sub(r"([a-z])\1+", r"\1", s)     # Anna, Ana
+    return s.title()
+
+
 def names_match(found, claimed):
     """True / False, or None when one side isn't a comparable personal name.
     Two-part names need the surname or two parts in common: sharing only "John" is not a match."""
+    if _OTHER_ALPHABET.search((found or "") + (claimed or "")):
+        # There are many ways to spell a name in another alphabet: say when they agree, never that they don't.
+        return True if _names_match(_sound(found), _sound(claimed)) else None
+    return _names_match(found, claimed)
+
+
+def _names_match(found, claimed):
     if not looks_like_name(found) or not looks_like_name(claimed):
         return None
     a, b = name_tokens(found), name_tokens(claimed)
@@ -156,6 +195,70 @@ def country_of(text):
         if re.search(rf"(?<![a-z]){re.escape(alias)}(?![a-z])", low):
             return code
     return ""
+
+
+# Rough outlines as (south, west, north, east) boxes. Deliberately generous: they overlap the neighbours, so
+# being outside one means clearly outside the country, while being inside proves nothing.
+BOXES = {
+    "AE": [(22.6, 51.5, 26.1, 56.4)], "AT": [(46.4, 9.5, 49.0, 17.2)], "AU": [(-43.7, 112.9, -10.0, 153.7)], "BE": [(49.5, 2.5, 51.5, 6.4)],
+    "BG": [(41.2, 22.3, 44.2, 28.6)], "BR": [(-33.8, -74.0, 5.3, -34.7)], "CA": [(41.7, -141.0, 83.1, -52.6)], "CH": [(45.8, 5.9, 47.8, 10.5)],
+    "CI": [(4.3, -8.6, 10.7, -2.5)], "CM": [(1.6, 8.5, 13.1, 16.2)], "CN": [(18.1, 73.5, 53.6, 134.8)], "CO": [(-4.3, -81.8, 13.4, -66.8)],
+    "CY": [(34.5, 32.2, 35.7, 34.6)], "CZ": [(48.5, 12.1, 51.1, 18.9)], "DE": [(47.2, 5.8, 55.1, 15.1)],
+    "DK": [(54.5, 8.0, 57.8, 15.3), (61.3, -7.8, 62.5, -6.2), (59.7, -73.3, 83.7, -11.0)], "EE": [(57.5, 21.7, 59.7, 28.2)],
+    "EG": [(21.9, 24.7, 31.7, 36.9)], "ES": [(35.1, -9.4, 43.8, 4.4), (27.6, -18.3, 29.5, -13.3)], "FI": [(59.7, 19.0, 70.1, 31.6)],
+    "FR": [(41.3, -5.2, 51.1, 9.6), (-21.5, 55.1, -20.8, 55.9), (14.3, -61.9, 16.6, -60.7), (2.0, -54.7, 5.9, -51.5)],
+    "GB": [(49.8, -8.7, 60.9, 1.8)], "GE": [(41.0, 39.9, 43.6, 46.8)], "GH": [(4.7, -3.3, 11.2, 1.2)], "GR": [(34.8, 19.3, 41.8, 29.7)],
+    "HK": [(22.1, 113.8, 22.6, 114.5)], "HR": [(42.3, 13.4, 46.6, 19.5)], "HU": [(45.7, 16.1, 48.6, 22.9)], "ID": [(-11.1, 95.0, 6.1, 141.1)],
+    "IE": [(51.4, -10.7, 55.5, -5.9)], "IL": [(29.4, 34.2, 33.4, 35.9)], "IN": [(6.7, 68.1, 35.6, 97.5)], "IT": [(35.4, 6.6, 47.1, 18.6)],
+    "JP": [(24.0, 122.9, 45.6, 146.0)], "KE": [(-4.8, 33.9, 5.1, 41.9)], "KH": [(10.3, 102.3, 14.7, 107.7)], "KR": [(33.0, 124.5, 38.7, 131.0)],
+    "LT": [(53.8, 20.9, 56.5, 26.9)], "LU": [(49.4, 5.7, 50.2, 6.6)], "LV": [(55.6, 20.9, 58.1, 28.3)], "MA": [(20.7, -17.2, 36.0, -0.9)],
+    "MM": [(9.5, 92.1, 28.6, 101.2)], "MT": [(35.7, 14.1, 36.1, 14.6)], "MX": [(14.5, -118.5, 32.8, -86.7)], "MY": [(0.8, 99.6, 7.4, 119.3)],
+    "NG": [(4.2, 2.6, 13.9, 14.7)], "NL": [(50.7, 3.3, 53.6, 7.3), (11.9, -70.1, 12.7, -68.0), (17.4, -63.3, 18.1, -62.9)],
+    "NO": [(57.9, 4.0, 81.0, 31.5)], "NZ": [(-47.4, 166.3, -34.3, 178.7), (-44.6, -177.3, -43.5, -175.9)], "OM": [(16.6, 52.0, 26.5, 59.9)],
+    "PH": [(4.5, 116.9, 21.2, 126.7)], "PK": [(23.6, 60.8, 37.1, 77.9)], "PL": [(48.9, 14.1, 55.0, 24.2)],
+    "PT": [(36.9, -9.6, 42.2, -6.1), (32.3, -17.4, 33.2, -16.2), (36.8, -31.4, 39.8, -24.9)], "RO": [(43.6, 20.2, 48.3, 29.8)],
+    "RU": [(41.1, 19.6, 82.0, 180.0), (62.0, -180.0, 72.0, -169.0)], "SA": [(16.3, 34.4, 32.2, 55.7)], "SC": [(-10.3, 46.1, -3.7, 56.4)],
+    "SE": [(55.2, 10.9, 69.1, 24.2)], "SG": [(1.1, 103.6, 1.5, 104.1)], "TH": [(5.6, 97.3, 20.5, 105.7)], "TR": [(35.8, 25.6, 42.2, 44.9)],
+    "UA": [(44.3, 22.1, 52.4, 40.3)], "VN": [(8.3, 102.1, 23.4, 109.5)], "ZA": [(-34.9, 16.4, -22.1, 33.0)],
+    "US": [(24.4, -125.0, 49.5, -66.9), (51.0, -180.0, 71.5, -129.9), (51.0, 172.0, 53.5, 180.0), (18.5, -178.5, 28.6, -154.5),
+           (17.6, -67.6, 18.6, -64.5), (13.1, 144.5, 20.6, 146.2)]}
+
+
+def parse_gps(text):
+    """(lat, lon) from ExifTool's "40 deg 42' 46.00\" N, 74 deg 0' 21.00\" W" or plain "40.7, -74.0". None if unusable."""
+    vals = []
+    parts = str(text or "").split(",")
+    if len(parts) != 2:
+        return None
+    for part in parts:
+        nums = re.findall(r"-?\d+(?:\.\d+)?", part)
+        if not 1 <= len(nums) <= 3:
+            return None
+        v = sum(abs(float(n)) / 60 ** i for i, n in enumerate(nums))
+        vals.append(-v if nums[0].startswith("-") or re.search(r"[SW]\s*$", part) else v)
+    lat, lon = vals
+    if abs(lat) > 90 or abs(lon) > 180 or (abs(lat) < 0.01 and abs(lon) < 0.01):   # 0,0 is what a phone without a fix writes
+        return None
+    return lat, lon
+
+
+def km_outside(point, code):
+    """Rough km from a point to a country's outline, 0 if inside it, None if the outline isn't known."""
+    best = None
+    for s, w, n, e in BOXES.get(code, []):
+        lat, lon = point
+        near = min(max(lat, s), n)
+        dlon = 0 if w <= lon <= e else min(abs(lon - w) % 360, 360 - abs(lon - w) % 360, abs(lon - e) % 360, 360 - abs(lon - e) % 360)
+        a, b = math.radians(lat), math.radians(near)
+        h = math.sin((a - b) / 2) ** 2 + math.cos(a) * math.cos(b) * math.sin(math.radians(dlon) / 2) ** 2
+        km = 2 * 6371 * math.asin(min(1, math.sqrt(h)))
+        best = km if best is None else min(best, km)
+    return best
+
+
+def the_country(code):
+    """Country name as it reads mid-sentence: "outside the United States"."""
+    return ("the " if code in ("US", "GB", "AE", "NL", "PH") else "") + country_name(code)
 
 
 def country_name(code):
