@@ -1127,8 +1127,9 @@ def document_checks(case_dir):
     for name in files:
         m = meta.get(name)
         path = os.path.join(doc_dir, name)
-        if m is None:  # no exiftool: read the PDF info dictionary directly
-            m = {}
+        if m is None or not any(m.get(k) for k in ("Author", "Creator", "Producer", "Software", "CreatorTool")):
+            # No ExifTool, or a file it couldn't follow (often a sign of odd editing): read the PDF info dictionary directly.
+            m = dict(m or {})
             with open(path, "rb") as f:
                 blob = f.read(8 << 20)
             for key in ("Producer", "Creator", "Author", "Title", "CreationDate", "ModDate"):
@@ -1140,7 +1141,7 @@ def document_checks(case_dir):
                         g = [x or "00" for x in stamp.groups()[:6]]
                         tz = (stamp.group(7) or "").replace("'", ":").rstrip(":")
                         val = "{}-{}-{} {}:{}:{}".format(*g) + tz
-                    m[{"CreationDate": "CreateDate", "ModDate": "ModifyDate"}.get(key, key)] = val
+                    m.setdefault({"CreationDate": "CreateDate", "ModDate": "ModifyDate"}.get(key, key), val)
         h = hashlib.sha256()
         with open(path, "rb") as f:
             for chunk in iter(lambda: f.read(1 << 20), b""):

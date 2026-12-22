@@ -195,6 +195,7 @@ button.fold { display: none; }
 <body>
 <div class="wrap">
   <nav class="crumb no-print" aria-label="Breadcrumb"><a href="../overview.html">← All cases</a></nav>
+  <section class="example" id="example" aria-label="About this example" hidden><strong>This is an example.</strong> The people, photos and messages are made up. Tick boxes, open sections and follow the links between the cases to see how it works. The service links go to the real sites, but the accounts are invented.</section>
   <header class="top">
     <div>
       <div class="eyebrow">Catfish Check · case file</div>
@@ -382,6 +383,7 @@ const DATA = /*__CATFISH_DATA__*/null;
 
   // ---------- header
   $("title").textContent = C.title || C.id || "Untitled case";
+  $("example").hidden = !C.demo;
   $("meta").textContent = [C.platform && "Met on " + C.platform, C.created && "Opened " + fmtDay(C.created), (C.updated || C.created) && "Last run " + fmtDateTime(C.updated || C.created)].filter(Boolean).join(" · ");
   const chipDefs = [["Name", C.name], ["Job", [C.occupation, C.employer].filter(Boolean).join(" at ")], ...(C.usernames || []).map((u) => ["User", "@" + u]),
     ["Email", C.email], ["Phone", C.phone], ["Location", C.location]];

@@ -4,6 +4,7 @@
 #   ./catfish-check.sh                   guided mode: answers a few questions, then runs the check
 #   ./catfish-check.sh setup [--with-ai] install the tools (run this once)
 #   ./catfish-check.sh run NAME [flags]  check a profile, or add to a case you already have
+#   ./catfish-check.sh demo              see a finished, made-up example (no setup or internet needed)
 #   ./catfish-check.sh open NAME         open a case dashboard in your browser
 #   ./catfish-check.sh compare           cross-check every case and open the overview page
 #   ./catfish-check.sh list              list cases
@@ -48,7 +49,7 @@ RUN_FLAGS="--case --username --variants --email --phone --region --name --locati
 --email-headers --chat --chat-them --chat-me --llm --offline --email-probe --twilio --ai-model --quick --refresh --remove --no-open"
 
 usage() {
-  sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
   cat <<'EOF'
 
 The basics (everything is optional except the case name):
@@ -445,6 +446,8 @@ cmd_wizard() {
   if [[ ! -x "$VENV/bin/python" ]] && ! have sherlock; then
     echo "The tools aren't installed yet. Run this first (it takes a few minutes):"
     echo "    $SELF setup"
+    echo "Or look at a finished example first, no setup needed:"
+    echo "    $SELF demo"
     return 1
   fi
   echo "${c_bold}Let's check a profile.${c_off} Answer what you can and press Enter to skip the rest."
@@ -932,9 +935,27 @@ cmd_delete() {
   echo "  On an SSD, deleted files can sometimes be recovered. Full-disk encryption is the real protection."
 }
 
+# A finished example, built from made-up data in its own folder. Needs no setup and no internet.
+cmd_demo() {
+  case "${1:-}" in
+    -h|--help) echo "$SELF demo [--no-open]   build and open a made-up example, to see what you get. Nothing is looked up online."; return ;;
+    ""|--no-open) ;;
+    *) die "unknown option for demo: $1 (try: $SELF demo --help)" ;;
+  esac
+  local dir="$TOOLS_HOME/demo"
+  have python3 || die "python3 is missing. Run: $SELF setup"
+  mkdir -p "$TOOLS_HOME"
+  info "Building the example (all of it is made up)"
+  "$(report_python)" "$SCRIPT_DIR/demo.py" "$dir" || die "could not build the example"
+  ok "$dir/example-mark/dashboard.html"
+  echo "  It is separate from your own cases. To remove it, delete the folder $dir"
+  [[ "${1:-}" == "--no-open" ]] || open_file "$dir/example-mark/dashboard.html"
+}
+
 cmd_list() {
   if ! compgen -G "$CASES_HOME/*/case.json" >/dev/null; then
     echo "No cases yet. Start one with: $SELF"
+    echo "To see a finished example first: $SELF demo"
     return
   fi
   local d
@@ -959,6 +980,7 @@ case "${1:-}" in
   open) shift; cmd_open "$@" ;;
   delete) shift; cmd_delete "$@" ;;
   list) shift; cmd_list ;;
+  demo) shift; cmd_demo "$@" ;;
   -h|--help|help) usage ;;
   *) die "unknown command: $1. Run $SELF --help to see the commands" ;;
 esac

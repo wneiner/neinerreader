@@ -41,6 +41,15 @@ buttons instead. Clicking one opens the search site and copies the photo's Windo
 clipboard. Paste it into the site's upload dialog. For images you pass with `--image-url`, the
 buttons search that URL directly.
 
+## See an example first
+
+```bash
+./catfish-check.sh demo
+```
+
+This builds three made-up cases and opens one, so you can see what you get. It needs no setup and
+no internet, and it stays separate from your own cases.
+
 ## Install (WSL)
 
 In an Ubuntu WSL terminal, from this folder:
@@ -231,7 +240,7 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 python3 -m unittest discover -s tests
 ```
 
-91 tests cover the offline logic directly, every online service through canned responses in
+95 tests cover the offline logic directly, every online service through canned responses in
 `tests/mock_services.py`, and regression cases for false positives (innocent chat messages,
 accented names, foreign phone numbers, common job titles). They don't prove the live services still answer in that format.
 

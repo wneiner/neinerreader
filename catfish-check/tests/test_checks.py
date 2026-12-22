@@ -652,6 +652,47 @@ class Exports(unittest.TestCase):
         self.assertEqual(dates("".join(line.format(d, 5) for d in (1, 2, 3))), [(1, 5), (2, 5), (3, 5)])      # day first
 
 
+class Demo(unittest.TestCase):
+    def test_example_builds_offline_and_leaves_other_folders_alone(self):
+        script = os.path.join(os.path.dirname(HERE), "demo.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            home = os.path.join(tmp, "demo")
+            for _ in range(2):   # building it again replaces the old one
+                r = subprocess.run([sys.executable, script, home], capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, r.stderr)
+            with open(os.path.join(home, "example-mark", "dashboard.html"), encoding="utf-8") as f:
+                page = f.read()
+            for expected in ("example-james", "Peter Lindqvist", "6 digit code", "not Mark Williams"):
+                self.assertIn(expected, page)
+            with open(os.path.join(home, "example-sam", "results", "index.json"), encoding="utf-8") as f:
+                self.assertEqual(json.load(f)["red"], 0)   # the ordinary person has nothing serious
+            mine = os.path.join(tmp, "mine")
+            os.makedirs(mine)
+            open(os.path.join(mine, "keep.txt"), "w").close()
+            self.assertNotEqual(subprocess.run([sys.executable, script, mine], capture_output=True).returncode, 0)
+            self.assertEqual(os.listdir(mine), ["keep.txt"])
+
+    def test_one_picture_saved_twice_is_one_match(self):
+        h = "0f" * 32
+        def case(*files):
+            return dashboard.build_index({"id": files[0]}, [{"file": f, "sha256": s, "dhash": h, "dhash_mirror": "f0" * 32, "origin": o} for f, s, o in files], None, {"rows": []})
+        got = dashboard.compare_index(case(("found-gravatar-1.jpg", "1", "found"), ("sent.jpg", "2", "provided")), case(("x.jpg", "3", "provided")))
+        self.assertEqual([(m["a"], m["b"]) for m in got if m["kind"] == "photo"], [("sent.jpg", "x.jpg")])
+
+    def test_caller_name_is_turned_round(self):
+        names = dashboard.collect_names({}, {}, {"twilio": {"caller_name": "LINDQVIST,PETER"}})
+        self.assertEqual(names[0]["name"], "Peter Lindqvist")
+
+    def test_pdf_details_survive_a_broken_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "documents"))
+            with open(os.path.join(tmp, "case.json"), "w") as f:
+                f.write("{}")
+            with open(os.path.join(tmp, "documents", "a.pdf"), "w") as f:
+                f.write("%PDF-1.4\n1 0 obj << /Creator (Adobe Photoshop 24.1) /Author (Peter Lindqvist) >> endobj\n%%EOF")
+            self.assertEqual(enrich.document_checks(tmp)[0]["author"], "Peter Lindqvist")
+
+
 class PastedChat(unittest.TestCase):
     TEXT = "Me: hey, how was work?\nMark: Good morning my queen, I love you\nMark: listen\nPS: this is part of the same message\n" \
            "me: ok?\nMark: send me $500 now\nand hurry: please\nMark: write to mark@example.com or https://quantum-fx-pro.com/x"

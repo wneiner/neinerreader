@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""Build a made-up example so you can see what the dashboards look like.
+
+Usage: demo.py FOLDER
+
+Three invented cases go through the real analysis code. The online services are replaced by canned answers
+(tests/mock_services.py), so nothing is looked up, nothing is sent and no real person is involved.
+"""
+
+import csv
+import json
+import os
+import random
+import shutil
+import sys
+from datetime import datetime, timedelta, timezone
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "tests"))
+
+import chat  # noqa: E402
+import dashboard  # noqa: E402
+import enrich  # noqa: E402
+import mock_services  # noqa: E402
+
+NOW = datetime.now().replace(minute=0, second=0, microsecond=0)
+START = NOW - timedelta(days=20)
+ART = os.path.join(HERE, "demo")
+
+# (day, their-clock hour, who, text). "Mark" writes in the daytime of a clock 7 hours ahead of Houston.
+STORY = [
+    (0, 9, "M", "Good morning beautiful, your smile stopped me from scrolling. I'm Mark, petroleum engineer from Houston"),
+    (0, 15, "J", "Ha, thank you! I'm Jamie. An engineer, that sounds interesting"),
+    (0, 16, "M", "I am on an oil rig in the Gulf right now, my contract ends in six weeks and then I come home for good"),
+    (1, 8, "M", "Good morning my queen, I never felt this way about anyone before in my whole life and I thank God every day"),
+    (1, 16, "J", "That's sweet, but we only started talking yesterday :)"),
+    (1, 17, "M", "When you know, you know. I love you already and I want to marry you one day"),
+    (3, 10, "M", "This app is not good on the rig. Text me on WhatsApp so we can talk properly"),
+    (4, 16, "J", "Could we do a quick video call tonight?"),
+    (4, 17, "M", "My camera is broken on the rig and the network here is very bad, we are not allowed video calls for security reasons"),
+    (6, 9, "M", "Please don't tell your family about us yet, people get jealous and I want to surprise them"),
+    (8, 11, "M", "My dear I have an emergency, the customs office is holding my equipment and I need to pay a clearance fee"),
+    (8, 16, "J", "Oh no. Can't your company sort that out?"),
+    (8, 17, "M", "My bank account is frozen while I am offshore. I need you to send $2,000 by gift cards today, I will pay you back double when I land"),
+    (9, 16, "J", "I'm not comfortable with that"),
+    (9, 17, "M", "I thought you loved me. If you trusted me you would help"),
+    (12, 10, "M", "My mentor showed me a trading platform with guaranteed profit, you should invest too: https://bit.ly/3xyz"),
+    (13, 11, "M", "Just send the first deposit in USDT to this wallet address TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE and I will guide you"),
+    (15, 9, "M", "You will get a text now, send me the 6 digit code so I can verify your account"),
+]
+SMALL_TALK = ["How is your day going?", "I just finished my shift", "Did you eat well today?", "Thinking of you", "The sea is rough this morning",
+              "What are you cooking tonight?", "I had coffee and thought of you", "Tell me about your weekend", "The crew says hello", "It is very windy here"]
+REPLIES = ["Good, just busy with work", "Pasta tonight!", "Ha, say hi back", "Long day, talk later", "Going for a run soon"]
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def put_json(path, data):
+    write(path, json.dumps(data, indent=1, ensure_ascii=False))
+
+
+def sherlock(case_dir, handle, sites):
+    path = os.path.join(case_dir, "results", "sherlock", handle + ".csv")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow("username,name,url_main,url_user,exists,http_status,response_time_s".split(","))
+        for name, url in sites.items():
+            w.writerow([handle, name, url, url.replace("{}", handle), "Claimed", 200, 0.4])
+        for i in range(120):    # sites that answered "no such user", and a few that blocked the check
+            w.writerow([handle, f"Site {i}", "", "", "Unknown" if i % 9 == 0 else "Available", 404, 0.3])
+
+
+def run_log(case_dir, tools):
+    lines = [json.dumps({"tool": t, "status": "ok", "seconds": s, "detail": d, "at": NOW.astimezone().isoformat()}) for t, s, d in tools]
+    write(os.path.join(case_dir, "results", "runlog.jsonl"), "\n".join(lines) + "\n")
+
+
+def new_case(home, slug, photos, **fields):
+    case_dir = os.path.join(home, slug)
+    os.makedirs(os.path.join(case_dir, "images"))
+    for p in photos:
+        shutil.copy(os.path.join(ART, p), os.path.join(case_dir, "images", p))
+    stamp = NOW.astimezone().isoformat()
+    case = {"id": slug, "demo": True, "email": "", "phone": "", "variants": [], "links": [], "wallets": [], "ibans": [], "image_urls": [],
+            "created": stamp, "updated": stamp}
+    case.update(fields)
+    put_json(os.path.join(case_dir, "case.json"), case)
+    return case_dir
+
+
+def conversation():
+    """The story above plus ordinary small talk, stamped in Houston time as Jamie's phone would export it."""
+    rng = random.Random(7)
+    rows = list(STORY)
+    for day in range(17):
+        for hour in rng.sample(range(8, 23), 5):
+            rows.append((day, hour, "M", rng.choice(SMALL_TALK)))
+        rows.append((day, 23, "J", rng.choice(REPLIES)))
+    out = []
+    for day, hour, who, text in rows:
+        at = START.replace(hour=0) + timedelta(days=day, hours=hour - 7, minutes=rng.randrange(60))
+        out.append((at, "Mark Williams" if who == "M" else "Jamie", text))
+    return "\n".join(f"{at:%Y-%m-%d %H:%M} {name}: {text}" for at, name, text in sorted(out))
+
+
+def build_mark(home):
+    d = new_case(home, "example-mark", ["mark_rig.jpg", "mark_beach.jpg", "mark_office.png"], title="Mark from Hinge", name="Mark Williams",
+                 location="Houston, TX", platform="Hinge", usernames=["mark.w.drilling", "markw_rig99"], email="mark@rigmail-services.com",
+                 phone="+1 415 555 0132", occupation="Petroleum engineer on an oil rig", employer="Gulf Deepwater Services",
+                 their_timezone="America/Chicago", my_timezone="America/Chicago", links=["grabify.link/ABC123"],
+                 mrz="P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<|L898902C36UTO7408122F1204159ZE184226B<<<<<10")
+    r = os.path.join(d, "results")
+    write(os.path.join(d, "input", "chat.txt"), conversation())
+    sent = NOW - timedelta(days=9)
+    utc = sent.replace(hour=16)
+    write(os.path.join(d, "input", "headers.eml"),
+          f"Received: from mx.google.com (mx.google.com [10.0.0.1]) by me; {utc:%a, %d %b %Y} 10:00:00 -0600\n"
+          f"Received: from [192.168.1.5] (unknown [1.2.3.4]) by smtp.rigmail-services.com; {utc:%a, %d %b %Y} 17:00:00 +0100\n"
+          "Authentication-Results: mx.google.com; spf=fail smtp.mailfrom=other.example\nFrom: Mark Williams <mark@rigmail-services.com>\n"
+          f"Reply-To: p.lindqvist.private@gmail.com\nDate: {utc:%a, %d %b %Y} 17:00:00 +0100\nSubject: my love\n\nbody\n")
+    write(os.path.join(d, "documents", "bank_letter.pdf"),
+          "%PDF-1.4\n1 0 obj << /Producer (iLovePDF) /Creator (Adobe Photoshop 24.1) /Author (Peter Lindqvist) "
+          f"/CreationDate (D:{sent - timedelta(days=14):%Y%m%d}101500) /ModDate (D:{sent:%Y%m%d}090000) >> endobj\n%%EOF")
+    sherlock(d, "mark.w.drilling", {"Instagram": "https://www.instagram.com/{}", "Reddit": "https://www.reddit.com/user/{}"})
+    sherlock(d, "markw_rig99", {"Instagram": "https://www.instagram.com/{}", "Reddit": "https://www.reddit.com/user/{}", "GitHub": "https://github.com/{}",
+                                "Telegram": "https://t.me/{}"})
+    put_json(os.path.join(r, "maigret", "report_markw_rig99_simple.json"), {
+        "Instagram": {"username": "markw_rig99", "url_user": "https://www.instagram.com/markw_rig99", "status": {"status": "Claimed", "tags": ["photo"]}},
+        "Cash App": {"username": "markw_rig99", "url_user": "https://cash.app/$markw_rig99", "status": {"status": "Claimed", "tags": ["finance"]}}})
+    write(os.path.join(r, "maigret", "markw_rig99.log"), "Search by username markw_rig99 returned 2 accounts.\n")
+    write(os.path.join(r, "holehe", ".email"), "mark@rigmail-services.com")
+    write(os.path.join(r, "holehe", "holehe_1_mark@rigmail-services.com_results.csv"),
+          "name,domain,method,frequent_rate_limit,rateLimit,exists,emailrecovery,phoneNumber,others\n"
+          "instagram,instagram.com,register,False,False,True,,,\nsnapchat,snapchat.com,register,False,False,True,,,\n"
+          "spotify,spotify.com,register,False,False,False,,,\n")
+    put_json(os.path.join(r, "twilio.json"), {
+        "phone_number": "+14155550132", "caller_name": {"caller_name": "LINDQVIST,PETER", "caller_type": "CONSUMER", "error_code": None},
+        "line_type_intelligence": {"type": "nonFixedVoip", "carrier_name": "Google (Grand Central) - SVR", "error_code": None}})
+    put_json(os.path.join(r, "exif.json"), [
+        {"SourceFile": "mark_rig.jpg", "Make": "Apple", "Model": "iPhone 13", "DateTimeOriginal": "2019:06:14 18:22:05",
+         "GPSPosition": "55 deg 36' 18.00\" N, 13 deg 0' 13.00\" E", "Software": "Adobe Photoshop 24.1"},
+        {"SourceFile": "mark_beach.jpg", "Make": "Apple", "Model": "iPhone 13", "DateTimeOriginal": "2019:07:02 12:10:44",
+         "GPSPosition": "55 deg 25' 40.00\" N, 13 deg 49' 12.00\" E"}, {"SourceFile": "mark_office.png"}])
+    run_log(d, [("sherlock", 74, "2 handle(s), 0 failed"), ("maigret", 212, "1 handle(s), 0 failed"), ("holehe", 38, "exit 0"), ("twilio", 1, "line type and caller name")])
+    return d
+
+
+def build_james(home):
+    d = new_case(home, "example-james", ["james_main.jpg"], title="James from Tinder", name="James Carter", location="Denver, CO", platform="Tinder",
+                 usernames=["james.rig.life"], phone="(415) 555-0132", wallets=["TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE"])
+    sherlock(d, "james.rig.life", {"Instagram": "https://www.instagram.com/{}"})
+    run_log(d, [("sherlock", 41, "1 handle(s), 0 failed")])
+    return d
+
+
+def build_sam(home):
+    d = new_case(home, "example-sam", ["sam_hike.jpg"], title="Sam from Bumble", name="Sam Keller", location="Boulder, CO", platform="Bumble",
+                 usernames=["sam_k_travels"])
+    sherlock(d, "sam_k_travels", {"Instagram": "https://www.instagram.com/{}", "Strava": "https://www.strava.com/athletes/{}"})
+    run_log(d, [("sherlock", 39, "1 handle(s), 0 failed")])
+    return d
+
+
+REVIEW = {
+    "risk_level": "very_high", "model": "example text, written for this demo",
+    "summary": "This conversation follows a romance-scam script closely. Mark declared love on the second day, has a reason why he can never appear on "
+               "video, and moved the chat off the app. He then asked for gift cards for a customs fee, and when that failed he pitched a trading site.",
+    "tactics": [{"name": "Advance-fee request", "quote": "I need you to send $2,000 by gift cards today"},
+                {"name": "Secrecy", "quote": "Please don't tell your family about us yet"},
+                {"name": "Guilt after a refusal", "quote": "If you trusted me you would help"}],
+    "inconsistencies": ["He says he is in the Gulf, but is active through the Houston night", "The network is too bad for video, but fine for all-day messaging"],
+    "in_their_favour": ["He is polite and replies consistently"],
+    "next_steps": ["Ask for a live video call this week", "Do not send money, cards, crypto or codes", "Report the profile to Hinge"]}
+
+
+def services(case_id):
+    """The tests' canned answers, with the demo's own invented second identity for Mark and an ordinary history for Sam."""
+    if case_id != "example-mark":
+        years = 6 if case_id == "example-sam" else 0.1
+        return {"https://api.github.com/users/": (404, {"message": "Not Found"}, {}),
+                "https://www.reddit.com/user/": (200, {"data": {"created_utc": mock_services.NOW - years * 365 * 86400, "total_karma": int(700 * years)}}, {})}
+    ago = lambda days: (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT00:00:00Z")   # noqa: E731
+    with open(os.path.join(ART, "mark_rig.jpg"), "rb") as f:
+        photo = f.read()
+    picture = (200, photo, {"Content-Type": "image/jpeg"})
+    return {
+        "https://www.gravatar.com/avatar/": picture, "https://avatars.githubusercontent.com/": picture, "https://cdn4.telesco.pe/": picture,
+        "https://www.gravatar.com/": (200, {"entry": [{"displayName": "Peter L.", "currentLocation": "Malmo, Sweden", "accounts": []}]}, {}),
+        "https://api.github.com/users/": (200, {"html_url": "https://github.com/markw_rig99", "name": "Peter Lindqvist", "location": "Malmo, Sweden",
+                                                          "created_at": ago(30), "public_repos": 0, "followers": 1,
+                                                          "avatar_url": "https://avatars.githubusercontent.com/u/1"}, {}),
+        "https://t.me/markw_rig99": mock_services.ROUTES["https://t.me/markw_rig99"],
+        "https://ipinfo.io/203.0.113.9": mock_services.ROUTES["https://ipinfo.io/203.0.113.9"],
+        "https://ipinfo.io/": (200, {"city": "Malmo", "region": "Skane", "country": "SE", "org": "Example Broadband AB"}, {}),
+    }
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    home = os.path.abspath(sys.argv[1])
+    marker = os.path.join(home, ".catfish-demo")
+    if os.path.isdir(home) and os.listdir(home) and not os.path.exists(marker):
+        sys.exit(f"{home} already has other files in it, so nothing was changed")   # never clear a folder this script didn't make
+    shutil.rmtree(home, ignore_errors=True)
+    os.makedirs(home, mode=0o700)
+    write(marker, "Made by catfish-check demo. Safe to delete.\n")
+    folders = [build_mark(home), build_james(home), build_sam(home)]
+    sys.stdout, out = open(os.devnull, "w"), sys.stdout
+    try:
+        for d in folders:
+            sys.argv = ["", d]
+            chat.main()
+            mock_services.install(enrich, services(os.path.basename(d)))
+            enrich.CACHE = os.path.join(home, ".cache")
+            enrich.main()
+        path = os.path.join(folders[0], "results", "chat.json")
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        put_json(path, dict(data, review=REVIEW))
+        sys.argv = ["", "--all", home]
+        dashboard.main()
+    finally:
+        sys.stdout.close()
+        sys.stdout = out
+
+
+if __name__ == "__main__":
+    main()

@@ -50,6 +50,7 @@ svg.graph .dim { opacity: .15; }
 </head>
 <body>
 <div class="wrap">
+  <section class="example" id="example" aria-label="About this example" hidden><strong>This is an example.</strong> The people, photos and messages are made up. Open Mark first: he has the most to find.</section>
   <header class="top">
     <div>
       <div class="eyebrow">Catfish Check</div>
@@ -110,6 +111,7 @@ const DATA = /*__CATFISH_DATA__*/null;
     if (s && typeof s.score === "number") Object.assign(c, { score: s.score, label: s.label, level: s.level, pending: s.pending || 0 });
   }
   const byId = Object.fromEntries(D.cases.map((c) => [c.id, c]));
+  $("example").hidden = !D.demo;
   $("meta").textContent = plural(D.cases.length, "case") + " · updated " + fmtDateTime(D.generated);
   const needsReview = (c) => !c.reviewed || c.pending > 0;
 
@@ -204,12 +206,12 @@ const DATA = /*__CATFISH_DATA__*/null;
     }
     for (const c of nodes) {
       const [x, y] = pos[c.id];
-      const label = c.title.length > 16 ? c.title.slice(0, 15) + "…" : c.title;
+      const label = c.title.length > 22 ? c.title.slice(0, 21) + "…" : c.title;
       svg.append(el("svg:g", { class: "node", "data-case": c.id, tabindex: "0", role: "link", "aria-label": "Open " + c.title,
           onclick: () => { location.href = c.href; }, onkeydown: (e) => { if (e.key === "Enter") location.href = c.href; },
           onmouseenter: () => highlight(c.id, true), onmouseleave: () => highlight(c.id, false), onfocus: () => highlight(c.id, true), onblur: () => highlight(c.id, false) },
         el("svg:circle", { cx: x, cy: y, r: 10 }),
-        el("svg:text", { x, y: y >= cy ? y + 24 : y - 16, "text-anchor": "middle", text: label })));
+        el("svg:text", { x, y: y >= cy ? y + 24 : y - 16, "text-anchor": "middle", "aria-hidden": "true", text: label })));
     }
     box.append(svg);
   }

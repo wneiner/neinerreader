@@ -307,6 +307,7 @@ def build_images(case_dir, case):
         if same:
             im["flags"].insert(1, {"level": "info", "text": f"Looks like the same picture as {same['file']}, so this account uses the photos they sent you"})
 
+    images.sort(key=lambda im: {"provided": 0, "video": 1}.get(im["origin"], 2))   # what they sent comes first
     for url in case.get("image_urls", []):
         images.append({"file": url.rsplit("/", 1)[-1][:60] or url, "origin": "provided", "src": url, "thumb": url, "flipped": "",
                        "win_path": "", "win_path_flipped": "", "sha256": "", "bytes": 0, "taken": "",
@@ -818,7 +819,9 @@ def collect_names(case, enrich, phone):
     out += [{"source": "Document " + d["file"], "name": d["author"]} for d in e.get("documents", []) if d.get("author")]
     if (e.get("mrz") or {}).get("holder"):
         out.append({"source": "Passport / ID", "name": e["mrz"]["holder"]})
-    caller = ((phone or {}).get("twilio") or {}).get("caller_name", "").replace(",", " ")
+    caller = ((phone or {}).get("twilio") or {}).get("caller_name", "")
+    last, comma, first = caller.partition(",")   # phone companies file names as LAST,FIRST
+    caller = f"{first.strip()} {last.strip()}" if comma else caller
     if looks_like_name(caller):
         out.append({"source": "Phone caller name", "name": caller.title()})
     return out
@@ -1044,15 +1047,16 @@ def compare_index(a, b):
 
     def add(kind, strength, text, **extra):
         m.append(dict(kind=kind, strength=strength, text=text, **extra))
-    seen = set()
-    for ia in a["images"]:
-        for ib in b["images"]:
-            pair = (ia["file"], ib["file"])
-            if pair in seen:
+    seen_a, seen_b = set(), set()   # the same picture saved twice in one case is one match, not two
+    sent_first = lambda im: im.get("origin", "provided") != "provided"   # noqa: E731
+    for ia in sorted(a["images"], key=sent_first):
+        for ib in sorted(b["images"], key=sent_first):
+            if ia["file"] in seen_a or ib["file"] in seen_b:
                 continue
             if ia["sha256"] == ib["sha256"]:
                 add("photo", "strong", f"Identical photo file ({ia['file']} and {ib['file']})", a=ia["file"], b=ib["file"])
-                seen.add(pair)
+                seen_a.add(ia["file"])
+                seen_b.add(ib["file"])
             elif usable_hash(ia.get("dhash")) and usable_hash(ib.get("dhash")):
                 d = hamming(ia["dhash"], ib["dhash"])
                 dm = hamming(ia["dhash"], ib["dhash_mirror"]) if ib.get("dhash_mirror") else 999
@@ -1060,7 +1064,8 @@ def compare_index(a, b):
                     how = "mirrored" if dm < d else "resized or re-saved"
                     add("photo", "strong" if min(d, dm) <= 4 else "medium",
                         f"Looks like the same photo, {how} ({ia['file']} and {ib['file']}). Compare them by eye", a=ia["file"], b=ib["file"])
-                    seen.add(pair)
+                    seen_a.add(ia["file"])
+                    seen_b.add(ib["file"])
     if a["phone"] and a["phone"] == b["phone"]:
         add("phone", "strong", "Same phone number " + a["phone"])
     if a["email"] and a["email"] in (b["email"], b.get("reply_to")) or (a.get("reply_to") and a["reply_to"] in (b["email"], b.get("reply_to"))):
@@ -1346,7 +1351,7 @@ def build_overview(home):
             "links": sum(1 for p in pairs if cid in (p["a"], p["b"])),
         })
     data = {"generated": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "home": home, "cases": cases, "pairs": pairs}
+            "home": home, "cases": cases, "pairs": pairs, "demo": os.path.exists(os.path.join(home, ".catfish-demo"))}
     render(OVERVIEW_TEMPLATE, os.path.join(home, "overview.html"), data, "All cases")
     return data
 
