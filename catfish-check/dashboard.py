@@ -340,7 +340,8 @@ def socialscan_hits(results):
             q = str(r.get("query", ""))
             out.append({"platform": str(r.get("platform", "")), "query": q, "link": r.get("link") or "",
                         "type": "email" if "@" in q else "username"})
-    return out
+    fooled = {(h["platform"], h["type"]) for h in out if h["query"].startswith(NOBODY)}
+    return [h for h in out if (h["platform"], h["type"]) not in fooled]
 
 
 def _true(v):
@@ -365,6 +366,20 @@ def sherlock_state(row):
     return state
 
 
+# Measured by feeding every Holehe check a refusal or an empty page. These say "no account" whatever comes back, so their "no"
+# isn't an answer. bodybuilding.com says "yes" to anyone.
+HOLEHE_EMPTY_NO = {"amazon", "archive", "armurerieauxerre", "axonaut", "blip", "bodybuilding", "caringbridge", "devrant", "diigo", "docker", "dominosfr", "envato", "fanpop",
+                   "flickr", "freelancer", "gravatar", "laposte", "office365", "parler", "sevencups", "sporcle", "taringa", "tellonym", "wattpad"}
+HOLEHE_ALWAYS_YES = {"bodybuilding"}
+NOBODY = "zqxjkv"   # how the nonsense names start
+
+
+def holehe_answered(row):
+    if _true(row.get("rateLimit")) or _true(row.get("error")):
+        return False
+    return _true(row.get("exists")) or (row.get("name") or "").lower() not in HOLEHE_EMPTY_NO
+
+
 def holehe_is_for(path, address):
     """Holehe names its file holehe_<time>_<email>_results.csv. A file for an earlier address must not describe this one."""
     return not address or f"_{address.lower()}_results" in os.path.basename(path).lower()
@@ -380,10 +395,10 @@ def coverage(results, tool, kind="", address="", handle=""):
         return {"answered": answered, "total": len(states)} if states else None
     if tool == "holehe":
         rows = [r for p in glob.glob(os.path.join(results, "holehe", "*.csv")) if holehe_is_for(p, address) for r in _csv_rows(glob.escape(p))]
-        answered = sum(1 for r in rows if not _true(r.get("rateLimit")) and not _true(r.get("error")))
+        answered = sum(1 for r in rows if holehe_answered(r))
         return {"answered": answered, "total": len(rows)} if rows else None
     if tool == "socialscan":
-        rows = [r for r in socialscan_rows(results) if ("@" in str(r.get("query", ""))) == (kind == "email")
+        rows = [r for r in socialscan_rows(results) if not str(r.get("query", "")).startswith(NOBODY) and ("@" in str(r.get("query", ""))) == (kind == "email")
                 and (not address or str(r.get("query", "")).lower() == address.lower())]
         return {"answered": sum(1 for r in rows if _true(r.get("success"))), "total": len(rows)} if rows else None
     if tool == "maigret":
@@ -443,6 +458,8 @@ def always_yes(results, tool, name):
     """Sites that claimed to have a nonsense username, so their "yes" means nothing."""
     if tool == "sherlock":
         sites = [r.get("name") for r in _csv_rows(os.path.join(results, "sherlock", glob.escape(name) + ".csv")) if sherlock_state(r) == "claimed"]
+    elif tool == "holehe":
+        sites = [r.get("name") for p in glob.glob(os.path.join(results, "holehe", "*.csv")) if holehe_is_for(p, name) for r in _csv_rows(glob.escape(p)) if _true(r.get("exists"))]
     else:
         sites = list(load_json(os.path.join(results, "maigret", f"report_{name}_simple.json"), {}) or {})
     return sorted({s for s in sites if s})
@@ -515,13 +532,16 @@ def build_email(case, results, enrich=None):
     address = case.get("email", "")
     if not address:
         return None
-    hits = []
+    hits, left_out = [], []
+    fooled = HOLEHE_ALWAYS_YES | set((load_json(os.path.join(results, "holehe", "decoy.json"), {}) or {}).get("sites") or [])
     for path in glob.glob(os.path.join(results, "holehe", "*.csv")):
         if not holehe_is_for(path, address):
             continue
         with open(path, newline="", encoding="utf-8", errors="replace") as f:
             for row in csv.DictReader(f):
-                if str(row.get("exists", "")).strip().lower() == "true":
+                if _true(row.get("exists")) and row.get("name") in fooled:
+                    left_out.append(row.get("domain") or row["name"])
+                elif _true(row.get("exists")):
                     hits.append({"name": row.get("name", ""), "domain": row.get("domain", ""),
                                  "recovery": row.get("emailrecovery") or "",
                                  "phone": row.get("phoneNumber") or ""})
@@ -538,7 +558,7 @@ def build_email(case, results, enrich=None):
     extra = (enrich or {}).get("email") or {}
     cov = {t: c for t in ("holehe", "socialscan") if (c := coverage(results, t, "email", address))}
     ran = bool(cov)
-    return {"coverage": cov, "reach": combine(cov.values()), "address": address, "domain": domain, "probe_ran": ran, "services": hits,
+    return {"coverage": cov, "reach": combine(cov.values()), "address": address, "domain": domain, "probe_ran": ran, "services": hits, "left_out": sorted(set(left_out)),
             "facts": extra.get("facts", []), "flags": extra.get("signals", []) + flags}
 
 
@@ -1410,7 +1430,8 @@ def main():
         print(c["answered"] if c and combine([c]) != "blocked" else 0)
         return
     if len(args) == 4 and args[0] == "--always-yes":
-        c = coverage(args[1], args[2], "username", handle=args[3])
+        email = args[2] == "holehe"
+        c = coverage(args[1], args[2], "email" if email else "username", address=args[3] if email else "", handle="" if email else args[3])
         if not c or not c["answered"]:
             sys.exit(1)
         print(json.dumps({"sites": always_yes(args[1], args[2], args[3])}))

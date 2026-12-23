@@ -351,11 +351,13 @@ run_maigret() { maigret "$1" -J simple --folderoutput "$2" --no-progressbar --no
 
 # Some sites say "yes" to any username. A nonsense one nobody can have shows which, about once a week.
 DECOY_DAYS=7
+nonsense_name() { python3 -c 'import random; print("zqxjkv" + "".join(random.SystemRandom().choice("bcdfghjkmnpqrstvwxz") for _ in range(8)))'; }
 decoy_scan() { # TOOL. Writes decoy.json if any site answered.
   local tool="$1" dir="$TOOLS_HOME/decoy/$1" name
-  name="$(python3 -c 'import random; print("".join(random.SystemRandom().choice("bcdfghjkmnpqrstvwxz") for _ in range(11)))')" || return 1
+  name="$(nonsense_name)" || return 1
+  [[ $tool == holehe ]] && name="$name@gmail.com"
   rm -rf -- "$dir"; mkdir -p "$dir"
-  "run_$tool" "$name" "$dir" >"$dir/$name.log" 2>&1
+  if [[ $tool == holehe ]]; then ( run_holehe "$dir" "$name" ) >"$dir/$name.log" 2>&1; else "run_$tool" "$name" "$dir" >"$dir/$name.log" 2>&1; fi
   "$(report_python)" "$SCRIPT_DIR/dashboard.py" --always-yes "$TOOLS_HOME/decoy" "$tool" "$name" >"$dir/decoy.tmp" 2>/dev/null || return 1
   mv "$dir/decoy.tmp" "$dir/decoy.json"
   # Mostly blocked: use what it did learn, but look again next time instead of in a week.
@@ -774,6 +776,9 @@ cmd_run() {
     local ss_want; ss_want="$(printf '%s\n' "${ss_q[@]}" | sort)"
     if (( refresh )) || [[ "$(cat "$R/.socialscan" 2>/dev/null)" != "$ss_want" ]]; then
       : >"$R/socialscan.log"
+      local nobody; nobody="$(nonsense_name)"   # searched too, to catch platforms that say yes to anything
+      [[ -n "$email" ]] && ss_q+=("$nobody@gmail.com")
+      (( ${#usernames[@]} )) && ss_q+=("$nobody")
       run_step "Big-platform check (socialscan)" "$R/socialscan.log" socialscan "${ss_q[@]}" --json "$R/socialscan.json"
       log_run socialscan "$([[ $STEP_RC == 0 ]] && echo ok || echo error)" "$STEP_SECS" "exit $STEP_RC"
       if (( STEP_RC == 0 )) && jq -e '[.[][]? | select((.success|tostring|ascii_downcase) == "true")] | length > 0' "$R/socialscan.json" >/dev/null 2>&1; then
@@ -795,6 +800,8 @@ cmd_run() {
         log_run holehe "$([[ $STEP_RC == 0 ]] && echo ok || echo error)" "$STEP_SECS" "exit $STEP_RC"
         if (( STEP_RC == 0 && $(answered "$R" holehe) > 0 )); then
           printf '%s' "$email" >"$R/holehe/.email"
+          decoy_fresh holehe || run_step "Finding sites that say yes to any address" "$R/holehe.log" decoy_scan holehe
+          [[ -f "$TOOLS_HOME/decoy/holehe/decoy.json" ]] && cp "$TOOLS_HOME/decoy/holehe/decoy.json" "$R/holehe/decoy.json"
         else
           skipped+=("Email service check failed or was blocked, so it will be tried again next time")
         fi

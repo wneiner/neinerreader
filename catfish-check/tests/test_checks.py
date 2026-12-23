@@ -901,6 +901,42 @@ class Refusals(unittest.TestCase):
         self.assertEqual(acc["coverage"]["sherlock"], {"answered": 1, "total": 2})
 
 
+class EmailSearch(unittest.TestCase):
+    HEAD = "name,domain,method,frequent_rate_limit,rateLimit,exists,emailrecovery,phoneNumber,others\n"
+
+    def results(self, tmp, rows, decoy=None):
+        os.makedirs(os.path.join(tmp, "holehe"))
+        with open(os.path.join(tmp, "holehe", "holehe_1_a@b.com_results.csv"), "w") as f:
+            f.write(self.HEAD + "".join(f"{n},{n}.com,register,False,{limited},{exists},,,\n" for n, limited, exists in rows))
+        if decoy is not None:
+            with open(os.path.join(tmp, "holehe", "decoy.json"), "w") as f:
+                json.dump({"sites": decoy}, f)
+        return dashboard.build_email({"email": "a@b.com"}, tmp)
+
+    def test_sites_that_say_yes_to_any_address_are_left_out(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            e = self.results(tmp, [("spotify", False, True), ("bodybuilding", False, True), ("newsite", False, True)], decoy=["newsite"])
+        self.assertEqual([s["name"] for s in e["services"]], ["spotify"])
+        self.assertEqual(e["left_out"], ["bodybuilding.com", "newsite.com"])
+
+    def test_a_no_that_never_changes_is_not_an_answer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            e = self.results(tmp, [("amazon", False, False), ("docker", False, False), ("spotify", False, False), ("strava", True, False)])
+        self.assertEqual(e["coverage"]["holehe"], {"answered": 1, "total": 4})
+        with tempfile.TemporaryDirectory() as tmp:   # but their yes is
+            self.assertEqual([s["name"] for s in self.results(tmp, [("amazon", False, True)])["services"]], ["amazon"])
+
+    def test_big_platforms_that_say_yes_to_nobody(self):
+        def row(platform, query, available):
+            return {"platform": platform, "query": query, "success": True, "valid": True, "available": available}
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "socialscan.json"), "w") as f:
+                json.dump({"a@b.com": [row("Pinterest", "a@b.com", False), row("Spotify", "a@b.com", False)],
+                           "zqxjkvbcd@gmail.com": [row("Pinterest", "zqxjkvbcd@gmail.com", False), row("Spotify", "zqxjkvbcd@gmail.com", True)]}, f)
+            self.assertEqual([h["platform"] for h in dashboard.socialscan_hits(tmp)], ["Spotify"])
+            self.assertEqual(dashboard.coverage(tmp, "socialscan", "email"), {"answered": 2, "total": 2})
+
+
 class LiveSurprises(unittest.TestCase):
     """Answers seen from the real services that the made-up ones got wrong."""
 
@@ -1181,6 +1217,20 @@ class Script(unittest.TestCase):
             self.assertEqual([d["site"] for d in acc["doubtful"]], ["Apple Developer"], name)
         with open(os.path.join(self.tmp.name, "runs")) as f:
             self.assertEqual(len(f.readlines()), 3)
+
+    def test_the_email_search_also_tests_itself(self):
+        bin_dir = os.path.join(self.tmp.name, ".local", "bin")
+        os.makedirs(bin_dir)
+        with open(os.path.join(bin_dir, "holehe"), "w") as f:   # Spotify knows a@b.com, "newsite" says yes to everyone. Real Holehe also ends with an error
+            f.write('#!/bin/bash\ne=$1; echo "$e" >>"$HOME/runs"; [[ $e == a@b.com ]] && s=True || s=False\n'
+                    'printf "name,domain,method,frequent_rate_limit,rateLimit,exists,emailrecovery,phoneNumber,others\\nspotify,spotify.com,r,False,False,$s,,,\\nnewsite,newsite.com,r,False,False,True,,,\\n" >"holehe_1_${e}_results.csv"\nexit 1\n')
+        os.chmod(os.path.join(bin_dir, "holehe"), 0o755)
+        for name in ("x", "y"):
+            self.sh("run", name, "--email", "a@b.com", "--email-probe", "--offline", "--no-open")
+            e = dashboard.build_email({"email": "a@b.com"}, os.path.join(self.home, name, "results"))
+            self.assertEqual(([s["name"] for s in e["services"]], e["left_out"]), (["spotify"], ["newsite.com"]), name)
+        with open(os.path.join(self.tmp.name, "runs")) as f:
+            self.assertEqual([x.strip()[:6] for x in f], ["a@b.co", "zqxjkv", "a@b.co"])
 
     def test_a_tool_that_no_longer_starts_is_reported(self):
         bin_dir = os.path.join(self.tmp.name, ".local", "bin")   # first on the script's PATH

@@ -891,6 +891,7 @@ const DATA = /*__CATFISH_DATA__*/null;
     const box = $("email");
     if (!email) { box.append(empty("No email yet. Add it if they've given you one.", D.command + " --email them@example.com", { case: C.id, at: "email" })); return; }
     box.append(el("dl", { class: "kv" }, el("dt", { text: "Address" }), el("dd", { class: "mono" }, email.address, " ", copyBtn(email.address, "email")), el("dt", { text: "Provider" }), el("dd", { text: email.domain })));
+    if ((email.left_out || []).length) box.append(el("p", { class: "hint xs", style: "margin:8px 0 0", text: "Left out: " + email.left_out.join(", ") + ". " + (email.left_out.length === 1 ? "It says" : "They say") + " yes to any address, so that answer means nothing." }));
     if (!email.probe_ran) {
       box.append(el("p", { class: "hint" }, "To see which sites this address has an account on, " + (IN_APP ? "run the check again with that box ticked. " : "add --email-probe. "), IN_APP ? formLink("Do that", { case: C.id, email: email.address, email_probe: "1" }) : copyBtn(D.command + " --email-probe", "command")));
     } else if (!email.services.length) {
