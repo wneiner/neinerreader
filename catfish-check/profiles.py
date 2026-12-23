@@ -193,7 +193,7 @@ def x_names(u):
         many = f"{', '.join('@' + k for k in others[:5])}{f' and {len(others) - 5} more' if len(others) > 5 else ''}"
         said = (f"The X account @{u} also went by {many}. People do rename accounts, but accounts that are sold or taken over change their name too. Look at what it posted under the older ones" if now.lower() == u.lower() else
                 f"The X account that was @{u} is now @{now}. Whoever has the name @{u} today may be somebody else")
-        return dict(url="https://x.com/" + now, facts=rows[:8], signals=[("warn" if len(others) >= 3 and now.lower() == u.lower() else "info", said)])
+        return dict(url="https://x.com/" + now, earlier=[(k, max(v) if v else "", True) for k, v in sorted(names.items(), key=lambda kv: max(kv[1] or ["0"]), reverse=True) if k.lower() != u.lower()], facts=rows[:8], signals=[("warn" if len(others) >= 3 and now.lower() == u.lower() else "info", said)])
     return None
 
 
@@ -274,14 +274,14 @@ def osu(u):
         except (ValueError, RecursionError):
             who = None
         who = (who or {}).get("user") if isinstance(who, dict) else None
-        return json.dumps({k: who.get(k) for k in ("username", "join_date", "location", "occupation", "country_code", "website", "twitter", "avatar_url")} if isinstance(who, dict) else None)
+        return json.dumps({k: who.get(k) for k in ("username", "join_date", "location", "occupation", "country_code", "website", "twitter", "avatar_url", "previous_usernames")} if isinstance(who, dict) else None)
     text = got("https://osu.ppy.sh/users/@" + urllib.parse.quote(u), as_json=False, timeout=20, pick=pick)
     if text is None:
         return None
     who = json.loads(text)
     if not who or not who.get("username"):
         raise RuntimeError("the page came without a profile in it")
-    return dict(url="https://osu.ppy.sh/users/@" + u, created=sources.E.parse_date(who.get("join_date")), place=who.get("location"), country=str(who.get("country_code") or ""), links=[who.get("website"), who.get("twitter") and "https://x.com/" + str(who["twitter"]).lstrip("@")],
+    return dict(url="https://osu.ppy.sh/users/@" + u, earlier=[(n, "", True) for n in reversed(who.get("previous_usernames") or [])], created=sources.E.parse_date(who.get("join_date")), place=who.get("location"), country=str(who.get("country_code") or ""), links=[who.get("website"), who.get("twitter") and "https://x.com/" + str(who["twitter"]).lstrip("@")],
                 image="" if "guest" in str(who.get("avatar_url")) else who.get("avatar_url"), facts=[("Job", who.get("occupation"))])
 
 

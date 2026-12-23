@@ -18,6 +18,7 @@ import unicodedata
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 
+import scamlist
 from common import country_name, country_of, fold, looks_like_name, names_match, plural, the_country
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -440,6 +441,21 @@ def known_quotes():
                         for i in range(0, len(prints), 7):
                             _quotes[prints[i:i + 7]] = who
     return _quotes
+
+
+def scripts(theirs):
+    """Messages that go word for word like a letter a scammer sent to somebody else, from the list that comes with the program."""
+    hits = []
+    for i, m in theirs:
+        found = scamlist.script(quote_words(m["text"][:6000]))
+        if found:
+            hits.append((found[1], " ".join(m["text"].split())[:140], when(m, i), found[2]))
+    if not hits:
+        return []
+    length, text, day, post = max(hits, key=lambda h: h[0])
+    many = f"{len(hits)} of their messages go" if len(hits) > 1 else "A message of theirs goes"
+    return [{"level": "bad" if len(hits) > 1 or length >= 16 else "warn", "tag": "script", "url": post["url"], "label": "Read the post",
+             "text": f"{many} word for word like a letter that a scammer sent to somebody else, for at least {length} words in a row: \"{text}\" ({day}). That letter is in a post of {post['day']} on Scamhaters United. People don't write the same long sentence by chance"}]
 
 
 def copied(theirs):

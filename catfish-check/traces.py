@@ -11,11 +11,13 @@ import json
 import re
 import urllib.parse
 import urllib.request
+import zipfile
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import clues
+import scamlist
 from chat import fmt_offset, infer_offset
 from common import MAJOR_SITES, SHARED_SITES, clean_person_name, country_name, country_of, fold, host_of, names_match, plural, the_country, us_state, US_STATE_NAMES
 from sources import day, e164, got, kept, meta, plain
@@ -294,6 +296,29 @@ def routing(number):
 
 # ---------------------------------------------------------------- invite and message links
 
+def whatsapp(case, wrote, case_dir):
+    """The name and picture WhatsApp shows to anyone who opens a link to a number. Only business accounts have that, and anyone can start one: [{"number", "name", "official", "image", "where"}].
+    An ordinary account looks the same as no account, so for those nothing is said."""
+    main, numbers = e164(case), {}
+    for n, where in [(main, "their phone number")] + [("+" + d, "a WhatsApp link in the chat") for u in wrote.get("links", []) for d in re.findall(r"(?:wa\.me/|whatsapp\.com/send/?\?(?:\S*&)?phone=)\+?(\d{7,15})\b", u)] + [(x, "a number in the chat") for x in wrote.get("phones", [])]:
+        digits = re.sub(r"\D", "", n or "")
+        if str(n).strip().startswith("+") and 7 <= len(digits) <= 15:
+            numbers.setdefault(digits, where)
+    found = []
+
+    def one(digits, where):
+        text = got("https://wa.me/" + digits, as_json=False, timeout=20, pick=lambda h: json.dumps([meta(h, "og:title"), meta(h, "og:image"), meta(h, "og:description")]))
+        name, image, about = json.loads(text) if text else ("", "", "")
+        if not name:
+            raise RuntimeError("the page came without a title in it")
+        if name.strip().lower() in ("share on whatsapp", "whatsapp", "whatsapp.com") or "pps.whatsapp.net" not in str(image) and "business account" not in str(about).lower():
+            return
+        found.append({"number": "+" + digits, "name": name[:80], "official": "official" in str(about).lower(), "where": where, "main": "+" + digits == main,
+                      "image": E.save_image(case_dir, f"found-whatsapp-{digits}", image) if "+" + digits == main and "pps.whatsapp.net" in str(image) else ""})
+    E.run_parallel([(f"WhatsApp {'their number' if '+' + d == main else 'number in the chat ' + str(i)}", lambda d=d, w=w: one(d, w)) for i, (d, w) in enumerate(list(numbers.items())[:5])], workers=5)
+    return sorted(found, key=lambda x: (not x["main"], x["number"]))
+
+
 def invite(host, url, r, case):
     """What a link into an app leads to. True if it was one of those, so the site itself needn't be judged."""
     path, query = urllib.parse.urlsplit(url).path, urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
@@ -470,6 +495,10 @@ OFFICIAL = (("CERT Polska, Poland's national computer security team", "official-
             ("the EU's market authority (ESMA), as a crypto firm without a licence", "official-esma.txt", "https://www.esma.europa.eu/sites/default/files/2024-12/NCASP.csv"),
             ("Malaysia's central bank (BNM), as not licensed there", "official-malaysia-bank.txt", "https://data.opensanctions.org/datasets/latest/my_consumer_alert_list/entities.ftm.json"),
             ("Malaysia's securities regulator (SC), as not licensed there", "official-malaysia.txt", "https://data.opensanctions.org/datasets/latest/my_investor_alert_list/entities.ftm.json"),
+            ("the FBI, as part of a network that runs investment scams (Funnull, 2025)", "official-funnull.txt", "https://www.ic3.gov/CSA/2025/Complete_List_of_Domains_Attributed_to_Funnull.zip"),
+            ("Taiwan's police, as a fake investment or betting site", "official-taiwan.txt", "https://opdadm.moi.gov.tw/api/v1/no-auth/resource/api/dataset/033197D4-70F4-45EB-9FB8-6D83532B999A/resource/A00B1802-6A4A-42B4-B842-B66A2D937DAE/download"),
+            ("Taiwan's police, as a scam site they had blocked", "official-taiwan-blocked.txt", "https://opdadm.moi.gov.tw/api/v1/no-auth/resource/api/dataset/29E8E643-88ED-4952-B21E-BD42A3B7108C/resource/B2C9BCB7-D254-4D91-B169-908B706A9CD2/download"),
+            ("Russia's central bank, as a pyramid scheme or a firm without a licence", "official-russia.txt", "https://www.cbr.ru/inside/warning-list/black-list-json"),
             ("Hong Kong's bank regulator (HKMA), as a fake bank site", "official-hkma.txt", "https://api.hkma.gov.hk/public/bank-svf-info/fraudulent-bank-scams?lang=en&pagesize=1000"))
 FDIC = "https://api.fdic.gov/banks/institutions?filters=ACTIVE:1&fields=NAME,WEBADDR&limit=10000&format=json"
 
@@ -485,6 +514,10 @@ def official_lists(targets):
     on, read = {t: [] for t in targets if t}, []
 
     def tidy(body):
+        if body[:2] == b"PK":
+            with zipfile.ZipFile(io.BytesIO(body)) as z:
+                names = [i for i in z.infolist() if i.filename.lower().endswith(".txt") and i.file_size < 50 << 20]
+                body = b"\n".join(z.read(i) for i in names[:3])
         text = body.decode("utf-8", "replace")
         if text.lstrip().startswith("{") and '"resources"' in text:   # where today's French list is
             text = E.fetch_list(next(x["url"] for x in json.loads(text)["resources"] if str(x.get("format")).lower() == "csv")).decode("utf-8", "replace")
@@ -494,6 +527,10 @@ def official_lists(targets):
             found = {h for row in csv.DictReader(io.StringIO(text.lstrip("\ufeff"))) for h in hosts_in(row.get("ae_website"))} - MAJOR_SITES - SHARED_SITES
         elif '"ftm' in text[:400] or '"schema":' in text[:2000]:   # a list by OpenSanctions, one record per line
             found = {h for line in text.splitlines() if '"website"' in line for x in json.loads(line)["properties"].get("website") or [] for h in hosts_in(x)} - MAJOR_SITES - SHARED_SITES
+        elif text.lstrip("\ufeff").startswith(("網站名稱", "民國年月")):   # Taiwan: the address is in the second column
+            found = {h for row in csv.reader(io.StringIO(text.lstrip("\ufeff"))) if len(row) > 1 for h in hosts_in(row[1])} - MAJOR_SITES - SHARED_SITES
+        elif text.lstrip().startswith('{"RC"'):   # Russia: one firm can have many sites
+            found = {h for x in json.loads(text)["RC"] if isinstance(x, dict) for h in hosts_in(x.get("Site"))} - MAJOR_SITES - SHARED_SITES
         elif text.lstrip().startswith("{"):
             d = json.loads(text)
             rows = [x.get("website_s") for x in (d.get("response") or {}).get("docs") or []] + [x.get("fraud_website_address") for x in (d.get("result") or {}).get("records") or []]
@@ -511,7 +548,7 @@ def official_lists(targets):
         for t in on:
             if f"\n{t}\n".encode() in data:
                 on[t].append(name)
-    E.run_parallel([(f"Official list: {n.split(',')[0].split(' (')[0]}", lambda n=n, f=f, u=u: one(n, f, u)) for n, f, u in OFFICIAL], workers=3)
+    E.run_parallel([(f"Official list: {n.split(',')[0].split(' (')[0]}", lambda n=n, f=f, u=u: one(n, f, u)) for n, f, u in OFFICIAL], workers=5)
     return on, len(read)
 
 
@@ -798,6 +835,12 @@ def scam_haters(case, first, last, item):
         return got("https://www.scamhatersunited.com/feeds/posts/default?alt=json&max-results=6&q=" + urllib.parse.quote(f'"{words}"'), timeout=25, pick=pick)
 
     def one(what, forms):
+        kind = "number" if "number" in what else "email address" if "email" in what else "account"
+        hit = scamlist.contact(forms[-1] if kind == "email address" else e164(case)) if kind != "account" else scamlist.account(what) if what.startswith("@") else None
+        if hit:   # on the list that comes with the program, so nobody has to be asked
+            level, text = scamlist.about(hit, kind)
+            item(f"Scamhaters United: {what}", "found", f"It {text}.", [{"label": "The post", "sub": hit["day"], "url": hit["url"]}], level=level, badge="Reported")
+            return
         found = {}
         for words in forms:
             for title, on, url, real in posts(words, lambda text: holds(words, text)):   # the search also returns near matches
@@ -817,6 +860,26 @@ def scam_haters(case, first, last, item):
                  [{"label": t, "sub": on, "url": url} for url, (t, on) in list(found.items())[:5]], badge="Same name")
     jobs = [(f"Scamhaters United {what}", lambda what=what, forms=forms: one(what, forms)) for what, forms in asks_for(case)]
     return jobs + ([("Scamhaters United name", name)] if first and last else [])
+
+
+def on_scam_list(case, wrote, papers, reply_to=""):
+    """What came up besides their own number, email address and unusual usernames, on the offline list of what scammers used: [{"value", "where", "level", "text", "url"}]."""
+    own = {what for what, _ in asks_for(case)}
+    asked = [("@" + u, "account", "their username") for u in case.get("usernames") or [] if "@" + u not in own]
+    asked += [(case["profile_url"], "account", "the profile link you gave")] if case.get("profile_url") else []
+    asked += [(x, "account", "a link they sent") for x in (case.get("links") or []) + wrote.get("links", [])]
+    asked += [(reply_to, "email address", "the address their email asks replies to")] if reply_to else []
+    asked += [(x, "email address", "in the chat") for x in wrote.get("emails", [])] + [(x, "number", "in the chat") for x in wrote.get("phones", [])]
+    asked += [(x, kind, f"in the document {d.get('file')}") for d in papers for kind, key in (("number", "phones"), ("email address", "emails")) for x in d.get(key) or []]
+    out, main = [], {str(case.get("email") or "").lower(), re.sub(r"\D", "", e164(case))}
+    for value, kind, where in asked:
+        if value.lower() in main or kind == "number" and re.sub(r"\D", "", value)[-10:] in {m[-10:] for m in main if m}:
+            continue
+        hit = scamlist.account(value) if kind == "account" else scamlist.contact(value, case.get("region") or "US")
+        if hit and not any(o["value"] == value for o in out):
+            level, text = scamlist.about(hit, kind)
+            out.append({"value": value[:120], "where": where, "level": level, "text": f"{value[:120]} ({where}) {text}", "url": hit["url"]})
+    return out[:20]
 
 
 def telegram_posts(case, item):

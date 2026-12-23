@@ -40,6 +40,7 @@ import zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
+import aliases
 import chat
 import clues
 import money
@@ -422,7 +423,7 @@ def saved_pictures(case_dir):
 def drop_old_pictures(case_dir, case):
     """Remove profile pictures of a username or email that has since been taken out of the case: they show somebody else."""
     addr = (case.get("email") or "").strip().lower()
-    names = [re.sub(r"[^A-Za-z0-9._-]+", "_", u) for u in case.get("usernames") or []] + ([hashlib.md5(addr.encode()).hexdigest()[:8]] if addr else [])
+    names = [re.sub(r"[^A-Za-z0-9._-]+", "_", u) for u in case.get("usernames") or []] + ([hashlib.md5(addr.encode()).hexdigest()[:8]] if addr else []) + ([re.sub(r"\D", "", sources.e164(case))] if sources.e164(case) else [])
     for f in saved_pictures(case_dir):
         path = os.path.join(case_dir, "images", os.path.basename(f))
         stem = os.path.splitext(f)[0]
@@ -629,6 +630,7 @@ def _read_headers(msg):
     frm = email.utils.parseaddr(str(msg.get("From", "")))
     reply = email.utils.parseaddr(str(msg.get("Reply-To", "")))
     rpath = email.utils.parseaddr(str(msg.get("Return-Path", "")))
+    out["name"] = frm[0] if looks_like_name(frm[0]) else ""
     if frm[1]:
         out["facts"].append(fact("From", f"{frm[0]} <{frm[1]}>".strip()))
     if reply[1] and reply[1].lower() != frm[1].lower():
@@ -1298,7 +1300,9 @@ def link_checks(case, extra=(), pictured=(), case_dir="", mailed=()):
             if "rank" not in r and not (r["registered"] and days_since(parse_date(r["registered"])) < 5 * 365):   # couldn't see how well known it is
                 r["signals"].append(sig("warn", f"On the warning list of {name}. How well known the site is couldn't be checked, and regulators sometimes list one bad page on a site everyone uses", "reports"))
                 continue
-            r["signals"].append(sig("warn", f"On the warning list of {name}. Large companies that are licensed in other countries are on it too", "reports") if name.startswith("Malaysia") else sig("bad", f"On the warning list of {name}", "reports"))
+            settled = r.get("rank") or (r["registered"] and days_since(parse_date(r["registered"])) > 3 * 365)
+            abroad = name.startswith("Malaysia") or name.startswith("Russia") and settled   # brokers with a licence in other countries are on those as well
+            r["signals"].append(sig("warn", f"On the warning list of {name}. Large companies that are licensed in other countries are on it too", "reports") if abroad else sig("bad", f"On the warning list of {name}", "reports"))
         on = sorted(set(scam.get(host, []) + scam.get(domain, [])))
         if on:
             r["signals"].append(sources.scam_list_signal(on))
@@ -1813,6 +1817,21 @@ def chat_sky(case_dir):
     return [s for s in chat_part(case_dir, "sky") if all(isinstance(s.get(k), str) for k in ("at", "utc", "kind", "text")) and isinstance(s.get("n"), int) and re.match(r"\d{4}-\d\d-\d\dT\d\d:\d\d", s["at"]) and parse_date(s["utc"])]
 
 
+def history(case_dir, new):
+    """What changed on their accounts since the last run, with what changed before that. Accounts of usernames no longer in the case are left out."""
+    try:
+        with open(os.path.join(case_dir, "results", "enrich.json"), encoding="utf-8") as f:
+            old = json.load(f)
+        assert isinstance(old, dict)
+    except (OSError, ValueError, AssertionError):
+        return []
+    here = {str(p.get("handle")).lower() for p in new["profiles"]} | {u.lower() for u in new.pop("_handles", [])} | {str(w.get("number")) for w in new.get("whatsapp") or []}
+    seen = [h for h in old.get("history") or [] if isinstance(h, dict) and str(h.get("handle")).lower() in here]
+    if new.get("offline"):
+        return seen
+    return (seen + [h for h in aliases.changes(old, new, datetime.now().date().isoformat()) if str(h.get("handle")).lower() in here])[-60:]
+
+
 def main():
     global OFFLINE
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
@@ -1859,6 +1878,8 @@ def main():
         "ibans": check("IBAN", iban_checks, case, wrote) or [],
         "documents": papers,
         "mrz": check("MRZ", mrz_checks, case),
+        "whatsapp": traces.whatsapp(case, wrote, case_dir),
+        "known": check("Offline list of what scammers used", offline_ok(traces.on_scam_list), case, wrote, papers, (headers or {}).get("reply_to") or "") or [],
         "listed": check("SEC list, their contacts", offline_ok(traces.on_sec_list), case, wrote, papers) or [],
     }
     if answer is not None:   # not after a check that broke off
@@ -1869,6 +1890,9 @@ def main():
     wrappers = {"Links", "Story", "Wallets", "IBAN", "Documents", "MRZ", "Email headers"}
     out["checks"] = [c for c in sorted(CHECKS, key=lambda c: c["name"]) if not (c["name"] in wrappers and c["status"] == "ok")]
     out["limits"] = list(LIMITS)
+    out["_handles"] = case.get("usernames") or []
+    out["history"] = history(case_dir, out)
+    out.pop("_handles", None)
     write_atomic(os.path.join(case_dir, "results", "enrich.json"), json.dumps(out, indent=1, default=str))
     for f in os.listdir(SAVED["dir"]):   # answers about something no longer in the case
         if f not in SAVED["used"]:

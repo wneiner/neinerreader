@@ -13,7 +13,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import clues
-from common import country_name, country_of, fold, home_zone, names_match, only_surname_differs, plural, the_country
+from common import HOW, country_name, country_of, fold, home_zone, name_relation, names_match, only_surname_differs, plural, the_country
 
 A3 = dict(x.split(":") for x in ("ARE:AE AUT:AT AUS:AU BEL:BE BGR:BG BRA:BR CAN:CA CHE:CH CIV:CI CMR:CM CHN:CN COL:CO CYP:CY CZE:CZ D:DE DEU:DE DNK:DK EST:EE EGY:EG ESP:ES FIN:FI FRA:FR GBR:GB GEO:GE GHA:GH GRC:GR HKG:HK HRV:HR HUN:HU IDN:ID IRL:IE ISR:IL "
           "IND:IN ITA:IT JPN:JP KEN:KE KHM:KH KOR:KR LTU:LT LUX:LU LVA:LV MAR:MA MMR:MM MLT:MT MEX:MX MYS:MY NGA:NG NLD:NL NOR:NO NZL:NZ OMN:OM PHL:PH PAK:PK POL:PL PRT:PT ROU:RO RUS:RU SAU:SA SYC:SC SWE:SE SGP:SG THA:TH TUR:TR UKR:UA USA:US VNM:VN ZAF:ZA").split())
@@ -168,14 +168,16 @@ def build(case, enrich, chat, phone, email, images, identity, linked, names, pla
 
     # name
     name = case.get("name") or ""
-    fits, other, note = sort_out(names, lambda n: names_match(n["name"], name) if name else None, lambda n: n["name"])
+    fits, other, note = sort_out([n for n in names if not n.get("weak")], lambda n: names_match(n["name"], name) if name else None, lambda n: n["name"])
+    close = [f"{n['name']}, {HOW[how]}: {n['source']}" for n in names if name and counts(n) and not n.get("weak") for verdict, how in [name_relation(n["name"], name)] if verdict is None and how in ("typo", "family", "short?")]
+    hints = [f"{n['name']}: {n['source'][0].lower() + n['source'][1:]}. Only a hint" for n in names if name and n.get("weak") and counts(n) and names_match(n["name"], name) is False]
     merged = {}
     for shown, members in other.items():   # "Peter L." and "Peter Lindqvist" are one name
         key = next((k for k in merged if names_match(shown, k) is True or names_match(k, shown) is True), shown)
         merged.setdefault(max(key, shown, key=len), merged.pop(key, []) + members)
     against = [(f"{shown}: {', '.join(independent(m))}" + (". The first name is the same, so it can be a married name" if (married := only_surname_differs(shown, name)) else ""), {"surname"} if married else keys(m)) for shown, m in merged.items()]
     solid, typed = [x for x in fits if x["source"] in OUTSIDE], [x for x in fits if x["source"] not in OUTSIDE]
-    add("Name", name, [f"Same name: {', '.join(independent(solid))}"] if solid else [], against, [note], soft=[f"Same name: {', '.join(independent(typed))}. " + ("Scammers do send stolen papers" if any("Passport" in x["source"] for x in typed) else "They typed that in themselves")] if typed else [], serious=any(len(independent(m)) >= 2 and not only_surname_differs(shown, name) for shown, m in merged.items()))
+    add("Name", name, [f"Same name: {', '.join(independent(solid))}"] if solid else [], against, [*dict.fromkeys(close), *hints, note], soft=[f"Same name: {', '.join(independent(typed))}. " + ("Scammers do send stolen papers" if any("Passport" in x["source"] for x in typed) else "They typed that in themselves")] if typed else [], serious=any(len(independent(m)) >= 2 and not only_surname_differs(shown, name) for shown, m in merged.items()))
 
     # age
     ages = said_ages(chat)

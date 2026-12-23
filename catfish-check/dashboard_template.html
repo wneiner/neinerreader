@@ -277,6 +277,14 @@ ul.why { margin: 0 0 var(--s3); padding-left: 18px; font-size: var(--fs-md); }
         <div class="items claims" id="claims"></div>
       </section>
 
+      <section class="card" id="names-card" hidden>
+        <header>
+          <h2>Every name that came up</h2>
+          <span class="hint">Short forms, other spellings, earlier names and names that changed, each compared with the one they gave you.</span>
+        </header>
+        <div id="names"></div>
+      </section>
+
       <section class="card" id="cross-card" hidden>
         <header>
           <h2>Things that don't add up</h2>
@@ -595,6 +603,23 @@ const DATA = /*__CATFISH_DATA__*/null;
     $("claims").append(...rows.map((r) => el("div", { class: "item " + (r.verdict === "none" || r.verdict === "quiet" ? "" : r.verdict) },
       el("div", { class: "head" }, el("div", { class: "hint xs", text: r.claim }), el("div", { class: "said", text: r.said }), badge(...(r.thing && r.verdict === "bad" ? ["bad", "Suspect"] : VERDICT[r.verdict] || VERDICT.none))),
       el("ul", null, r.against.map((t) => line("against", "Doesn't fit", t)), r.fits.map((t) => line("fits", "Fits", t)), r.open.map((t) => line("open", "Not decisive", t))))));
+  }
+
+  // ---------- every name, compared with the one they gave
+  function renderNames() {
+    const d = D.names || {}, rows = d.rows || [], earlier = d.earlier || [], changes = d.changes || [];
+    if (rows.length < 2 && !rows.some((r) => r.level) && !earlier.length && !changes.length) return;
+    $("names-card").hidden = false;
+    const box = $("names"), LEVEL = { bad: ["bad", "Another name"], warn: ["warn", "Another name"], open: ["info", "Not sure"], "": ["good", "Same"] };
+    const head = (cols) => el("thead", null, el("tr", null, cols.map((h) => el("th", { scope: "col", text: h }))));
+    if (rows.length) box.append(el("div", { class: "table-wrap" }, el("table", { "aria-label": "Names" }, head(d.claimed ? ["Name", "Next to " + d.claimed, "Where it came from"] : ["Name", "Where it came from"]),
+      el("tbody", { class: "rows" }, rows.map((r) => el("tr", null,
+        el("td", null, el("div", { class: "title", text: r.name }), r.also.length ? el("div", { class: "hint xs", text: "Also written " + r.also.join(", ") }) : null),
+        d.claimed ? el("td", null, badge(...(LEVEL[r.level] || LEVEL.open)), el("div", { class: "hint xs", style: "margin-top:4px", text: r.how.charAt(0).toUpperCase() + r.how.slice(1) + (r.note ? ". " + r.note : "") })) : null,
+        el("td", null, el("ul", { class: "why", style: "margin:0" }, r.from.map((f) => el("li", { text: f }))))))))));
+    if (earlier.length) box.append(el("div", { class: "sub-title", text: "What accounts were called before" }), el("div", { class: "table-wrap" }, el("table", { "aria-label": "Earlier names" }, head(["Account", "Called before", "Until"]),
+      el("tbody", { class: "rows" }, earlier.map((x) => el("tr", null, el("td", { text: x.site + " @" + x.now }), el("td", { text: (x.user ? "@" : "") + x.was }), el("td", { text: x.until ? fmtDay(x.until) : "Not known" })))))));
+    if (changes.length) box.append(el("div", { class: "sub-title", text: "What changed between your checks" }), signalList(changes.map((c) => ({ level: c.level, text: c.text }))));
   }
 
   // ---------- cross checks
@@ -1071,7 +1096,7 @@ const DATA = /*__CATFISH_DATA__*/null;
 
   // ---------- jump bar: only sections that are showing, with a dot where something is serious
   function renderJump() {
-    const defs = [["linked-card", "Linked cases", linked.length > 0], ["claims-card", "Claim by claim", (D.claims || []).some((c) => c.verdict === "bad")], ["cross-card", "Doesn't add up", cross.some((c) => c.level === "bad")], ["identity-card", "Connections", false], ["photos-card", "Photos", aiFlagged.length > 0],
+    const defs = [["linked-card", "Linked cases", linked.length > 0], ["claims-card", "Claim by claim", (D.claims || []).some((c) => c.verdict === "bad")], ["names-card", "Names", ((D.names || {}).rows || []).some((r) => r.level === "bad")], ["cross-card", "Doesn't add up", cross.some((c) => c.level === "bad")], ["identity-card", "Connections", false], ["photos-card", "Photos", aiFlagged.length > 0],
       ["accounts-card", "Usernames", false], ["story-card", "Their story", false], ["chat-card", "Conversation", !!(pat("money") || pat("investment") || pat("codes"))],
       ["sent-card", "What they sent", hasLevel(sentAll, "bad")], ["timeline-card", "Timeline", false],
       ["contact-card", "Email & phone", hasLevel([email, phone, D.headers], "bad")], ["links-card", "Quick searches", false], ["checklist-card", "Checklist", false]];
@@ -1154,7 +1179,7 @@ const DATA = /*__CATFISH_DATA__*/null;
     toast("Review exported. Keep it with the case folder");
   });
 
-  renderLinked(); renderClaims(); renderCross(); renderIdentity(); renderPhotos(); renderAccounts(); renderProfiles(); renderStory(); renderChat(); renderSent(); renderTimeline();
+  renderLinked(); renderClaims(); renderNames(); renderCross(); renderIdentity(); renderPhotos(); renderAccounts(); renderProfiles(); renderStory(); renderChat(); renderSent(); renderTimeline();
   renderEmail(); renderPhone(); renderLinks(); renderLog(); renderJump(); renderReasons(); renderGaps(); update();
   document.querySelectorAll(".table-wrap").forEach((w) => { w.tabIndex = 0; w.setAttribute("role", "region"); w.setAttribute("aria-label", w.querySelector("table").getAttribute("aria-label") || "Table"); });
   glossarize(document.querySelector("main"));

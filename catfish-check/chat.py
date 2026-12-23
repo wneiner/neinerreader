@@ -24,6 +24,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote_plus
 
+import aliases
 import clues
 from common import COUNTRY, fold, home_zone, load_case, name_tokens, true_iban, write_atomic
 
@@ -395,6 +396,8 @@ def analyse(messages, case, phone_tz=""):
     extra, out["told"], out["weather"] = clues.read_chat(messages, them, case, home, my_tz, stamp)
     out["clock_said"] = [{"offset": off, "text": text, "day": day} for off, _, text, day, _ in clues.clock_statements(theirs, home, my_tz)][:20]
     out["sky"] = clues.the_sky(theirs, my_tz)
+    out["called"] = aliases.self_names(theirs, stamp)
+    out["signals"] += aliases.compare_said(out["called"], case.get("name") or "")
     out["flights"], out["ships"] = clues.flights(theirs, stamp), clues.ships(theirs, stamp)
     out["signals"] += extra
     read_words(theirs, messages[0]["at"], out)

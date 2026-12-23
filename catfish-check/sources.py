@@ -17,6 +17,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
+import aliases
 from common import country_name, country_of, fold, forms, looks_like_name, names_match, plural, registry_spelling, us_state
 
 E = None   # enrich.py puts itself here, so both share one connection check, one cache and one run list
@@ -89,13 +90,27 @@ def got(url, **kw):
     return body if status == 200 else None
 
 
+def bluesky_names(did):
+    """The usernames an account had before, from the public directory in which every Bluesky account is written down: [(name, until, True)], newest first."""
+    if not did.startswith("did:plc:"):
+        return []
+    rows = got(f"https://plc.directory/{did}/log/audit")
+    if not isinstance(rows, list):
+        raise RuntimeError("the answer couldn't be read")
+    names = [(next((str(a)[5:] for a in (r.get("operation") or {}).get("alsoKnownAs") or [(r.get("operation") or {}).get("handle") and "at://" + r["operation"]["handle"]] if str(a).startswith("at://")), ""), str(r.get("createdAt"))[:10]) for r in rows if isinstance(r, dict) and not r.get("nullified")]
+    names = [(n.removesuffix(".bsky.social"), t) for n, t in names if n]
+    out = [(a, t, True) for (a, _), (b, t) in zip(names, names[1:]) if a != b]
+    return [x for x in reversed(out) if x[0] != names[-1][0]]
+
+
 def bluesky(u):
     actor = u if "." in u else u + ".bsky.social"
     status, d, _ = E.look("https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=" + urllib.parse.quote(actor), also=(400,))
     if status == 400 and "not found" in str((d or {}).get("message", "")).lower():
         return None
     E.answered(status, 200)
-    return dict(url="https://bsky.app/profile/" + actor, name=d.get("displayName"), created=E.parse_date(d.get("createdAt")), bio=d.get("description"),
+    earlier = E.check(f"Earlier names of Bluesky @{u}", lambda: bluesky_names(str(d.get("did") or ""))) or []
+    return dict(url="https://bsky.app/profile/" + actor, earlier=earlier, name=d.get("displayName"), created=E.parse_date(d.get("createdAt")), bio=d.get("description"),
                 image=d.get("avatar"), facts=[("Followers", d.get("followersCount"))])
 
 
@@ -152,10 +167,18 @@ def steam(u):
     if "<steamID64>" not in (text or ""):
         return None
 
+    def shown_before():
+        """What the account was shown as before. The site keeps the last ten names."""
+        rows = got(f"https://steamcommunity.com/id/{urllib.parse.quote(u)}/ajaxaliases/")
+        if not isinstance(rows, list):
+            raise RuntimeError("the answer couldn't be read")
+        rows = [(plain(r.get("newname")), written_day(str(r.get("timechanged")).split(" @")[0], "%b %d, %Y")) for r in rows if isinstance(r, dict)]   # newest first, with the day each began
+        return [(n, E.iso_day(rows[i - 1][1]) if i and rows[i - 1][1] else "", False) for i, (n, _) in enumerate(rows) if n and n != tag("steamID")]
+
     def tag(name):
         m = re.search(rf"<{name}>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</{name}>", text, re.S)
         return plain(m.group(1)) if m else ""
-    return dict(url="https://steamcommunity.com/id/" + u, name=tag("realname"), place=tag("location"), created=written_day(tag("memberSince"), "%B %d, %Y"), bio=tag("summary"),
+    return dict(url="https://steamcommunity.com/id/" + u, earlier=E.check(f"Earlier names of Steam @{u}", shown_before) or [], name=tag("realname"), place=tag("location"), created=written_day(tag("memberSince"), "%B %d, %Y"), bio=tag("summary"),
                 image=tag("avatarFull"), facts=[("Shown as", tag("steamID"))])
 
 
@@ -469,6 +492,12 @@ def profile(case_dir, case, u, platform, found):
     if p["place"] or p["country"]:
         p["facts"].append(E.fact("Location", p["place"] or country_name(p["country"])))
     p["facts"] += [E.fact(k, f"{v:,}" if isinstance(v, int) else v) for k, v in found.get("facts") or [] if v not in (None, "", 0)]
+    if found.get("earlier"):
+        p["earlier"] = [[str(n)[:60], str(t or "")[:20], bool(user)] for n, t, user in found["earlier"]][:20]
+        for user in (True, False) if platform != "Earlier X names" else ():   # that one says it itself
+            told = aliases.renamed(platform, u, [(n, t) for n, t, k in p["earlier"] if k is user], case.get("name"), user)
+            if told:
+                p["signals"].append(E.sig(told[0], told[1], "renamed" if told[0] != "info" else None))
     p["job"] = next((str(v)[:80] for k, v in found.get("facts") or [] if k == "Job" and v), "")
     if found.get("wallets"):
         p["wallets"] = [str(w) for w in found["wallets"]][:10]

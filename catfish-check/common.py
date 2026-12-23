@@ -87,6 +87,17 @@ _SHORT = (   # the name on papers first
     "rebecca becky", "susan sue suzanne", "patricia pat patty trish", "jessica jess", "samantha sam", "alexandra alex", "deborah debbie deb",
     "victoria vicky tori", "christina christine chris tina", "chukwuemeka emeka", "abigail abby", "natalie nat", "jacob jake", "zachary zach")
 NICKNAMES = [set(g.split()) for g in _SHORT]
+_SPELLINGS = (   # one name, written in different ways. Names that only sound foreign to each other, like Juan and John, aren't here: they can be two people
+    "john jon", "sean shawn shaun shane", "stephen steven stefan", "brian bryan bryon", "alan allan allen", "aaron aron arron", "anne ann", "katherine catherine kathryn katharine kathrin cathryn", "lewis louis luis", "lawrence laurence",
+    "mohammed muhammad mohamed mohammad muhammed mohamad mohd", "ahmed ahmad achmed", "hussein hussain husain hossein", "yusuf youssef yousef yusof", "abdullah abdallah abdulla", "aisha ayesha aicha", "fatima fatimah fatma", "hassan hasan", "omar umar", "osman usman uthman", "khalid khaled",
+    "alexander aleksandr oleksandr alexandr aleksander alexandre", "alexandra aleksandra oleksandra", "alexei alexey aleksei oleksiy", "sergei sergey serhiy", "dmitry dmitri dmytro", "yulia julia iuliia yuliya", "yuri yury iurii", "evgeny evgeni yevgeny", "ekaterina yekaterina", "elena yelena olena",
+    "natalia natalya nataliya", "tatiana tatyana tetiana", "volodymyr vladimir", "mykola nikolai nikolay", "andriy andrei andrey", "maksim maxim maksym", "olga olha", "svetlana svitlana", "anastasia anastasiya", "daria darya", "xenia ksenia kseniya", "sofia sophia sofiya",
+    "lindsey lindsay lyndsey", "tracy tracey", "jeffrey jeffery geoffrey", "jerome gerome", "gregory gregor", "zachary zackary zachery", "nicholas nicolas nickolas", "frederick fredrick frederic", "raymond raymund", "rodney rodnie", "russell russel", "terrence terence terrance",
+    "michele michelle", "rachel rachael", "rebecca rebekah", "deborah debra debora", "megan meghan meagan", "kristen kristin kirsten", "christine kristine", "christina kristina", "christopher kristopher", "isabel isabelle ysabel isobel", "caroline carolyn", "teresa theresa", "elisabeth elizabeth",
+    "ashley ashleigh", "haley hailey hayley", "kaitlyn caitlin katelyn", "jasmine jazmin yasmin", "madeline madeleine madelyn", "margaret margret margarete", "joanne joann joanna", "adrian adrien", "leonid leonyd", "matthew mathew", "philip philippe phillip", "tobias tobiah", "vincent vincente",
+    "emmanuel emanuel", "nathaniel nathanael", "samuel samuell", "gabriel gabriele", "marcus markus", "oscar oskar", "victor viktor", "hector hektor", "conor connor", "neil neal niall", "graham graeme grahame", "stewart stuart", "leslie lesley", "jaime jamie", "bjorn bjoern", "soren soeren")
+SPELLINGS = [set(g.split()) for g in _SPELLINGS]
+NOT_THE_SAME = [set(p.split()) for p in ("mary marie", "maria mariah", "casey cassie", "kasey cassie", "carey carrie", "cary carrie", "joan joann", "gary gari", "marian maryann")]   # sound alike, but are names of their own
 
 
 def forms(first):
@@ -119,7 +130,8 @@ def fold(s):
 
 
 def _words(s):
-    return [t for t in re.findall(r"[a-z]+", fold(s)) if len(t) > 1 and t not in TITLES]
+    s = re.sub(r"(?<=[a-z])['’`´](?=[a-z])", "", fold(s))   # O'Brien is one word
+    return [t for t in re.findall(r"[a-z]+", re.sub(r"\b(o|d) (?=[a-z]{4})", r"\1", s) if re.match(r".*\bo [a-z]{4}", s) else s) if len(t) > 1 and t not in TITLES]
 
 
 def name_tokens(s):
@@ -174,46 +186,97 @@ def _sound(s):
     return s.title()
 
 
+def _plain_spelling(word):
+    """What stays the same when a name is written down by ear: Smith and Smyth, Erik and Eric, MacDonald and McDonald, Müller and Mueller."""
+    w = re.sub(r"^mac(?=[bcdfghjklmnpqrstvwz])", "mc", word)
+    for a, b in ((r"(?<=[aou])e(?=[b-df-hj-np-tv-xz])", ""), (r"ah$", "a"), ("ph", "f"), ("ck", "k"), (r"c(?=[aoulrt]|$)", "k"), ("kh", "h"), (r"th", "t"), ("z", "s"), ("y", "i"), (r"(?<=[a-z]{3})(?:ie|ey|ei|ii)$", "i"), (r"(.)\1+", r"\1")):
+        w = re.sub(a, b, w)
+    return w
+
+
+def one_letter_off(a, b):
+    """Whether two words differ by a single letter that was changed, dropped, added or swapped with its neighbour."""
+    if a == b or abs(len(a) - len(b)) > 1:
+        return False
+    i = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+    return a[i + 1:] == b[i + 1:] or a[i + 1:] == b[i:] or a[i:] == b[i + 1:] or (a[i:i + 2] == b[i:i + 2][::-1] and a[i + 2:] == b[i + 2:])
+
+
+def _same_word(a, b, short=4):
+    """3 for the same word, 2 for another way to write it, 1 when a single letter is off, 0 for another word. In first names one letter makes another name (Mary, Mark), so those need six letters."""
+    if a == b:
+        return 3
+    if (_plain_spelling(a) == _plain_spelling(b) and {a, b} not in NOT_THE_SAME) or any(a in g and b in g for g in SPELLINGS):
+        return 2
+    return 1 if min(len(a), len(b)) >= short and a[0] == b[0] and one_letter_off(a, b) else 0
+
+
 def names_match(found, claimed):
-    """True / False, or None when one side isn't a comparable personal name.
+    """True / False, or None when it can't be told. See name_relation."""
+    return name_relation(found, claimed)[0]
+
+
+HOW = {"same": "the same name", "short": "a short form of it", "spelling": "another spelling of it", "part": "part of the full name", "typo": "one letter is different: a typo, or somebody else", "short?": "may be a short form of it",
+       "surname": "the same first name with another surname. A marriage, or a surname they keep to themselves, explains it", "family": "the same surname with another first name, so perhaps a relative", "other": "another name", "": "can't be compared"}
+
+
+def name_relation(found, claimed):
+    """(verdict, how) for two names. The verdict is True, False, or None when one side isn't a comparable personal name or it can't be told; how is a key of HOW.
     Two-part names need the surname or two parts in common: sharing only "John" is not a match."""
     if _OTHER_ALPHABET.search((found or "") + (claimed or "")):
         # There are many ways to spell a name in another alphabet: say when they agree, never that they don't.
-        return True if _names_match(_sound(found), _sound(claimed)) else None
-    return _names_match(found, claimed)
+        return (True, "spelling") if _relation(_sound(found), _sound(claimed))[0] else (None, "")
+    return _relation(found, claimed)
 
 
-def _names_match(found, claimed):
+def _relation(found, claimed):
     if not looks_like_name(found) or not looks_like_name(claimed):
-        return None
-    a, b = name_tokens(found), name_tokens(claimed)
-    if not a or not b:
-        return None
-    common = a & b
+        return None, ""
     wf, wc = _words(found), _words(claimed)
+    if not wf or not wc:
+        return None, ""
+    nick = lambda a, b: any(a in n and b in n for n in NICKNAMES)   # noqa: E731
     if len(wf) == 1 or len(wc) == 1:
         # Just an initial and a surname, or a single name: enough to agree, not enough to be sure.
-        if common or any(set(wf[:1]) <= n and set(wc[:1]) <= n for n in NICKNAMES):   # "Mike" and Michael Brown
-            return True
-        return None if len(wf[0]) >= 3 and len(wc[0]) >= 3 and wf[0][:3] == wc[0][:3] and abs(len(wf[0]) - len(wc[0])) > 1 else False   # Thibs may be short for Thibault
-    if len({w for w in wc if w in common or name_tokens(w) & common}) >= 2:
-        return True
-    if not common & name_tokens(wc[-1]):
-        return False
-    # Same surname. Agree on Mike/Michael, stay undecided on Maria/Mark: relatives share a surname and a phone plan.
-    first_a = next((w for w in wf if not name_tokens(w) & common), "")
-    first_b = next((w for w in wc if not name_tokens(w) & common), "")
-    if not first_a or not first_b or any(first_a in n and first_b in n for n in NICKNAMES):
-        return True
-    return None
+        best = max(_same_word(a, b, 6) for a in wf for b in wc)
+        if best >= 2:
+            return True, "spelling" if best == 2 else "same" if len(wf) == len(wc) else "part"
+        if nick(wf[0], wc[0]):   # "Mike" and Michael Brown
+            return True, "short"
+        if best == 1:
+            return None, "typo"
+        close = len(wf[0]) >= 3 and len(wc[0]) >= 3 and wf[0][:3] == wc[0][:3] and abs(len(wf[0]) - len(wc[0])) > 1   # Thibs may be short for Thibault
+        return (None, "short?") if close else (False, "other")
+    if "".join(sorted(wf)) == "".join(sorted(wc)) or "".join(wf) in {"".join(wc), "".join(wc[1:] + wc[:1]), "".join(wc[-1:] + wc[:-1])}:
+        return True, "same" if sorted(wf) == sorted(wc) else "spelling"   # Xiao Ming Li, Li Xiaoming
+    # Pair every word of one name with the word of the other it resembles most.
+    pairs, left = [], list(wf)
+    for level in (3, 2, 1):
+        for b in [w for w in wc if w not in {p[1] for p in pairs}]:
+            a = next((a for a in left if _same_word(a, b, 6 if a == wf[0] or b == wc[0] else 4) == level), None)
+            if a:
+                pairs.append((a, b, level))
+                left.remove(a)
+    sure = [p for p in pairs if p[2] >= 2]
+    if len(sure) >= 2:
+        return True, "spelling" if any(p[2] == 2 for p in sure) else "same" if len(wf) == len(wc) == len(sure) else "part"
+    matched = {b for _, b, _ in sure}
+    if wc[-1] in matched:
+        # Same surname. Agree on Mike/Michael, stay undecided on Maria/Mark: relatives share a surname and a phone plan.
+        first_a = next((w for w in wf if w not in {a for a, _, _ in sure}), "")
+        first_b = next((w for w in wc if w not in matched), "")
+        if not first_a or not first_b:
+            return True, "part"
+        return (True, "short") if nick(first_a, first_b) else (None, "typo") if any(p[2] == 1 for p in pairs) else (None, "family")
+    first = bool(sure) or nick(wf[0], wc[0])
+    if first and any(p[2] == 1 for p in pairs):
+        return None, "typo"
+    return False, "surname" if wf[0] == wc[0] or nick(wf[0], wc[0]) or _same_word(wf[0], wc[0]) == 2 or wc[0] in matched else "other"
 
 
 def only_surname_differs(found, claimed):
     """Anna Kowalski and Anna Berg: a marriage, or a surname kept private on a dating site, explains that. Peter Lind and Mark Berg have no such excuse."""
-    wf, wc = _words(found), _words(claimed)
-    if len(wf) < 2 or len(wc) < 2 or names_match(found, claimed) is not False:
-        return False
-    return wf[0] == wc[0] or any(wf[0] in n and wc[0] in n for n in NICKNAMES)
+    return name_relation(found, claimed) == (False, "surname")
 
 
 PARTICLES = {"de", "la", "las", "los", "del", "della", "di", "da", "dos", "das", "van", "von", "der", "den", "ter", "le", "el", "al", "bin", "ibn", "st", "san", "o"}
