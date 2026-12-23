@@ -615,7 +615,7 @@ const DATA = /*__CATFISH_DATA__*/null;
     if (rows.length) box.append(el("div", { class: "table-wrap" }, el("table", { "aria-label": "Names" }, head(d.claimed ? ["Name", "Next to " + d.claimed, "Where it came from"] : ["Name", "Where it came from"]),
       el("tbody", { class: "rows" }, rows.map((r) => el("tr", null,
         el("td", null, el("div", { class: "title", text: r.name }), r.also.length ? el("div", { class: "hint xs", text: "Also written " + r.also.join(", ") }) : null),
-        d.claimed ? el("td", null, badge(...(LEVEL[r.level] || LEVEL.open)), el("div", { class: "hint xs", style: "margin-top:4px", text: r.how.charAt(0).toUpperCase() + r.how.slice(1) + (r.note ? ". " + r.note : "") })) : null,
+        d.claimed ? el("td", null, badge(...(LEVEL[r.level] || LEVEL.open)), el("div", { class: "hint xs", style: "margin-top:4px", text: [r.how.charAt(0).toUpperCase() + r.how.slice(1), r.note].filter(Boolean).join(". ") })) : null,
         el("td", null, el("ul", { class: "why", style: "margin:0" }, r.from.map((f) => el("li", { text: f }))))))))));
     if (earlier.length) box.append(el("div", { class: "sub-title", text: "What accounts were called before" }), el("div", { class: "table-wrap" }, el("table", { "aria-label": "Earlier names" }, head(["Account", "Called before", "Until"]),
       el("tbody", { class: "rows" }, earlier.map((x) => el("tr", null, el("td", { text: x.site + " @" + x.now }), el("td", { text: (x.user ? "@" : "") + x.was }), el("td", { text: x.until ? fmtDay(x.until) : "Not known" })))))));

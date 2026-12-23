@@ -20,6 +20,9 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | Disqus, Gettr, WordPress blogs, Imgur, DeviantArt, Tumblr, osu!, Untappd, TradingView, Farcaster | What each shows: name, place, age, picture, start date or first post. Farcaster also shows the X account and wallets they proved to own | Username |
 | BandLab, Audiomack, Myspace, Lemmy, Fandom, Instructables, Strava, Fansly | The same. Strava shows a full name, Audiomack mostly has people in Nigeria and Ghana, Myspace has pages from fifteen years ago, and pictures on Fansly are often stolen for fake profiles | Username |
 | OpenStreetMap | Since when somebody draws the map, and where. People do that mostly where they live | Username, and the spot to about a kilometre |
+| AllMyLinks, Bio Site | Name, picture, links, and for the first the start date | Username |
+| Matrix | The name shown on the network behind the chat app Element | Username |
+| Bluesky's directory, Steam, osu! | What an account was called before, and until when | The account |
 | Threads | Name, bio and picture. It uses the Instagram username, so it shows a little of an Instagram account. When it only shows its login page, NASA's account is looked up as a test | Username |
 | Tinder | First name, age, photo, job, school, start date and whether a selfie was checked, for people who chose a public username | Username |
 | InterPals, DateInAsia | Age, place, and for the second also family, education and photo | Username |
@@ -56,6 +59,10 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | phonenumbers | Whether it is valid, its type, region and time zone | Nothing |
 | FTC Do Not Call complaints, through USA Caller Lookup | How many people complained, since when and about what (US numbers) | Number |
 | FCC complaints | The same from the other US authority | Number |
+| Offline list from Scamhaters United | Whether a number, email address or account is in one of 12,339 posts about scammers. Asked about everything in the chat and in documents too | Nothing |
+| WhatsApp | The name and picture of a business account behind a number. For an ordinary account nothing shows, and the tool says nothing | Number |
+| Ofcom's number register | Which company a British mobile number's block was given to, and blocks that no company has | Nothing |
+| The phone library's list of companies | The same for most other countries, offline, so numbers for rent from Onoff, Twilio, MessageBird, Voxbone and others show | Nothing |
 | Local Calling Guide | Which phone company got that block of numbers, and whether it supplies app numbers | First six digits |
 | RoboKiller, Should I Answer | How many people were called by a US number, how many complained, and the last day it rang | Number |
 | The SEC's warning list, from OpenSanctions | Whether a fake or unregistered firm uses the number or email address, also for the ones in the chat and in documents | Nothing |
@@ -81,6 +88,12 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | Google DNS, ipinfo.io | Where it is hosted | Site name, IP address |
 | California DFPI, CFTC and SEC | Official warnings. The SEC refuses programs, so its list comes from the copy OpenSanctions makes every day | Nothing |
 | CERT Polska, Singapore's MAS, Hong Kong's HKMA, Switzerland's FINMA, France's AMF, Belgium's FSMA, Malaysia's SC and central bank | Official warnings: a national list of dangerous sites, fake bank sites, and unlicensed investment firms. The last two through OpenSanctions | Nothing |
+| The FBI's list of sites run through Funnull | 332,696 sites of a network that ran investment scams | Nothing |
+| Taiwan's police | 30,000 fake investment and betting sites, and 105,000 scam sites they had blocked | Nothing |
+| Russia's central bank | 61,000 sites of pyramid schemes and firms without a licence. Brokers with a licence elsewhere are on it too, so a well-known site is only a caution | Nothing |
+| GoFundMe | Who runs a campaign, for whom, from where and since when | Campaign |
+| OpenStreetMap, for map links | The town a map link points to | The position, to about a kilometre |
+| Payment pages of Paystack, Flutterwave, Razorpay and eight others | In which countries they pay out | Nothing |
 | Artists Against 419 | Fake banks, couriers and companies, listed by volunteers since 2003 | Site name |
 | FDIC | Whether a site that calls itself a bank is the address of an insured US bank | Nothing |
 | urlscan.io again | Other sites with exactly the same page title, since scam sites are sold as kits, and what others marked it as | Page title |
@@ -90,7 +103,7 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | App Store, Google Play | Who made an app, since when, and how many people use it | App ID |
 | PayPal.Me | Whose name is on the page they want you to pay | Page name |
 | Numbers in the address of a post on X, TikTok, Instagram, LinkedIn or Discord | The day it was put online | Nothing |
-| MetaMask, ScamSniffer, PhishDestroy, Jarelllama, Global Anti-Scam Org, DurableNapkin, Crypto Scam Feed, Spam404, OpenPhish, Polkadot, CryptoScamDB | Eleven scam lists run by volunteers. One is a caution, two or more are serious | Nothing |
+| MetaMask, ScamSniffer, PhishDestroy, Jarelllama, Global Anti-Scam Org, DurableNapkin, Crypto Scam Feed, Spam404, OpenPhish, Polkadot, CryptoScamDB, Watchlist Internet | Twelve scam lists run by volunteers. One is a caution, two or more are serious | Nothing |
 
 ### Crypto wallets
 
@@ -125,6 +138,9 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | New York attorney register | Lawyers registered in New York | Name |
 | ORCID, OpenAlex | Published research and where they work | Name |
 | Company registers of New York, Texas, Colorado, Connecticut, the UK, Australia, Singapore, Estonia, Norway, Finland, Czechia and France, and GLEIF | Whether their employer exists, and since when | Company name |
+| ProPublica | Whether an American charity of that name files with the tax office | Name of the charity |
+| NPI Registry, for employers | Whether a hospital or clinic of that name exists, and its phone number | Its name, state |
+| Open list of card numbers | Which bank gave out a card they sent the number of, in which country, and whether it is prepaid. Only the first eight and the last four digits are kept | Nothing |
 | Census and Social Security name counts | How many Americans share the name, so you know what a record under it is worth | Nothing |
 | Wikipedia, and IMDb when it has nothing | Whether someone well known has the name, which fake profiles borrow | Name |
 | US Census address file, OpenStreetMap | Whether an address they gave exists, and what is there | Address |
@@ -152,8 +168,9 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | ipinfo.io, Tor and VPN lists | Where an email was sent from, and whether that place means anything | IP address (the lists: nothing) |
 | Fingerprints of 66,898 pictures on Scamhaters United | Whether a photo is one that scammers use. Copies differ by up to 38 of 256 points; the nearest of 5,657 unrelated portraits was 42 away, and up to 36 counts | Nothing |
 | pdftotext, Tesseract | Words, addresses, numbers and links in documents | Nothing |
-| File names, Facebook's hidden mark, camera clocks and serial numbers | Where a photo came from, and whether two cases have the same source | Nothing |
+| File names, Facebook's hidden mark, camera clocks and serial numbers | Where a photo came from, with a link to the original when the name holds its number, and whether two cases have the same source | Nothing |
 | Fingerprints of 43,000 love quotes, from the open Quotes-500K collection | Whether a message was copied from one | Nothing |
+| Fingerprints of letters on Scamhaters United | Whether a message goes word for word like one that a scammer sent to somebody else | Nothing |
 | Check digits of UPS, USPS and postal parcel numbers | Whether a parcel number can be real | Nothing |
 | Tesseract, ZBar | Watermarks, @usernames, links and QR codes in pictures, and chats from screenshots | Nothing |
 | dlib (`--faces`) | Whether photos show the same person | Nothing |
@@ -196,6 +213,15 @@ of the UK, Australia and IOSCO, and where to report.
 
 | Source | Why |
 |---|---|
+| Bing's search feed | Ignores the quotes, so an exact number or address brings up pages that don't have it |
+| Google News | The feed is only for reading news, and nobody's number or address is in the news |
+| Snapchat, VSCO, Picsart, Last.fm, LibraryThing, solo.to, Weibo | Turn away programs |
+| Xbox | Only a score and the games played |
+| Likee, AO3, Lnk.Bio, bunq.me | No details without a browser, too busy, or no name shown |
+| ScamDigger, Signal-Arnaques, scammer.info, ScamDB, delphifaq | Turn away programs, or didn't answer |
+| Sweden's number register | Turns away programs. The offline list knows the companies |
+| Number registers of France, Poland, Germany and Switzerland, and payment pages of bunq and monobank | Couldn't be tried yet. The offline list covers those countries |
+| Romance scam letters of Aston University, and collections of made-up scam chats | On request only, or not real |
 | Instagram, Facebook, Snapchat, LinkedIn | Need a login or refuse automatic lookups. Linked instead |
 | Reddit's own search, Wayback Machine | Often refuse. Reddit account age and saved profile pages are still tried |
 | Venmo, Cash App, Vimeo | Their public profile pages no longer answer |

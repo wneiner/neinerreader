@@ -60,6 +60,9 @@ SAVED_FROM = (   # how apps and browsers name the pictures people save
     (r"(images|download|unnamed)( ?\(\d+\))?$", "This is the name a browser gives to a picture saved from a search or a web page"),
     (r"(screenshot|screen shot|bildschirmfoto|captura|simulator screen)", "It is a screenshot, so a picture of a picture"),
     (r"received_\d{10,}", "It was received in Facebook Messenger"),
+    (r"^\d{8,12}_[0-9a-f]{10}(?:_[a-z0-9]{1,2})?$", "This is how Flickr names its files, so it was downloaded from there"),
+    (r"^photo_20\d\d-\d\d-\d\d_\d\d-\d\d-\d\d", "This is the name Telegram gives to a picture when it is saved on a computer"),
+    (r"^snapchat-\d{6,}", "The Snapchat app gave it this name when it was saved"),
     (r"tumblr_\w{10,}", "This is how Tumblr names its files, so it was saved from a page there"),
     (r"pinterest", "The name is from Pinterest, so it was saved from there"),
     (r"(ssstik|snaptik|tikdownloader|savefrom|snapinsta|instadownloader)", "The name is from a tool for downloading other people's posts"),
@@ -100,16 +103,33 @@ def owner(meta, claimed):
     return None
 
 
+ORIGINALS = (   # the number in a file name leads back to the page the picture is from: (pattern, address, what it is called)
+    (r"^\d{6,}_(\d{10,})_\d{10,}_[a-z]\b", "https://www.facebook.com/photo/?fbid={}", "Try the original on Facebook"), (r"^(\d{8,12})_[0-9a-f]{10}(?:_[a-z0-9]{1,2})?$", "https://www.flickr.com/photo.gne?id={}", "See whose photo it is on Flickr"),
+    (r"pexels(?:-photo)?-(?:[a-z-]+-)?(\d{4,})", "https://www.pexels.com/photo/{}/", "See the original"), (r"-([A-Za-z0-9_-]{11})-unsplash", "https://unsplash.com/photos/{}", "See the original"), (r"-(\d{5,8})_(?:640|960|1280|1920)$", "https://pixabay.com/photos/id-{}/", "See the original"),
+    (r"shutterstock_(\d{6,})", "https://www.shutterstock.com/image-photo/x-{}", "See the original"), (r"adobestock_(\d{6,})", "https://stock.adobe.com/images/x/{}", "See the original"), (r"istock(?:photo)?-(\d{6,})", "https://www.istockphoto.com/photo/x-gm{}", "See the original"),
+    (r"gettyimages-(\d{6,})", "https://www.gettyimages.com/detail/photo/x/{}", "See the original"), (r"depositphotos_(\d{6,})", "https://depositphotos.com/{}/", "See the original"))
+
+
+def original(stem, name):
+    """The page a downloaded picture came from, as {"url", "label"}, when its file name has the number of that page in it."""
+    for rx, url, label in ORIGINALS:
+        m = re.search(rx, os.path.splitext(name)[0] if "unsplash" in rx else stem)
+        if m:
+            return {"url": url.format(m.group(1)), "label": label}
+    return {}
+
+
 def photo_file(name, meta):
     """What the name and the marks in one picture file say about where it came from, as flags. The second value is the AI maker, if the name gives one."""
     stem, out, posted = os.path.splitext(name)[0].lower(), [], x_photo(os.path.splitext(name)[0])
     stock = next((label for key, label in STOCK_NAMES if key in stem.replace("_", "-") or key in stem), "")
     ai = next((label for key, label in AI_NAMES if key in stem), "")
+    origin = original(stem, name)
     if stock:
-        out.append({"level": "bad", "tag": "stock", "text": f"The file has a name from {stock}, where anyone can download pictures of models"})
+        out.append({"level": "bad", "tag": "stock", "text": f"The file has a name from {stock}, where anyone can download pictures of models", **origin})
     mark = str(meta.get("SpecialInstructions") or meta.get("Instructions") or "")
     if mark.startswith("FBMD"):
-        out.append({"level": "info", "tag": "saved", "text": "Facebook's hidden mark is in the file, so it was downloaded from Facebook or Instagram. If they sent it to you as their own snapshot, ask whose page it was on"})
+        out.append({"level": "info", "tag": "saved", "text": "Facebook's hidden mark is in the file, so it was downloaded from Facebook or Instagram. If they sent it to you as their own snapshot, ask whose page it was on", **origin})
     elif posted:
         out.append({"level": "info", "tag": "saved", "text": f"The file has a name from X (Twitter), and that name says it was put there on {posted:%Y-%m-%d}. If they sent it to you as their own snapshot, ask which account it was on"})
     elif not stock and not ai:
@@ -122,7 +142,7 @@ def photo_file(name, meta):
                         day = f" on {datetime.fromtimestamp(int(m.group(1)) / 1000):%Y-%m-%d}"
                     except (ValueError, OverflowError, OSError):
                         pass
-                out.append({"level": "info", "tag": "saved", "text": text.format(day=day) + ". Fine if you saved it yourself; if they sent it, it isn't straight from their camera"})
+                out.append({"level": "info", "tag": "saved", "text": text.format(day=day) + ". Fine if you saved it yourself; if they sent it, it isn't straight from their camera", **origin})
                 break
     taken, model = exif_time(meta.get("DateTimeOriginal")), str(meta.get("Model") or "")
     if taken and taken.year >= 1990:
@@ -337,6 +357,44 @@ def clock_here(theirs, their_tz, my_tz):
 MONEY_OF = (("NG", r"₦\s?\d|\b\d[\d,.]*\s?(?:k )?naira\b", "naira"), ("GH", r"gh[₵c]\s?\d|\b\d[\d,.]*\s?cedis?\b", "cedi"), ("MY", r"\brm\s?\d{2}|\b\d[\d,.]*\s?ringgit\b", "ringgit"), ("PH", r"₱\s?\d|\bphp\s?\d", "Philippine pesos"), ("ZA", r"\b\d[\d,.]*\s?rands?\b", "rand"),
             ("IN", r"₹\s?\d|\b\d[\d,.]*\s?rupees\b", "rupees"), ("KE", r"\bksh\.?\s?\d", "Kenyan shillings"), ("CI", r"\bf?cfa\s?\d|\b\d[\d,.]*\s?f?cfa\b", "CFA francs"), ("CN", r"\b\d[\d,.]*\s?(?:rmb|yuan)\b", "yuan"), ("TR", r"₺\s?\d|\b\d[\d,.]*\s?(?:turkish )?lira\b", "lira"),
             ("TH", r"฿\s?\d|\b\d[\d,.]*\s?baht\b", "baht"), ("AE", r"\baed\s?\d|\b\d[\d,.]*\s?dirhams?\b", "dirhams"), ("GB", r"£\s?\d|\b\d[\d,.]*\s?quid\b", "pounds"), ("EU", r"€\s?\d|\b\d[\d,.]*\s?euros?\b", "euros"))
+
+
+SERVICES = (   # ways to pay that only work with an account in these countries: (countries, pattern, name)
+    ("NG", r"\b(?:opay|palmpay|kuda bank|moniepoint|gtbank|zenith bank|first bank of nigeria|access bank plc|fidelity bank nigeria|union bank of nigeria|fcmb)\b", ""), ("KE TZ", r"\bm-?pesa\b", "M-Pesa"), ("GH", r"\b(?:vodafone cash|telecel cash|airteltigo money)\b", ""),
+    ("GH UG CI CM RW BJ ZM", r"\b(?:mtn (?:momo|mobile money))\b", "MTN Mobile Money"), ("CI SN ML CM BF MA TN", r"\borange money\b", "Orange Money"), ("PH", r"\b(?:g-?cash|pay ?maya|palawan (?:express|pawnshop)|cebuana lhuillier)\b", ""),
+    ("IN", r"\b(?:paytm|phone ?pe|bhim|upi id)\b|\b[\w.-]{3,40}@(?:ok(?:axis|hdfcbank|icici|sbi)|ybl|paytm|upi|apl|ibl|axl)\b", ""), ("PK", r"\b(?:easy ?paisa|jazz ?cash)\b", ""), ("BD", r"\b(?:bkash|nagad)\b", ""), ("ID", r"\bgo-?pay\b", "GoPay"), ("MY", r"\btouch ?['n]+ ?go (?:e-?wallet|account|card)\b", "Touch 'n Go"),
+    ("TH", r"\b(?:prompt ?pay|truemoney)\b", ""), ("ZA", r"\bcapitec\b", "Capitec"), ("RU", r"\b(?:sber(?:bank)?|yoomoney|tinkoff|t-bank)\b", ""), ("UA", r"\b(?:privat ?bank|monobank)\b", ""), ("KZ", r"\bkaspi\b", "Kaspi"), ("TR", r"\b(?:papara|ziraat)\b", ""), ("BR", r"\bchave pix\b|\bpix key\b", "Pix"), ("MX", r"\boxxo\b", "OXXO"))
+
+
+def local_services(theirs, country):
+    """Ways to pay that only work in countries they never said they live in."""
+    if not country:
+        return []
+    for codes, rx, name in SERVICES:
+        if country in codes.split():
+            continue
+        for i, m in theirs:
+            h = re.search(rx, m["text"], re.I)
+            if h:
+                where = [country_name(c) for c in codes.split()]
+                shown = name or h.group(0)
+                return [{"level": "warn", "tag": "place", "text": f"They wrote about {shown if name else shown.title()} (\"{quote(m['text'], h, 30)}\", {when(m, i)}). That only works with an account in {where[0] if len(where) == 1 else ', '.join(where[:-1]) + ' or ' + where[-1]}, though they say they live in {the_country(country)}. Ask whose account it is"}]
+    return []
+
+
+CARD = re.compile(r"(?<![\d.,])(?:\d[ -]?){14,18}\d(?![\d.,]?\d)")
+CARD_TALK = re.compile(r"\b(?:card|visa|master ?card|debit|credit|prepaid|deposit|top ?up|transfer|send|pay|cvv|expir\w*)\b", re.I)
+
+
+def cards(theirs, stamp):
+    """Bank card numbers they sent. Only the first eight digits, which say which bank it is from, and the last four are kept."""
+    found = {}
+    for i, m in theirs:
+        for hit in CARD.finditer(m["text"][:3000]) if CARD_TALK.search(m["text"]) else []:
+            d = re.sub(r"\D", "", hit.group(0))
+            if len(d) in (15, 16, 18, 19) and re.match(r"[34569]|2[2-7]", d) and sum(int(c) if k % 2 == 0 else sum(divmod(2 * int(c), 10)) for k, c in enumerate(reversed(d))) % 10 == 0:
+                found.setdefault(d, {"value": f"{d[:4]} {d[4:6]}** **** {d[-4:]}", "bin": d[:8], "at": stamp(m), "n": i + 1})
+    return list(found.values())[:4]
 
 
 def other_money(theirs, country):
@@ -569,7 +627,7 @@ def read_chat(messages, them, case, their_tz, my_tz, stamp):
         if len(uk) >= 3:
             signals.append({"level": "info", "text": "They say they live in the United States but use British spelling and words (" + ", ".join(w for w, _ in uk.most_common(4)) + "). That is what schools teach in the UK and in many countries of Africa, Asia and Oceania. Ask where they grew up"})
 
-    signals += parcels(theirs) + copied(theirs) + clock_here(theirs, their_tz, my_tz) + other_money(theirs, country_of(case.get("location", "")))
+    signals += parcels(theirs) + copied(theirs) + clock_here(theirs, their_tz, my_tz) + other_money(theirs, country_of(case.get("location", ""))) + local_services(theirs, country_of(case.get("location", "")))
     told, weather = tell(theirs, stamp)
     ages = {}
     for i, m in theirs:

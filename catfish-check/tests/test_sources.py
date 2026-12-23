@@ -120,6 +120,8 @@ ACCOUNTS.update({
     "Farcaster": {"https://api.warpcast.com/": page({"result": {"user": {"fid": 3, "username": "markw", "displayName": "Mark Webb", "pfp": {"url": "https://i.example/x.png"}, "profile": {"bio": {"text": "Hiker"}, "location": {"description": "Leeds"}}, "connectedAccounts": [{"platform": "x", "username": "mw"}]}, "extras": {"ethWallets": ["0x1"]}}})},
 })
 ACCOUNTS.update({
+    "AllMyLinks": {"https://allmylinks.com/": page('<a href="https://instagram.com/markw">x</a><script type="application/ld+json"> {"@type":"ProfilePage","dateCreated":"2018-05-20T15:03:16-04:00","mainEntity":{"@type":"Person","name":"Mark Webb"}}</script>')},
+    "Bio Site": {"https://bio.site/": page('<meta property="og:title" content="Mark Webb — Bio Sites">{"url":"https:\\u002F\\u002Fx.com\\u002Fmarkw"}')}, "Matrix": {"https://matrix.org/": page({"displayname": "Mark Webb"})},
     "BandLab": {"https://www.bandlab.com/": page({"username": "markw", "name": "Mark Webb", "createdOn": "2016-10-06T23:08:28Z", "place": {"name": "Leeds, UK"}, "about": "Hiker", "picture": {"isDefault": False, "url": "https://images.cdn.bandlab.com/x/"}, "links": {}})},
     "Fansly": {"https://apiv3.fansly.com/": page({"success": True, "response": [{"id": "1", "username": "MarkW", "displayName": "Mark Webb", "about": "ig: mw", "location": "Leeds", "followCount": 3, "lastSeenAt": 1798046897000, "profileSocials": []}]})},
     "Audiomack": {"https://audiomack.com/": page('<meta property="og:title" content="Mark Webb - Listen Free on Audiomack"><script type="application/ld+json">{"@type":"MusicGroup","name":"Mark Webb","location":{"@type":"Place","name":"Leeds, UK"},"sameAs":["https://x.com/mw"]}</script>'
@@ -134,7 +136,7 @@ ACCOUNTS.update({
     "Strava": {"https://www.strava.com/": page('<script id="__NEXT_DATA__">{"props":{"pageProps":{"athlete":{"id":"3002368","firstName":"mark","lastName":"webb","profileImageUrl":"https://d.example/large.png","hasDefaultProfileImage":true,"badge":{"badgeType":"Free"},"location":{"city":"Leeds","country":"United Kingdom"}},"x":1}}}</script>')},
 })
 NO_NAME = {"OpenStreetMap", "Instructables", "WordPress", "Imgur", "DeviantArt", "osu!", "TradingView", "Hacker News", "Reddit archive", "Speedrun", "Twitch", "DateInAsia", "Kick", "Earlier X names"}
-NO_DATE = {"Fansly", "Myspace", "Instructables", "Strava", "Tumblr", "Untappd", "Farcaster", "InterPals", "DateInAsia", "Threads", "Letterboxd", "Clubhouse", "Spotify", "GitLab", "Earlier X names", "Gravatar", "SoundCloud", "about.me", "Calendly", "eToro", "Vivino", "Pinterest", "PayPal.Me"}   # these don't say when the account was made
+NO_DATE = {"Bio Site", "Matrix", "Fansly", "Myspace", "Instructables", "Strava", "Tumblr", "Untappd", "Farcaster", "InterPals", "DateInAsia", "Threads", "Letterboxd", "Clubhouse", "Spotify", "GitLab", "Earlier X names", "Gravatar", "SoundCloud", "about.me", "Calendly", "eToro", "Vivino", "Pinterest", "PayPal.Me"}   # these don't say when the account was made
 
 
 class Profiles(unittest.TestCase):

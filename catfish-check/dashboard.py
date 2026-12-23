@@ -751,6 +751,9 @@ def apply_twilio(out, case, results):
 
 
 
+VIRTUAL = re.compile(r"\b(?:onoff\w*|twilio|message ?bird|voxbone|tismi|mobiweb|cardboardfish|core telecom|magrathea|simwood|aql|legos|lleida|telecoms cloud|infovoip|voip analysis|swiftnet|stour marine|wavecrest|monty uk|nexmo|vonage|sinch|telnyx|didww|plivo)\b", re.I)
+
+
 def build_phone(case, results):
     raw = (case.get("phone") or "").strip()
     if not raw:
@@ -809,6 +812,12 @@ def build_phone(case, results):
     if num_region in ("US", "CA") and t == T.FIXED_LINE_OR_MOBILE:
         out["flags"].append({"level": "info", "tag": "needs-twilio", "text": "For US and Canadian numbers, only a paid lookup can tell an app number "
                              "from a real mobile. Twilio does that for about 2 cents, once you've run twilio-setup"})
+    if t == T.PERSONAL_NUMBER:
+        out["flags"].append({"level": "warn", "tag": "voip-range", "text": "This is a forwarding number, which can ring in any country" + (". British numbers that start with +44 70 look like mobiles, cost a lot to call, and have been used by scammers for twenty years" if num_region == "GB" else "")})
+    if num_region not in ("US", "CA") and VIRTUAL.search(out["carrier"]):   # for those two the block of numbers is looked up online
+        out["voip_block"] = out["carrier"]
+        out["flags"].append({"level": "warn", "tag": "voip-range", "text": f"The number comes from a block that belongs to {out['carrier']}, a company that supplies numbers to apps and businesses. Anyone can rent one without living in "
+                             f"{the_country(num_region) if num_region else 'that country'}. Numbers can move between companies, so this is a hint"})
     if not out["carrier"]:
         out["flags"].append({"level": "info", "tag": "no-carrier", "text": "Carrier unknown. Numbers move between carriers"})
     claimed = country_of(case.get("location", ""))
@@ -1049,6 +1058,7 @@ def collect_places(case, enrich, phone, chat=None, images=()):
     for i in e.get("ibans", []):
         if i.get("valid"):
             out.append({"source": "Bank account", "text": i["country"], "country": i["cc"], "weak": True})
+    out += [{"source": f"A map link they sent ({l['pin']['place']})", "text": l["pin"]["place"], "country": l["pin"]["country"], "weak": True} for l in e.get("links", []) if isinstance(l.get("pin"), dict) and l["pin"].get("country")]
     lands = {im["land"] for im in images if im.get("origin") == "provided" and im.get("land")}
     days = {im.get("taken") for im in images if im.get("origin") == "provided" and im.get("land") and claims.recent(im, chat)}
     out += [{"source": "Photos they sent (place in the file)", "text": country_name(c), "country": c, "weak": len(lands) > 1 or len(days) < 2} for c in sorted(lands)]   # one day, or several countries, is a holiday
@@ -1664,7 +1674,9 @@ def build_case(case_dir, index_only=False):
         phone["flags"] += enrich["phone"].get("signals", [])
         phone["flags"] += whatsapp_flag(enrich, case.get("name") or "")
         phone["voip"] = phone.get("voip") or bool(enrich["phone"].get("voip"))
-        phone["voip_block"] = "" if phone.get("twilio") else enrich["phone"].get("voip_block", "")
+        phone["voip_block"] = "" if phone.get("twilio") else enrich["phone"].get("voip_block", "") or phone.get("voip_block", "")
+        if enrich["phone"].get("voip_block"):   # the regulator's own list says the same with more certainty
+            phone["flags"] = [f for i, f in enumerate(phone["flags"]) if f.get("tag") != "voip-range" or "register" in f["text"] or "block that belongs to" not in f["text"] or phone.get("region") in ("US", "CA")]
         if phone.get("twilio"):   # the phone company's own answer beats a guess from the block of numbers
             phone["flags"] = [f for f in phone["flags"] if f.get("tag") != "voip-range"]
     images, ai_model = build_images(case_dir, case)

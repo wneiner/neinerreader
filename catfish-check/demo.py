@@ -53,8 +53,10 @@ STORY = [
     (9, 16, "J", "I'm not comfortable with that"),
     (9, 17, "M", "I thought you loved me. If you trusted me you would help"),
     (10, 12, "M", "You can also send it to the account of my friend. Green Dot Bank, routing number 061120000, account name: Gloria Hensley"),
+    (10, 20, "M", "Though you may wonder why I am so soon revealing myself to you without knowing you, well, I will say that my mind convinced me that you are the true person"),
     (11, 13, "M", "I'm 52, I don't have children, only you matter to me"),
     (12, 10, "M", "My mentor showed me a trading platform with guaranteed profit, you should invest too: https://bit.ly/3xyz"),
+    (13, 9, "M", "You are all I think about out here on the water. Yours always, David"),
     (13, 11, "M", "Just send the first deposit in USDT to this wallet address TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE and I will guide you"),
     (15, 9, "M", "You will get a text now, send me the 6 digit code so I can verify your account"),
 ]
@@ -144,6 +146,10 @@ def build_mark(home):
         "Cash App": {"username": "markw_rig99", "url_user": "https://cash.app/$markw_rig99", "status": {"status": "Claimed", "tags": ["finance"]}}})
     write(os.path.join(r, "maigret", "markw_rig99.log"), "Search by username markw_rig99 returned 2 accounts.\n")
     write(os.path.join(r, "holehe", ".email"), "mark@rigmail-services.com")
+    # What an earlier check found, so the page can show what changed since.
+    put_json(os.path.join(r, "enrich.json"), {"generated": (NOW - timedelta(days=12)).astimezone().isoformat(), "profiles": [
+        {"platform": "Tinder", "handle": "markw_rig99", "name": "Mark", "place": "", "age": 41, "url": "https://tinder.com/@markw_rig99"},
+        {"platform": "Threads", "handle": "markw_rig99", "name": "Mark Williams", "place": "", "url": "https://www.threads.com/@markw_rig99"}]})
     write(os.path.join(r, "holehe", "holehe_1_mark@rigmail-services.com_results.csv"),
           "name,domain,method,frequent_rate_limit,rateLimit,exists,emailrecovery,phoneNumber,others\n"
           "instagram,instagram.com,register,False,False,True,,,\nsnapchat,snapchat.com,register,False,False,True,,,\n"
@@ -236,6 +242,7 @@ def services(case_id):
         "https://www.usacallerlookup.com/": (200, {"complaints": {"total": 7, "first_seen": ago(300)[:10], "last_seen": ago(12)[:10], "top_subjects": [{"subject": "Impersonation"}]}}, {}),
         "list:MetaMask/": {"blacklist": [f"fake-wallet-{i}.example" for i in range(200)] + ["quantum-fx-pro.com"]},
         "list:phishdestroy/": "\n".join([f"known-scam-{i}.example" for i in range(200)] + ["quantum-fx-pro.com"]),
+        "https://wa.me/": (200, '<meta property="og:title" content="David Cole"><meta property="og:description" content="Business Account"><meta property="og:image" content="https://pps.whatsapp.net/v/x.jpg">', {}), "https://pps.whatsapp.net/": (404, b"", {}),
         "https://ipinfo.io/203.0.113.9": mock_services.ROUTES["https://ipinfo.io/203.0.113.9"],
         "https://ipinfo.io/": (200, {"city": "Malmo", "region": "Skane", "country": "SE", "org": "Example Broadband AB"}, {}),
     }

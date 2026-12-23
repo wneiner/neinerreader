@@ -114,7 +114,7 @@ MAJOR_SITES = {"instagram.com", "facebook.com", "fb.com", "twitter.com", "x.com"
                "hinge.co", "match.com", "binance.com", "coinbase.com", "kraken.com", "crypto.com", "blockchain.com"}
 
 # Links that hide where they go.
-SHORTENERS = {"bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "is.gd", "buff.ly", "rebrand.ly", "cutt.ly",
+SHORTENERS = {"bit.ly", "tinyurl.com", "t.co", "goo.gl", "maps.app.goo.gl", "ow.ly", "is.gd", "buff.ly", "rebrand.ly", "cutt.ly",
               "shorturl.at", "rb.gy", "t.ly", "tiny.cc", "lnkd.in", "s.id", "v.gd", "bitly.com", "tr.ee", "linktr.ee", "amzn.to", "tiny.one", "shorturl.gg"}
 
 # Shops, forms and pages that anyone can open under one address. A scam page there says nothing about the site itself.
@@ -236,6 +236,8 @@ def _relation(found, claimed):
     if not wf or not wc:
         return None, ""
     nick = lambda a, b: any(a in n and b in n for n in NICKNAMES)   # noqa: E731
+    if len(wf) != len(wc) and "".join(wf) == "".join(wc):   # Robinwalker, as a username that stands in for a name
+        return True, "spelling"
     if len(wf) == 1 or len(wc) == 1:
         # Just an initial and a surname, or a single name: enough to agree, not enough to be sure.
         best = max(_same_word(a, b, 6) for a in wf for b in wc)

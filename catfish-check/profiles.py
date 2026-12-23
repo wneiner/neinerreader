@@ -459,11 +459,55 @@ def strava(u):
     return dict(url="https://www.strava.com/athletes/" + u, name=f"{who.get('firstName') or ''} {who.get('lastName') or ''}".strip().title(), place=", ".join(str(where[k]) for k in ("city", "state", "country") if where.get(k)), image="" if who.get("hasDefaultProfileImage") else who.get("profileImageUrl"))
 
 
-MORE = (("BandLab", bandlab), ("Fansly", fansly), ("Audiomack", audiomack), ("Myspace", myspace), ("OpenStreetMap", openstreetmap), ("Lemmy", lemmy), ("Fandom", fandom), ("Instructables", instructables), ("Strava", strava),
+def allmylinks(u):
+    """A page with all of somebody's links. Popular with models, whose photos and link pages get copied."""
+    def pick(html):
+        m = next((x for x in re.findall(r'<script type="application/ld\+json">\s*(\{.*?\})\s*</script>', html, re.S) if "ProfilePage" in x), "null")
+        links = [plain(x) for x in re.findall(r'<a [^>]*href="(https?://[^"]+)"', html)]
+        return json.dumps([m, [x for x in links if not re.search(r"//(?:[\w-]+\.)*allmylinks\.(?:com|help)", x)][:40], meta(html, "og:description")])
+    text = got("https://allmylinks.com/" + urllib.parse.quote(u.lower()), as_json=False, pick=pick)
+    if text is None:
+        return None
+    page, links, about = json.loads(text)
+    page = sources.loads(page) or {}
+    who = page.get("mainEntity") if isinstance(page.get("mainEntity"), dict) else {}
+    if not who:
+        raise RuntimeError("the page came without a profile in it")
+    return dict(url="https://allmylinks.com/" + u.lower(), name="" if str(who.get("name")).lower() == u.lower() else who.get("name"), created=sources.E.parse_date(page.get("dateCreated")), links=links, image=who.get("image"),
+                bio="" if about.startswith("All my links") else about)
+
+
+def bio_site(u):
+    """Squarespace's page with all of somebody's links."""
+    def pick(html):
+        links = re.findall(r'"url":"(https?:(?:\\u002F|/){2}[^"]+)"', html)
+        return json.dumps([meta(html, "og:title"), meta(html, "og:image"), [x.replace("\\u002F", "/") for x in links]])
+    text = got("https://bio.site/" + urllib.parse.quote(u.lower()), as_json=False, pick=pick)
+    if text is None:
+        return None
+    title, image, links = json.loads(text)
+    if "Bio Sites" not in title:
+        raise RuntimeError("the page came without a profile in it")
+    name = re.sub(r"\s*[—-]\s*Bio Sites$", "", title).strip()
+    return dict(url="https://bio.site/" + u.lower(), name="" if name.lower() in (u.lower(), "bio sites") else name, image=image, links=[x for x in links if "bio.site" not in x][:40])
+
+
+def matrix(u):
+    """Matrix, the network behind the chat app Element. Scammers move there when other apps ban them."""
+    d = got("https://matrix.org/_matrix/client/v3/profile/" + urllib.parse.quote(f"@{u.lower()}:matrix.org"))
+    if d is None:
+        return None
+    if not isinstance(d, dict):
+        raise RuntimeError("the answer couldn't be read")
+    name = str(d.get("displayname") or "")
+    return dict(url=f"https://matrix.to/#/@{u.lower()}:matrix.org", name="" if name.lower() == u.lower() else name)
+
+
+MORE = (("AllMyLinks", allmylinks), ("Bio Site", bio_site), ("Matrix", matrix), ("BandLab", bandlab), ("Fansly", fansly), ("Audiomack", audiomack), ("Myspace", myspace), ("OpenStreetMap", openstreetmap), ("Lemmy", lemmy), ("Fandom", fandom), ("Instructables", instructables), ("Strava", strava),
         ("Disqus", disqus), ("Gettr", gettr), ("WordPress", wordpress), ("Imgur", imgur), ("DeviantArt", deviantart), ("Tumblr", tumblr), ("osu!", osu), ("Untappd", untappd), ("TradingView", tradingview), ("Farcaster", farcaster),
         ("Tinder", tinder), ("InterPals", interpals), ("DateInAsia", date_in_asia), ("Threads", threads), ("Flickr", flickr), ("Letterboxd", letterboxd), ("Clubhouse", clubhouse), ("Kick", kick), ("Spotify", spotify),
         ("GitLab", gitlab), ("Earlier X names", x_names))
-ALPHABET = {"Tinder": r"[a-z0-9._-]{3,30}", "InterPals": r"[a-z0-9_-]{2,30}", "DateInAsia": r"[a-z0-9_-]{2,30}", "Threads": r"[a-z0-9_.]{1,30}", "Flickr": r"[a-z0-9_-]{3,40}", "Letterboxd": r"[a-z0-9_]{2,15}", "Clubhouse": r"[a-z0-9_.]{2,20}",
+ALPHABET = {"AllMyLinks": r"[a-z0-9_.-]{3,40}", "Bio Site": r"[a-z0-9_-]{3,40}", "Matrix": r"[a-z0-9_.=/-]{3,60}", "Tinder": r"[a-z0-9._-]{3,30}", "InterPals": r"[a-z0-9_-]{2,30}", "DateInAsia": r"[a-z0-9_-]{2,30}", "Threads": r"[a-z0-9_.]{1,30}", "Flickr": r"[a-z0-9_-]{3,40}", "Letterboxd": r"[a-z0-9_]{2,15}", "Clubhouse": r"[a-z0-9_.]{2,20}",
             "Kick": r"[a-z0-9_-]{3,25}", "Spotify": r"[a-z0-9_.-]{3,30}", "GitLab": r"[a-z0-9_.-]{2,60}", "Disqus": r"[a-z0-9_-]{2,40}", "Gettr": r"[a-z0-9_]{3,30}", "WordPress": r"[a-z0-9]{4,50}", "Imgur": r"[a-z0-9]{4,63}", "DeviantArt": r"[a-z0-9-]{3,20}", "Tumblr": r"[a-z0-9-]{1,32}",
             "osu!": r"[a-z0-9_\[\]-]{3,15}", "Untappd": r"[a-z0-9_.-]{3,30}", "TradingView": r"[a-z0-9_-]{3,30}", "Farcaster": r"[a-z0-9.-]{1,20}", "Earlier X names": r"[a-z0-9_]{1,15}",
             "BandLab": r"[a-z0-9_.-]{3,40}", "Fansly": r"[a-z0-9_-]{4,30}", "Audiomack": r"[a-z0-9_-]{3,50}", "Myspace": r"[a-z0-9_.-]{3,40}", "OpenStreetMap": r"[^/;?#]{3,60}", "Lemmy": r"[a-z0-9_]{3,20}", "Fandom": r"[a-z0-9_.-]{3,40}",

@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 import enrich
 import money
 import profiles
+import scamlist
 import sites
 import sources
 import traces
@@ -30,6 +31,7 @@ KNOWN = {
     "TikTok": ("tiktok", "2015-02-28"), "YouTube": ("nasa", "2008-06-03"), "SoundCloud": ("diplo", ""), "Linktree": ("linktree", "2021-08-25"), "about.me": ("tony", ""), "Reddit archive": ("spez", ""), "Tinder": ("john", ""), "InterPals": ("alex", ""), "DateInAsia": ("shime", ""), "Threads": ("nasa", "NASA"),
     "Flickr": ("nasacommons", "2009-11-10"), "Letterboxd": ("dave", ""), "Clubhouse": ("paul", ""), "Kick": ("xqc", "2022-10-22"), "Spotify": ("spotify", ""), "GitLab": ("sytses", ""), "Earlier X names": ("libsoftiktok", ""), "Disqus": ("disqus", "2007-10-16"), "Gettr": ("support", "2021-07-01"),
     "WordPress": ("matt", "2005-08-15"), "Imgur": ("sarah", "2010-01-09"), "DeviantArt": ("spyed", "2000-07-15"), "Tumblr": ("staff", "Tumblr Staff"), "osu!": ("peppy", "2007-08-28"), "Untappd": ("greg", ""), "TradingView": ("tradingview", "2011-09-10"), "Farcaster": ("dwr", ""),
+    "AllMyLinks": ("mark", "2018-05-20"), "Bio Site": ("mark", "MOODSBYMARK"), "Matrix": ("matthew", ""),
     "BandLab": ("meng", "2016-10-06"), "Fansly": ("amouranth", ""), "Audiomack": ("burna-boy", "2019-03-01"), "Myspace": ("tom", "Tom Anderson"), "OpenStreetMap": ("SomeoneElse", "2008-08-24"), "Lemmy": ("ruud", "2023-06-01"), "Fandom": ("Mira84", "2012-09-01"), "Instructables": ("randofo", ""), "Strava": ("kilian", ""),
 }
 
@@ -55,6 +57,14 @@ def entry(run, *args):
     return str(out)
 
 
+def answered(found):
+    """For lookups that note a failure themselves: an empty answer after one isn't an answer."""
+    last = enrich.CHECKS[-1] if enrich.CHECKS else {}
+    if not found and last.get("status") == "error":
+        raise RuntimeError(last.get("detail"))
+    return str(found)
+
+
 def others():
     """[(name, question, what the answer must contain)] for the sources that aren't about usernames."""
     year = time.gmtime().tm_year
@@ -69,7 +79,12 @@ def others():
         ("Bitcoin Who's Who", lambda: entry(money.bitcoin_reports, {"address": "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"}), "reported it"), ("Public holidays", lambda: str(sources.got(f"https://date.nager.at/api/v3/PublicHolidays/{year}/US")), f"{year}-12-25"),
         ("Town coordinates", lambda: str(traces.home_spot("Houston, TX")), "29.7"), ("Ships", lambda: told(lambda item: traces.ships([{"value": "Ever Given", "when": "x"}], item)), "Container"), ("Flights", lambda: told(lambda item: traces.flights([{"value": "BA283", "when": "x"}], item)), "London"),
         ("Texas engineers", lambda: told(lambda item: traces.engineers({"location": "Houston, TX", "occupation": "engineer"}, "John", "Smith", {"engineer"}, item)), "Smith"), ("Address check", lambda: told(lambda item: traces.address({"address": "1600 Pennsylvania Ave NW, Washington, DC 20500"}, item)), "WASHINGTON"),
-        ("Scamhaters United", lambda: told(lambda item: traces.scam_haters({"phone": "+14155552671"}, "", "", item)), "scamhatersunited"),
+        ("Scamhaters United", lambda: told(lambda item: traces.scam_haters({}, "Michael", "Fischer", item)), "scamhatersunited"),
+        ("Offline list of what scammers used", lambda: str(scamlist.contact("doctormike4556@gmail.com")), "scamhatersunited"), ("Earlier Bluesky names", lambda: str(sources.bluesky_names("did:plc:ragtjsm2j2vknwkz3zp4oxrd")), "paul"),
+        ("WhatsApp business names", lambda: answered(traces.whatsapp({}, {"phones": ["+41798931892"]}, "")), "World Health"), ("British number register", lambda: entry(lambda o: sources.uk_block("7400012345", o), {}), "Hutchison"),
+        ("Bank card numbers", lambda: entry(money.card, {"iban": "", "bin": "45717360"}, ""), "Denmark"),
+        ("US charities", lambda: told(lambda item: [j for j in sources.story_jobs({"employer": "American Red Cross", "location": "Houston, TX"}, [], "", "", item) if j[0] == "US charity register"]), "'found'"),
+        ("US hospitals", lambda: told(lambda item: [j for j in sources.story_jobs({"employer": "Houston Methodist", "location": "Houston, TX"}, ["medical"], "", "", item) if "health register" in j[0]]), "'found'"),
     )
 
 

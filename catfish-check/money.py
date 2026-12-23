@@ -3,6 +3,8 @@
 enrich.py calls bank_numbers() for what was written in the chat, and jobs() for every crypto address.
 """
 
+import csv
+import io
 import json
 import re
 
@@ -114,7 +116,38 @@ def asked(look, r, home):
         raise
 
 
-def bank_numbers(case, found):
+def card_banks(first):
+    """{first digits: [bank, country, kind]} for the cards that start with the same digit, from an open list of 370,000 card ranges."""
+    def tidy(body):
+        found = {}
+        for row in csv.DictReader(io.StringIO(body.decode("utf-8", "replace"))):
+            b = str(row.get("BIN") or "")
+            if b.isdigit() and len(b) in (6, 8):
+                found.setdefault(b[0], {})[b] = [str(row.get("Issuer") or "")[:60], str(row.get("isoCode2") or ""), " ".join(str(row.get(k) or "") for k in ("Type", "Category")).strip()[:40]]
+        if sum(map(len, found.values())) < 50_000:
+            raise RuntimeError("the list has a new layout, so it wasn't used")
+        return json.dumps(found)
+    with open(kept("cards.json", "https://raw.githubusercontent.com/venelinkochev/bin-list-data/master/bin-list-data.csv", tidy), encoding="utf-8") as f:
+        return json.load(f).get(first, {})
+
+
+def card(r, home):
+    """A card number in the chat: which bank gave it out, in which country, and whether it is a prepaid card, which anybody can buy."""
+    table = card_banks(r["bin"][0])
+    hit = table.get(r["bin"]) or table.get(r["bin"][:6])
+    if not hit:
+        r["signals"].append(E.sig("info", "The number has the right form for a bank card, but its bank isn't on the open list"))
+        return
+    bank, cc, kind = hit
+    r.update(valid=True, bank=nice(bank), cc=cc, country=country_name(cc) if cc else "")
+    prepaid = "PREPAID" in kind.upper()
+    r["signals"].append(E.sig("warn", f"They sent the number of a {'prepaid card' if prepaid else kind.split()[0].lower() + ' card' if kind.split()[:1] in (['DEBIT'], ['CREDIT']) else 'bank card'}" + (f" from {r['bank']}" if bank else "") + (f" in {the_country(cc)}" if cc else "")
+                              + (". Anyone can buy a prepaid card without showing papers" if prepaid else "") + ". Money sent to a card is gone, and a card they give you to use can be stolen"))
+    if cc:
+        place(r, cc, home)
+
+
+def bank_numbers(case, found, cards=()):
     """Entries for the bank numbers in the chat, in the form iban_checks() makes, and the lookups that fill them in. found: {"routings": [...], ...}"""
     home, out, jobs = country_of(case.get("location", "")), [], []
     for key, what, look in (("routings", "US routing number", us_number), ("ifscs", "Indian bank code", ifsc), ("swifts", "SWIFT code", swift), ("sortcodes", "UK sort code", sort_code)):
@@ -123,6 +156,10 @@ def bank_numbers(case, found):
             r = {"iban": value, "what": what, "country": country_name(cc), "cc": cc, "valid": False, "signals": [], "source": "chat"}
             out.append(r)
             jobs.append((f"{what} {value[:8]}", lambda r=r, look=look: asked(look, r, home)))
+    for c in cards[:3]:
+        r = {"iban": c["value"], "bin": c["bin"], "what": "Bank card", "country": "", "cc": "", "valid": False, "signals": [], "source": "chat"}
+        out.append(r)
+        jobs.append((f"Bank card {c['bin'][:4]}", lambda r=r: asked(card, r, home)))
     return out, jobs
 
 

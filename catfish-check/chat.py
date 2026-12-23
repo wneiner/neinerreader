@@ -398,6 +398,7 @@ def analyse(messages, case, phone_tz=""):
     out["sky"] = clues.the_sky(theirs, my_tz)
     out["called"] = aliases.self_names(theirs, stamp)
     out["signals"] += aliases.compare_said(out["called"], case.get("name") or "")
+    out["cards"] = clues.cards(theirs, stamp)
     out["flights"], out["ships"] = clues.flights(theirs, stamp), clues.ships(theirs, stamp)
     out["signals"] += extra
     read_words(theirs, messages[0]["at"], out)

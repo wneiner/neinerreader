@@ -20,7 +20,7 @@ import clues
 import scamlist
 from chat import fmt_offset, infer_offset
 from common import MAJOR_SITES, SHARED_SITES, clean_person_name, country_name, country_of, fold, host_of, names_match, plural, the_country, us_state, US_STATE_NAMES
-from sources import day, e164, got, kept, meta, plain
+from sources import day, e164, got, kept, meta, place_name, plain
 
 E = None   # enrich.py puts itself here
 
@@ -347,6 +347,10 @@ def invite(host, url, r, case):
         job = ("Google Play", lambda: google_app(query["id"][0], r))
     elif host in ("paypal.me", "paypal.com") and parts and (host == "paypal.me" or parts[0] == "paypalme"):
         job = ("PayPal page", lambda: paypal(parts[1] if parts[0] == "paypalme" and len(parts) > 1 else parts[0], r, case))
+    elif host == "gofundme.com" and len(parts) > 1 and parts[0] == "f":
+        job = ("GoFundMe page", lambda: gofundme(parts[1], r, case))
+    elif (spot := map_pin(host, url)):
+        job = ("Map link", lambda: pinned(spot, r, case))
     elif host == "monzo.me" and parts:
         job = ("Monzo page", lambda: monzo(parts[0], r, case))
     elif host == "chats.viber.com" and parts:
@@ -359,6 +363,13 @@ def invite(host, url, r, case):
         r["signals"].append(E.sig("bad", "It downloads a program or a settings file straight from a website, outside the app stores. Don't open it: that is how fake trading apps and spyware get onto phones", "app"))
         return False
     else:
+        for rx, who, codes in PAY_PAGES:
+            if re.match(rx, host + path, re.I):
+                where, home = [country_name(c) for c in codes.split()], country_of(case.get("location", ""))
+                r["signals"].append(E.sig("warn" if home and home not in codes.split() else "info", f"This is a payment page of {who}, which pays out to accounts in {where[0] if len(where) == 1 else ', '.join(where[:-1]) + ' and ' + where[-1]}"
+                                                                                                    + (f". They say they live in {the_country(home)}, so ask whose account it is" if home and home not in codes.split() else ""), "place"))
+                r["invite"] = host + path.rstrip("/")
+                return True
         return False
     r["invite"] = host + urllib.parse.urlsplit(url).path.rstrip("/")
     E.check(*job)
@@ -419,6 +430,71 @@ def titled(url, r, what, nothing):
         return
     r["facts"].append(E.fact(what, title))
     pitch(f"{title} {about}", r)
+
+
+PAY_PAGES = (   # pages to pay somebody on, by services that only serve a few countries
+    (r"(?:[\w-]+\.)?paystack\.(?:com/(?:pay|buy)/|shop/)", "Paystack", "NG GH KE ZA CI"), (r"(?:[\w-]+\.)?flutterwave\.com/(?:pay|donate|store)/", "Flutterwave", "NG GH KE UG TZ ZA RW"), (r"(?:[\w-]+\.)?selar\.(?:co|com)/", "Selar", "NG GH KE UG TZ ZA"),
+    (r"(?:razorpay\.me|rzp\.io|pages\.razorpay\.com)/", "Razorpay", "IN"), (r"(?:pm\.link|paymongo\.page)/", "PayMongo", "PH"), (r"send\.monobank\.ua/", "monobank", "UA"), (r"(?:yoomoney\.ru|money\.yandex\.ru)/(?:to|quickpay)", "YooMoney", "RU"),
+    (r"(?:tinkoff\.ru|tbank\.ru)/(?:rm|cf|collectmoney)/", "T-Bank", "RU"), (r"pay\.kaspi\.kz/", "Kaspi", "KZ"), (r"(?:toyyibpay|billplz)\.com/", "toyyibPay or Billplz", "MY"), (r"mpago\.(?:la|li)/|link\.mercadopago\.com", "Mercado Pago", "AR BR CL CO MX PE UY"))
+
+
+def map_pin(host, url):
+    """(latitude, longitude) of the place a map link shows, or None."""
+    if not re.search(r"(?:^|\.)google\.[a-z.]{2,6}$|^maps\.apple\.com$|(?:^|\.)waze\.com$|^(?:www\.)?openstreetmap\.org$", host):
+        return None
+    text = urllib.parse.unquote(url)
+    n = r"(-?\d{1,3}\.\d{2,})"
+    for rx in (rf"!3d{n}!4d{n}", rf"[?&](?:q|query|ll|center|destination|daddr|coordinate|navigate)=(?:loc:)?{n},\s*\+?{n}", rf"/(?:search|place|dir)/(?:[^/@]*/)?{n},\s*\+?{n}", rf"mlat={n}&mlon={n}", rf"/@{n},{n}", rf"#map=\d+/{n}/{n}"):
+        m = re.search(rx, text)
+        if m and abs(float(m.group(1))) <= 90 and abs(float(m.group(2))) <= 180:
+            return float(m.group(1)), float(m.group(2))
+    return None
+
+
+def pinned(spot, r, case):
+    """Where a map link they sent points. Somebody who shares "my location" shares it to the metre."""
+    found = place_name(*spot)
+    cc, shown = found["country"], found["name"]
+    if not cc:
+        r["facts"].append(E.fact("The map shows", f"{spot[0]:.4f}, {spot[1]:.4f}"))
+        return
+    r["facts"].append(E.fact("The map shows", shown))
+    r["pin"] = {"country": cc, "place": shown}
+    home = country_of(case.get("location", ""))
+    if home and home != cc:
+        r["signals"].append(E.sig("info", f"The map link points to {shown}, but they say they live in {the_country(home)}. If they sent it as where they are, ask. If it is a place to visit, it means nothing", "place"))
+
+
+def gofundme(slug, r, case):
+    """A campaign to raise money: who runs it, from where, since when."""
+    def pick(h):
+        m = re.search(r'id="__NEXT_DATA__"[^>]*>(.*?)</script>', h, re.S)
+        try:
+            state = json.loads(m.group(1))["props"]["pageProps"]["__APOLLO_STATE__"] if m else {}
+        except (ValueError, KeyError, TypeError, RecursionError):
+            state = {}
+        run = next((v for k, v in state.items() if k.startswith("Fundraiser:") and isinstance(v, dict) and v.get("title")), None) if isinstance(state, dict) else None
+        if not run:
+            return json.dumps(None)
+        who = lambda x: " ".join(str((state.get((x or {}).get("__ref")) or {}).get(k) or "") for k in ("firstName", "lastName")).strip() if isinstance(x, dict) else ""   # noqa: E731
+        kept_keys = {k: run.get(k) for k in ("title", "createdAt", "donationCount", "state")}
+        return json.dumps(dict(kept_keys, by=who(run.get("organizer")), to=who(run.get("beneficiary")), place=run.get("location") or {}, amount=run.get("currentAmount") or {}))
+    text = got("https://www.gofundme.com/f/" + urllib.parse.quote(slug), as_json=False, timeout=20, pick=pick)
+    d = json.loads(text) if text else None
+    if text is None:
+        r["signals"].append(E.sig("info", "The GoFundMe campaign isn't there any more"))
+        return
+    if not d:
+        raise RuntimeError("the page came without a campaign in it")
+    place, amount, made = d["place"], d["amount"], E.parse_date(d.get("createdAt"))
+    where = ", ".join(x for x in (str(place.get("city") or ""), country_name(place["countryCode"]) if place.get("countryCode") else "") if x)
+    r["facts"] += [E.fact("Campaign", plain(d["title"])), *([E.fact("Run by", d["by"])] if d["by"] else []), *([E.fact("For", d["to"])] if d["to"] and d["to"] != d["by"] else []), *([E.fact("From", where)] if where else []),
+                   *([E.fact("Started", f"{E.iso_day(made)} ({E.age_text(made)})")] if made else []), *([E.fact("Raised", f"{int(float(amount['amount'])):,} {amount.get('currencyCode') or ''}".strip())] if str(amount.get("amount") or "").replace(".", "", 1).isdigit() else [])]
+    names = [n for n in (d["by"], d["to"]) if n and " " in n]
+    if case.get("name") and names and not any(names_match(n, case["name"]) is not False for n in names):
+        r["signals"].append(E.sig("warn", f"The campaign is run by {names[0]}" + (f" for {names[1]}" if len(names) > 1 else "") + f", not {case['name']}. Scammers copy the campaigns of real people in need, so ask how they know them", "name"))
+    if made and E.days_since(made) < 60:
+        r["signals"].append(E.sig("info", f"The campaign was started {plural(max(0, E.days_since(made)), 'day')} ago", "young"))
 
 
 def monzo(name, r, case):

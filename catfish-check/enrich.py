@@ -152,7 +152,7 @@ def answered(status, *ok):
                            else f"the service didn't give an answer (HTTP {status})")
 
 
-PACE = {"api.trongrid.io": 1.0, "tranco-list.eu": 1.1, "www.scamhatersunited.com": 0.5, "lyzem.com": 0.5, "api.mainnet-beta.solana.com": 1.0, "nominatim.openstreetmap.org": 1.1}   # seconds between questions, for services that ask for it
+PACE = {"wa.me": 0.5, "api.trongrid.io": 1.0, "tranco-list.eu": 1.1, "www.scamhatersunited.com": 0.5, "lyzem.com": 0.5, "api.mainnet-beta.solana.com": 1.0, "nominatim.openstreetmap.org": 1.1}   # seconds between questions, for services that ask for it
 _pace = {"lock": threading.Lock(), "next": {}}
 
 
@@ -1486,14 +1486,14 @@ def wallet_checks(case, extra=()):
 
 
 @offline_ok
-def iban_checks(case, found=None):
+def iban_checks(case, found=None, cards=()):
     """The accounts they typed in, and with found (what the chat has, by kind) the ones from the chat."""
     found = found or {}
     loc_country = country_of(case.get("location", ""))
     mine = [re.sub(r"[^A-Za-z0-9]", "", raw).upper() for raw in case.get("ibans") or []]
     # In a chat, letters and digits can look like an IBAN by accident. Those fail the checksum.
     theirs = [i for i in dict.fromkeys(map(true_iban, found.get("ibans", []))) if i and i not in mine]
-    out, more = money.bank_numbers(case, found)
+    out, more = money.bank_numbers(case, found, cards)
     numbers, out = out, []
     for iban in (mine + theirs)[:8]:
         cc = iban[:2]
@@ -1875,7 +1875,7 @@ def main():
         "wayback": wayback_checks(case, links),
         "weather": check("Weather", traces.weather, case, chat_weather(case_dir), chat_sky(case_dir)) if chat_weather(case_dir) or chat_sky(case_dir) else None,
         "wallets": check("Wallets", offline_ok(wallet_checks), case, wrote.get("wallets", [])) or [],
-        "ibans": check("IBAN", iban_checks, case, wrote) or [],
+        "ibans": check("IBAN", iban_checks, case, wrote, [c for c in chat_part(case_dir, "cards") if re.fullmatch(r"\d{8}", str(c.get("bin")))]) or [],
         "documents": papers,
         "mrz": check("MRZ", mrz_checks, case),
         "whatsapp": traces.whatsapp(case, wrote, case_dir),

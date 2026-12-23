@@ -18,7 +18,7 @@ import urllib.request
 from datetime import datetime, timezone
 
 import aliases
-from common import country_name, country_of, fold, forms, looks_like_name, names_match, plural, registry_spelling, us_state
+from common import country_name, country_of, fold, forms, looks_like_name, names_match, plural, registry_spelling, us_state, US_STATE_NAMES
 
 E = None   # enrich.py puts itself here, so both share one connection check, one cache and one run list
 
@@ -162,8 +162,8 @@ def x_twitter(u):
 
 def steam(u):
     text = got(f"https://steamcommunity.com/id/{urllib.parse.quote(u)}?xml=1", as_json=False)
-    if text and "<steamID64>" not in text and "<error>" not in text:
-        raise RuntimeError("the answer couldn't be read")
+    if text and "<steamID64>" not in text and "could not be found" not in text:   # it also says "please try again later" at times
+        raise RuntimeError("the service isn't answering properly right now")
     if "<steamID64>" not in (text or ""):
         return None
 
@@ -623,11 +623,45 @@ def phone_jobs(case, out):
     if digits.startswith("888") and len(digits) in (7, 11):
         return [("Telegram number", lambda: telegram_number(digits, out))]
     jobs = [("Throwaway phone numbers", lambda: throwaway(digits, out)), ("SpamCalls.net", lambda: spam_calls(digits, out))]
+    if re.match(r"447\d{9}$", digits):
+        jobs.append(("UK number register", lambda: uk_block(digits[2:], out)))
     if number.startswith("+1") and len(digits) == 11:
         area, prefix, line = digits[1:4], digits[4:7], digits[7:]
         jobs += [("FTC call complaints", lambda: ftc(area + prefix + line, out)), ("FCC call complaints", lambda: fcc(f"{area}-{prefix}-{line}", out)),
                  ("Phone number block", lambda: block(area, prefix, line, out)), ("RoboKiller", lambda: robokiller(area, prefix, line, out)), ("Should I Answer", lambda: should_i_answer(area + prefix + line, out))]
     return jobs
+
+
+UK_NETWORKS = re.compile(r"telefonica|vodafone|hutchison|\bee limited|orange|t-mobile|virgin|\bsky uk|talktalk|lycamobile|vectone|truphone|manx telecom|\bjt \(|\bsure |airtel|british telecom|\bbt\b|tesco|gibtel", re.I)
+
+
+def uk_block(national, out):
+    """Which company the British regulator Ofcom gave a mobile number's block to. Anything but a mobile network rents its numbers to apps, businesses and call services."""
+    def tidy(body):
+        found = {}
+        for line in body.decode("utf-8", "replace").splitlines():
+            cells = [c.strip() for c in line.split(",")]
+            block = cells[0].replace(" ", "")
+            if block.isdigit() and block[0] == "7" and len(cells) > 2:
+                found[block] = cells[2] if cells[1].startswith("Alloc") else "" if cells[1].lower().startswith(("free", "protected")) else None
+        found = {k: v for k, v in found.items() if v is not None}
+        if len(found) < 2000:
+            raise RuntimeError("the list has a new layout, so it wasn't used")
+        return json.dumps(found)
+    with open(kept("ofcom-7.json", "https://static.ofcom.org.uk/static/numbering/S7.csv", tidy), encoding="utf-8") as f:
+        table = json.load(f)
+    company = next((table[national[:n]] for n in range(9, 2, -1) if national[:n] in table), None)
+    if company is None:
+        return
+    if not company:
+        out["signals"].append(E.sig("warn", "According to the British regulator's register, this block of numbers hasn't been given to any phone company. A call that shows it has a made-up number", "invented"))
+        return
+    shown = re.sub(r"\s*\((?:TM|Orange|C&W)\s*\)?|\s*\( ?TM\)", "", company).strip()
+    out["facts"].append(E.fact("Number block given to", f"{shown} (Ofcom's register)"))
+    if not UK_NETWORKS.search(company):
+        out["voip_block"] = shown
+        out["signals"].append(E.sig("warn", f"According to the British regulator's register, the number comes from a block that belongs to {shown}, which isn't a mobile network. Such companies rent numbers to apps, businesses and call services. "
+                                            "Numbers can move between companies, so this is a hint", "voip-range"))
 
 
 def robokiller(area, prefix, line, out):
@@ -754,7 +788,7 @@ SCAM_LISTS = (   # run by volunteers. Each has mistakes, so one alone is a cauti
     ("PhishDestroy", "phishdestroy/destroylist/main/list.txt"), ("Jarelllama", "jarelllama/Scam-Blocklist/main/lists/wildcard_domains/scams.txt"),
     ("Global Anti-Scam Org", "elliotwutingfeng/GlobalAntiScamOrg-blocklist/main/global-anti-scam-org-scam-urls.txt"), ("DurableNapkin", "durablenapkin/scamblocklist/master/hosts.txt"),
     ("Crypto Scam Feed", "spmedia/Crypto-Scam-and-Crypto-Phishing-Threat-Intel-Feed/main/detected_urls.txt"), ("Spam404", "Spam404/lists/master/main-blacklist.txt"),
-    ("OpenPhish", "openphish/public_feed/refs/heads/main/feed.txt"), ("Polkadot", "polkadot-js/phishing/master/all.json"), ("CryptoScamDB", "CryptoScamDB/blacklist/master/data/urls.yaml"))
+    ("OpenPhish", "openphish/public_feed/refs/heads/main/feed.txt"), ("Watchlist Internet, Austria's list of fake shops", "nice42q/watchlist-internet/main/blocklist-domains.txt"), ("Polkadot", "polkadot-js/phishing/master/all.json"), ("CryptoScamDB", "CryptoScamDB/blacklist/master/data/urls.yaml"))
 OFAC = "0xB10C/ofac-sanctioned-digital-currency-addresses/lists/sanctioned_addresses_"
 OTHER_LISTS = {"throwaway-numbers.json": "iP1SMS/disposable-phone-numbers/master/number-list.json", "wallets-scamsniffer.json": "scamsniffer/scam-database/main/blacklist/address.json",
                "wallets-mew.json": "MyEtherWallet/ethereum-lists/master/src/addresses/addresses-darklist.json", "tor.txt": "SecOps-Institute/Tor-IP-Addresses/master/tor-exit-nodes.lst",
@@ -775,6 +809,7 @@ def fetch_list(url):
     return body
 
 
+STATE_NAMES = {code: name.title() for name, code in US_STATE_NAMES.items()}
 WHATSMYNAME = "WebBreacher/WhatsMyName/main/wmn-data.json"   # used by whatsmyname.py, and for one address in profiles.py
 
 
@@ -1200,8 +1235,41 @@ def story_jobs(case, kinds, first, last, item):
         else:
             item("Their employer", "not_found", f"No company called \"{full}\" in {where}. Small firms and ones registered elsewhere won't be there, so look for a website and a phone number too.")
 
+    def charity():
+        """Every American charity has to file with the tax office. ProPublica makes those files searchable."""
+        full = case["employer"].strip()
+        d = got("https://projects.propublica.org/nonprofits/api/v2/search.json?q=" + urllib.parse.quote(full))   # it says 404 when nothing fits
+        rows = [r for r in (d or {}).get("organizations") or [] if isinstance(r, dict) and E.company_key(r.get("name") or "").startswith(E.company_key(full))]
+        if rows:
+            item("Their employer, US charity register", "found", f"{plural(len(rows), 'American charity', 'American charities')} with this name. That it is real doesn't mean they work there, and charities don't ask people for money in a private chat.",
+                 [{"label": str(r["name"]), "sub": ", ".join(str(x) for x in (r.get("city"), r.get("state")) if x), "url": f"https://projects.propublica.org/nonprofits/organizations/{r.get('ein')}"} for r in rows[:5]])
+        else:
+            item("Their employer, US charity register", "not_found", f"No American charity called \"{full}\" files with the tax office. Churches, very small groups and charities from other countries don't have to.")
+
+    def clinic():
+        """Hospitals and clinics have a number in the same register as doctors."""
+        full = case["employer"].strip()
+        params = {"version": "2.1", "enumeration_type": "NPI-2", "organization_name": re.sub(r"[^\w &'.-]", "", full)[:60] + "*", "limit": 50, **({"state": state} if state not in ("", "US") else {})}
+        d = got("https://npiregistry.cms.hhs.gov/api/?" + urllib.parse.urlencode(params), timeout=20)
+        if not isinstance(d, dict) or "results" not in d:
+            raise RuntimeError("the service didn't give an answer")
+        rows = {}
+        for r in d["results"]:
+            place = next((a for a in r.get("addresses") or [] if a.get("address_purpose") == "LOCATION"), {})
+            rows.setdefault((str((r.get("basic") or {}).get("organization_name") or "").title(), str(place.get("city") or "").title(), place.get("state")), (r.get("number"), place.get("telephone_number")))
+        if rows:
+            item("Their employer, US health register", "found", f"{plural(len(rows), 'hospital or clinic', 'hospitals and clinics')} with this name" + (f" in {STATE_NAMES.get(state, state)}" if state not in ("", "US") else " in the US") + ". Call the switchboard and ask for them. The number is below.",
+                 [{"label": name, "sub": ", ".join(str(x) for x in (town, st, tel) if x), "url": f"https://npiregistry.cms.hhs.gov/provider-view/{n}"} for (name, town, st), (n, tel) in list(rows.items())[:5]])
+        else:
+            item("Their employer, US health register", "not_found", f"No hospital or clinic called \"{full}\"" + (f" in {STATE_NAMES.get(state, state)}" if state not in ("", "US") else " in the US") + " is in the register. Try its full official name.")
+
     if os.environ.get("BRAVE_KEY"):
         jobs += web_searches(case, item)
+    if len(E.company_key(case.get("employer") or "")) >= 4 and state:
+        if "medical" in kinds:
+            jobs.append(("US health register, employer", clinic))
+        if re.search(r"\b(charit\w*|volunteer\w*|missionar\w*|humanitarian|ngo|non-?profit|relief|foundation|orphan\w*|ministr\w*|mission|red cross|habitat|unicef)\b", f"{job} {case['employer']}", re.I):
+            jobs.append(("US charity register", charity))
     licensed = {"WA": "medical" in kinds, "TX": bool(re.search(TEXAS_TRADES, job))}   # the first lists only health workers, the second only some trades
     if f and l and state in LICENCES and licensed.get(state, bool({"medical", "engineer"} & set(kinds) or re.search(LICENSED_JOBS, job))):
         jobs.append((f"Licence register {state}", licences))
