@@ -1880,7 +1880,7 @@ def main():
         "mrz": check("MRZ", mrz_checks, case),
         "whatsapp": traces.whatsapp(case, wrote, case_dir),
         "known": check("Offline list of what scammers used", offline_ok(traces.on_scam_list), case, wrote, papers, (headers or {}).get("reply_to") or "") or [],
-        "listed": check("SEC list, their contacts", offline_ok(traces.on_sec_list), case, wrote, papers) or [],
+        "listed": (check("SEC list, their contacts", offline_ok(traces.on_sec_list), case, wrote, papers) or []) + (check("French list, their email addresses", offline_ok(traces.on_french_list), case, wrote, papers, (headers or {}).get("reply_to") or "") or []),
     }
     if answer is not None:   # not after a check that broke off
         tidy_sites(case_dir, links)

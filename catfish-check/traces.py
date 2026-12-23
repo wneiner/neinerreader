@@ -347,8 +347,8 @@ def invite(host, url, r, case):
         job = ("Google Play", lambda: google_app(query["id"][0], r))
     elif host in ("paypal.me", "paypal.com") and parts and (host == "paypal.me" or parts[0] == "paypalme"):
         job = ("PayPal page", lambda: paypal(parts[1] if parts[0] == "paypalme" and len(parts) > 1 else parts[0], r, case))
-    elif host == "gofundme.com" and len(parts) > 1 and parts[0] == "f":
-        job = ("GoFundMe page", lambda: gofundme(parts[1], r, case))
+    elif host == "gofundme.com" and "f" in parts[:2] and len(parts) > parts.index("f") + 1:   # some have the language first, /en-gb/f/
+        job = ("GoFundMe page", lambda: gofundme(parts[parts.index("f") + 1], r, case))
     elif (spot := map_pin(host, url)):
         job = ("Map link", lambda: pinned(spot, r, case))
     elif host == "monzo.me" and parts:
@@ -369,6 +369,7 @@ def invite(host, url, r, case):
                 r["signals"].append(E.sig("warn" if home and home not in codes.split() else "info", f"This is a payment page of {who}, which pays out to accounts in {where[0] if len(where) == 1 else ', '.join(where[:-1]) + ' and ' + where[-1]}"
                                                                                                     + (f". They say they live in {the_country(home)}, so ask whose account it is" if home and home not in codes.split() else ""), "place"))
                 r["invite"] = host + path.rstrip("/")
+                r["pays"] = codes if " " not in codes else ""
                 return True
         return False
     r["invite"] = host + urllib.parse.urlsplit(url).path.rstrip("/")
@@ -433,9 +434,9 @@ def titled(url, r, what, nothing):
 
 
 PAY_PAGES = (   # pages to pay somebody on, by services that only serve a few countries
-    (r"(?:[\w-]+\.)?paystack\.(?:com/(?:pay|buy)/|shop/)", "Paystack", "NG GH KE ZA CI"), (r"(?:[\w-]+\.)?flutterwave\.com/(?:pay|donate|store)/", "Flutterwave", "NG GH KE UG TZ ZA RW"), (r"(?:[\w-]+\.)?selar\.(?:co|com)/", "Selar", "NG GH KE UG TZ ZA"),
+    (r"(?:[\w-]+\.)?paystack\.(?:com/(?:pay|buy)/|shop/)", "Paystack", "NG GH KE ZA CI"), (r"(?:[\w-]+\.)?flutterwave\.com/(?:pay|donate|store|v3/hosted/pay)/", "Flutterwave", "NG GH KE UG TZ ZA RW"), (r"(?:[\w-]+\.)?selar\.(?:co|com)/(?!(?:blog|about|pricing|login|register|features|help|support|contact|terms|privacy|explore|discover)\b)\w", "Selar", "NG GH KE UG TZ ZA"),
     (r"(?:razorpay\.me|rzp\.io|pages\.razorpay\.com)/", "Razorpay", "IN"), (r"(?:pm\.link|paymongo\.page)/", "PayMongo", "PH"), (r"send\.monobank\.ua/", "monobank", "UA"), (r"(?:yoomoney\.ru|money\.yandex\.ru)/(?:to|quickpay)", "YooMoney", "RU"),
-    (r"(?:tinkoff\.ru|tbank\.ru)/(?:rm|cf|collectmoney)/", "T-Bank", "RU"), (r"pay\.kaspi\.kz/", "Kaspi", "KZ"), (r"(?:toyyibpay|billplz)\.com/", "toyyibPay or Billplz", "MY"), (r"mpago\.(?:la|li)/|link\.mercadopago\.com", "Mercado Pago", "AR BR CL CO MX PE UY"))
+    (r"(?:tinkoff\.ru|tbank\.ru)/(?:rm|cf|collectmoney)/", "T-Bank", "RU"), (r"pay\.kaspi\.kz/", "Kaspi", "KZ"), (r"(?:toyyibpay|billplz)\.com/\w", "toyyibPay or Billplz", "MY"), (r"mpago\.(?:la|li)/|link\.mercadopago\.com", "Mercado Pago", "AR BR CL CO MX PE UY"))
 
 
 def map_pin(host, url):
@@ -562,11 +563,13 @@ def paypal(name, r, case):
 
 # ---------------------------------------------------------------- sites
 
-NOT_THEIRS = {"mail.com", "protonmail.com", "tuta.com", "tutanota.com", "pm.me", "gmx.fr", "aol.com", "calendly.com", "amf-france.org", "email.pandadoc.net", "fsma.be"}   # named in the lists of France and Belgium for what someone did with them
+NOT_THEIRS = {"mail.com", "protonmail.com", "tuta.com", "tutanota.com", "pm.me", "gmx.fr", "aol.com", "calendly.com", "amf-france.org", "email.pandadoc.net", "fsma.be", "amf.org",
+              "dr.com", "europe.com", "consultant.com", "accountant.com", "financier.com", "lawyer.com", "email.com", "usa.com", "post.com", "engineer.com", "execs.com", "representative.com", "asia.com", "writeme.com", "myself.com", "doctor.com"}   # named in the lists of France and Belgium for what someone did with them. The last ones are given out by mail.com
+AMF = "https://data.opensanctions.org/datasets/latest/fr_illegal_financial_services/entities.ftm.json"   # the regulator's own server drops the connection now and then
 OFFICIAL = (("CERT Polska, Poland's national computer security team", "official-certpl.txt", "https://hole.cert.pl/domains/v2/domains.txt"),
             ("Singapore's financial regulator (MAS)", "official-mas.txt", "https://www.mas.gov.sg/api/v1/ialsearch?wt=json&rows=3000&q=*:*&fl=website_s"),
             ("Switzerland's financial regulator (FINMA)", "official-finma.txt", "https://data.opensanctions.org/datasets/latest/ch_finma_warnings/entities.ftm.json"),
-            ("France's financial regulator (AMF)", "official-france.txt", "https://www.data.gouv.fr/api/1/datasets/listes-noires-des-entites-non-autorisees-a-proposer-des-produits-ou-services-financiers-en-france/"),
+            ("France's financial regulator (AMF)", "official-france-2.txt", AMF),
             ("Belgium's financial regulator (FSMA)", "official-belgium.txt", "https://www.fsma.be/en/warnings/de-companies-operating-unlawfully-in-belgium?page&_format=csv"),
             ("the EU's market authority (ESMA), as a crypto firm without a licence", "official-esma.txt", "https://www.esma.europa.eu/sites/default/files/2024-12/NCASP.csv"),
             ("Malaysia's central bank (BNM), as not licensed there", "official-malaysia-bank.txt", "https://data.opensanctions.org/datasets/latest/my_consumer_alert_list/entities.ftm.json"),
@@ -575,6 +578,7 @@ OFFICIAL = (("CERT Polska, Poland's national computer security team", "official-
             ("Taiwan's police, as a fake investment or betting site", "official-taiwan.txt", "https://opdadm.moi.gov.tw/api/v1/no-auth/resource/api/dataset/033197D4-70F4-45EB-9FB8-6D83532B999A/resource/A00B1802-6A4A-42B4-B842-B66A2D937DAE/download"),
             ("Taiwan's police, as a scam site they had blocked", "official-taiwan-blocked.txt", "https://opdadm.moi.gov.tw/api/v1/no-auth/resource/api/dataset/29E8E643-88ED-4952-B21E-BD42A3B7108C/resource/B2C9BCB7-D254-4D91-B169-908B706A9CD2/download"),
             ("Russia's central bank, as a pyramid scheme or a firm without a licence", "official-russia.txt", "https://www.cbr.ru/inside/warning-list/black-list-json"),
+            ("Lithuania's central bank, as an illegal financial service", "official-lithuania.txt", "https://data.opensanctions.org/datasets/latest/lt_illegal_websites/entities.ftm.json"),
             ("Hong Kong's bank regulator (HKMA), as a fake bank site", "official-hkma.txt", "https://api.hkma.gov.hk/public/bank-svf-info/fraudulent-bank-scams?lang=en&pagesize=1000"))
 FDIC = "https://api.fdic.gov/banks/institutions?filters=ACTIVE:1&fields=NAME,WEBADDR&limit=10000&format=json"
 
@@ -595,14 +599,12 @@ def official_lists(targets):
                 names = [i for i in z.infolist() if i.filename.lower().endswith(".txt") and i.file_size < 50 << 20]
                 body = b"\n".join(z.read(i) for i in names[:3])
         text = body.decode("utf-8", "replace")
-        if text.lstrip().startswith("{") and '"resources"' in text:   # where today's French list is
-            text = E.fetch_list(next(x["url"] for x in json.loads(text)["resources"] if str(x.get("format")).lower() == "csv")).decode("utf-8", "replace")
-        if text.lstrip("\ufeff").startswith(("Title;", '"nom";')):   # the lists of Belgium and France. The second also has email addresses scammers used
+        if text.lstrip("\ufeff").startswith("Title;"):   # the list of Belgium
             found = {h.removeprefix("www.") for h in re.findall(r"(?<![\w.-])(?:[a-z0-9-]+\.)+[a-z]{2,24}(?![\w-])", re.sub(r"[^\s\";,]+@", " ", text.lower()))} - MAJOR_SITES - SHARED_SITES - E.FREE_MAIL - NOT_THEIRS
         elif "ae_website" in text[:600]:   # the EU's list has a column for the address
             found = {h for row in csv.DictReader(io.StringIO(text.lstrip("\ufeff"))) for h in hosts_in(row.get("ae_website"))} - MAJOR_SITES - SHARED_SITES
         elif '"ftm' in text[:400] or '"schema":' in text[:2000]:   # a list by OpenSanctions, one record per line
-            found = {h for line in text.splitlines() if '"website"' in line for x in json.loads(line)["properties"].get("website") or [] for h in hosts_in(x)} - MAJOR_SITES - SHARED_SITES
+            found = {h for line in text.splitlines() if '"website"' in line for x in json.loads(line)["properties"].get("website") or [] for h in hosts_in(x)} - MAJOR_SITES - SHARED_SITES - E.FREE_MAIL - NOT_THEIRS   # the French one has email addresses too
         elif text.lstrip("\ufeff").startswith(("網站名稱", "民國年月")):   # Taiwan: the address is in the second column
             found = {h for row in csv.reader(io.StringIO(text.lstrip("\ufeff"))) if len(row) > 1 for h in hosts_in(row[1])} - MAJOR_SITES - SHARED_SITES
         elif text.lstrip().startswith('{"RC"'):   # Russia: one firm can have many sites
@@ -613,7 +615,7 @@ def official_lists(targets):
             found = {h for x in rows for h in hosts_in(x)} - MAJOR_SITES - SHARED_SITES
         else:
             found = {x.strip().lower() for x in text.splitlines() if re.fullmatch(r"[\w-]+(\.[\w-]+)+", x.strip())}
-        if len(found) < 100:
+        if len(found) < 80:
             raise RuntimeError("the list has a new layout, so it wasn't used")
         return "\n" + "\n".join(sorted(found)) + "\n"
 
@@ -666,6 +668,30 @@ def sec_list():
         return json.dumps(out)
     with open(kept("sec-pause-2.json", "https://data.opensanctions.org/datasets/latest/us_sec_pause/entities.ftm.json", tidy), encoding="utf-8") as f:
         return json.load(f)
+
+
+def french_mail():
+    """The email addresses on the French regulator's list of people who sold loans and investments under false names. Those with "prénom.nom" in them are patterns, not addresses."""
+    def tidy(body):
+        found = {x.strip().lower() for line in body.decode("utf-8", "replace").splitlines() if '"email"' in line for x in json.loads(line)["properties"].get("email") or []}
+        found = {x for x in found if re.fullmatch(r"[\w.+-]+@[\w.-]+\.[a-z]{2,24}", x) and not re.match(r"(?:.*[._-])?(?:pr[ée]nom|nom|initiales?|xx+)(?:[._-].*)?@", x)}
+        if len(found) < 100:
+            raise RuntimeError("the list has a new layout, so it wasn't used")
+        return json.dumps(sorted(found))
+    with open(kept("amf-mail.json", AMF, tidy), encoding="utf-8") as f:
+        return {scamlist.plain_mail(x): x for x in json.load(f)}
+
+
+def on_french_list(case, wrote, papers, reply_to=""):
+    """The same for email addresses that France's regulator warns about."""
+    asked = [(case.get("email"), "their email address"), (reply_to, "the address their email asks replies to")] + [(x, "an email address in the chat") for x in wrote.get("emails", [])] + [(x, f"in the document {d.get('file')}") for d in papers for x in d.get("emails") or []]
+    if not any(x for x, _ in asked):
+        return []
+    listed, out = french_mail(), {}
+    for value, where in asked:
+        if value and scamlist.plain_mail(value) in listed:
+            out.setdefault(scamlist.plain_mail(value), {"value": value, "firm": "", "where": where, "posing": False, "list": "France's financial regulator (AMF)"})
+    return list(out.values())
 
 
 def on_sec_list(case, wrote, papers):
@@ -947,14 +973,16 @@ def on_scam_list(case, wrote, papers, reply_to=""):
     asked += [(reply_to, "email address", "the address their email asks replies to")] if reply_to else []
     asked += [(x, "email address", "in the chat") for x in wrote.get("emails", [])] + [(x, "number", "in the chat") for x in wrote.get("phones", [])]
     asked += [(x, kind, f"in the document {d.get('file')}") for d in papers for kind, key in (("number", "phones"), ("email address", "emails")) for x in d.get(key) or []]
-    out, main = [], {str(case.get("email") or "").lower(), re.sub(r"\D", "", e164(case))}
-    for value, kind, where in asked:
-        if value.lower() in main or kind == "number" and re.sub(r"\D", "", value)[-10:] in {m[-10:] for m in main if m}:
-            continue
-        hit = scamlist.account(value) if kind == "account" else scamlist.contact(value, case.get("region") or "US")
-        if hit and not any(o["value"] == value for o in out):
-            level, text = scamlist.about(hit, kind)
-            out.append({"value": value[:120], "where": where, "level": level, "text": f"{value[:120]} ({where}) {text}", "url": hit["url"]})
+    region = case.get("region") or "US"
+    seen, mine = {}, {scamlist.contact_key(case.get("email")), scamlist.contact_key(e164(case))}
+    for value, kind, where in asked:   # one address in capitals, in the chat and in a document is one thing
+        key = next(iter(scamlist.account_keys(value)), None) if kind == "account" else scamlist.contact_key(value, region)
+        if key and key not in mine and (hit := scamlist.account(value) if kind == "account" else scamlist.contact(value, region)):
+            seen.setdefault(key, (value[:120], kind, hit, []))[3].append(where)
+    out = []
+    for value, kind, hit, places in seen.values():
+        where, (level, text) = " and ".join(list(dict.fromkeys(places))[:2]), scamlist.about(hit, kind)
+        out.append({"value": value, "kind": "account" if kind == "account" else "contact", "where": where, "level": level, "text": f"{value} ({where}) {text}", "url": hit["url"]})
     return out[:20]
 
 

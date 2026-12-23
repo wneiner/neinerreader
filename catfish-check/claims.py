@@ -44,6 +44,16 @@ def offset_of(zone, on=None):
         return None
 
 
+def small_clues(places, home):
+    """{country: its clues} for a country that at least three different kinds of weak clues point to, like the money they count in, a bank account and a phone number. Each has an
+    innocent explanation, and family there explains them all, so together they are a question and not a verdict."""
+    found = {}
+    for p in places:
+        if home and p.get("country") and p["country"] != home:
+            found.setdefault(p["country"], []).append(p)
+    return {c: m for c, m in found.items() if all(p.get("weak") for p in m) and len({p["kind"] for p in m if p.get("kind")}) >= 3}
+
+
 def label(p):
     return f"{p['platform']} @{p['handle']}"
 
@@ -175,9 +185,9 @@ def build(case, enrich, chat, phone, email, images, identity, linked, names, pla
     for shown, members in other.items():   # "Peter L." and "Peter Lindqvist" are one name
         key = next((k for k in merged if names_match(shown, k) is True or names_match(k, shown) is True), shown)
         merged.setdefault(max(key, shown, key=len), merged.pop(key, []) + members)
-    against = [(f"{shown}: {', '.join(independent(m))}" + (". The first name is the same, so it can be a married name" if (married := only_surname_differs(shown, name)) else ""), {"surname"} if married else keys(m)) for shown, m in merged.items()]
+    against = [(f"{shown}: {', '.join(independent(m))}" + (". The first name is the same, so it can be a married name" if (married := only_surname_differs(shown, name)) else ". Only a first name, so it can be a nickname or an English name" if (lone := len(shown.split()) < 2) else ""), {"surname"} if married or lone else keys(m)) for shown, m in merged.items()]
     solid, typed = [x for x in fits if x["source"] in OUTSIDE], [x for x in fits if x["source"] not in OUTSIDE]
-    add("Name", name, [f"Same name: {', '.join(independent(solid))}"] if solid else [], against, [*dict.fromkeys(close), *hints, note], soft=[f"Same name: {', '.join(independent(typed))}. " + ("Scammers do send stolen papers" if any("Passport" in x["source"] for x in typed) else "They typed that in themselves")] if typed else [], serious=any(len(independent(m)) >= 2 and not only_surname_differs(shown, name) for shown, m in merged.items()))
+    add("Name", name, [f"Same name: {', '.join(independent(solid))}"] if solid else [], against, [*dict.fromkeys(close), *hints, note], soft=[f"Same name: {', '.join(independent(typed))}. " + ("Scammers do send stolen papers" if any("Passport" in x["source"] for x in typed) else "They typed that in themselves")] if typed else [], serious=any(len(independent(m)) >= 2 and len(shown.split()) > 1 and not only_surname_differs(shown, name) for shown, m in merged.items()))
 
     # age
     ages = said_ages(chat)
@@ -209,10 +219,10 @@ def build(case, enrich, chat, phone, email, images, identity, linked, names, pla
         weather = (e.get("weather") or {}).get("rows") or [] if isinstance(e.get("weather"), dict) else []
         good, wrong = [r for r in weather if r.get("fits")], [r for r in weather if not r.get("fits")]
         doubt = len(wrong) >= 2 and len(wrong) * 3 > len(weather)   # one odd remark among many is a figure of speech
-        strong = [m for m in other.values() if len(independent([x for x in m if not x.get("weak")])) >= 2]
+        strong, small = [m for m in other.values() if len(independent([x for x in m if not x.get("weak")])) >= 2], {country_name(c) for c in small_clues(places, home)}
         add("Where they live", case.get("location"), ([f"{own}: {', '.join(independent(solid))}"] if solid else []) + ([f"What they wrote about the weather, the sun or holidays, {plural(len(good), 'time')}"] if good else []),
-            [(f"{country}: {', '.join(independent(m))}", keys([x for x in m if not x.get("weak")])) for country, m in other.items() if any(not x.get("weak") for x in m)] + ([f"What they wrote about the weather, the sun or holidays, {plural(len(wrong), 'time')}"] if doubt else []),
-            [f"{country}: {', '.join(independent(m))}. Weak on its own" for country, m in other.items() if all(x.get("weak") for x in m)] + ([f"What they wrote about the weather, the sun or holidays didn't fit {plural(len(wrong), 'time')}"] if wrong and not doubt else []) + [note], serious=bool(strong),
+            [(f"{country}: {', '.join(independent(m))}", keys([x for x in m if not x.get("weak")])) for country, m in other.items() if any(not x.get("weak") for x in m)] + [(f"{country}: {', '.join(independent(m))}. Small clues, but of different kinds", {"small clues"}) for country, m in other.items() if country in small] + ([f"What they wrote about the weather, the sun or holidays, {plural(len(wrong), 'time')}"] if doubt else []),
+            [f"{country}: {', '.join(independent(m))}. Weak on its own" for country, m in other.items() if all(x.get("weak") for x in m) and country not in small] + ([f"What they wrote about the weather, the sun or holidays didn't fit {plural(len(wrong), 'time')}"] if wrong and not doubt else []) + [note], serious=bool(strong),
             soft=([f"{own}: {', '.join(independent(typed))}. They typed that in themselves"] if typed else []) + ([f"{own}: {', '.join(soft)}. Anyone can get those"] if soft else []))
 
     # clock
@@ -260,7 +270,7 @@ def build(case, enrich, chat, phone, email, images, identity, linked, names, pla
         """Where else this number or address turned up: lists of scams, and other cases where they had another name."""
         lines = [(str(i["title"]).split(":")[0] + ": " + str(i.get("detail")).split(". ")[0].rstrip("."), i["level"]) for i in (e.get("story") or {}).get("items") or []
                  if i.get("status") == "found" and i.get("level") in ("bad", "warn") and str(i.get("title")).endswith(what)]
-        lines += [(f"The US warning list of fake firms: {x['firm']} used it", "bad") for x in e.get("listed") or [] if x.get("where") == what]
+        lines += [(f"The warning list of {x['list']}" if x.get("list") else f"The US warning list of fake firms: {x['firm']} used it", "bad") for x in e.get("listed") or [] if x.get("where") == what]
         for l in linked:
             if any(m.get("kind") == kind and m.get("strength") == "strong" for m in l.get("matches") or []):
                 changed = name and l.get("name") and names_match(l["name"], name) is False

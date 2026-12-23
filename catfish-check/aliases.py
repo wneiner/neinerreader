@@ -7,20 +7,26 @@ import re
 from datetime import datetime
 
 import clues
-from common import HOW, TITLES, fold, looks_like_name, name_relation, names_match
+from common import HOW, PARTICLES, TITLES, fold, looks_like_name, name_relation, names_match
 
 # ---------------------------------------------------------------- the name they use for themselves
 
-_NAME = r"([A-Z][a-zA-ZÀ-ž'’-]+(?: (?:(?:de|la|van|von|der|den|al|bin|del|di|da|dos) ){0,2}(?:[A-Z]\.|[A-Z][a-zA-ZÀ-ž'’-]+)){0,3})"
-_ANY_CASE = r"([A-Za-zÀ-ž'’-]+(?: [A-Za-zÀ-ž'’-]+){0,2})"
-SELF = (   # (pattern, whether any word will do as a name because the sentence says that it is one)
-    (re.compile(r"\b[Mm]y (?:(?:full|real|first|legal|birth|given|actual|complete|official|proper) ){0,2}names?(?: is|'s|’s| was)?[: ]+(?:really |actually |just |also )?" + _NAME), True),
-    (re.compile(r"\bmy (?:(?:full|real|first|legal|birth|given|actual|complete|official|proper) ){0,2}name(?: is|'s|’s)[: ]+(?:really |actually |just |also )?" + _ANY_CASE, re.I), False),
-    (re.compile(r"\b(?:[Yy]ou can|[Pp]lease|[Jj]ust|[Ff]riends|[Ff]amily|[Pp]eople|[Ee]veryone|[Ee]verybody|[Tt]hey)(?: all| can| usually)? call me " + _NAME), False),
-    (re.compile(r"(?:\b(?:I'm|I’m|I am|Im|i'm|i am)|^(?:[Hh]i|[Hh]ello|[Hh]ey|[Gg]ood (?:morning|evening|afternoon|day))[^.!?\n]{0,25}[,.! ]+[Tt]his is) " + _NAME + r"(?=\s*(?:[,.!:)]|$|\n| from\b| here\b| by the way\b| btw\b))"), False),
-    (re.compile(r"\b(?:[Ii]t(?:'s|’s| is)|[Tt]his is) " + _NAME + r" (?:here|speaking|again)\b"), False),
-    (re.compile(r"(?:^|\n|[.!,] )(?:[Yy]ours(?: truly| sincerely| always| forever)?|[Ww]ith (?:all my )?love|[Ll]ots of love|[Ss]incerely|[Kk]ind regards|[Bb]est regards|[Rr]egards|[Kk]isses|[Hh]ugs|[Yy]our (?:love|man|husband|wife|king|queen))[ ,!.\n-]+" + _NAME + r"\s*[^\w\s]*\s*$"), False),
+_WORDS = r"([^\W\d_][^\W\d_.'’-]*(?:['’-][^\W\d_]+)*(?:(?:(?<=\W[A-Za-z])\.)? [^\W\d_][^\W\d_.'’-]*(?:['’-][^\W\d_]+)*){0,4})"   # up to five words. How many of them are a name is worked out below
+_KINDS = r"(?:(?:full|real|first|legal|birth|given|actual|complete|official|proper) ){0,2}"
+SELF = (   # (pattern, kind): "says so" when the sentence says that it is a name, "is" for I'm ..., which can be anything, "nick" for what others call them
+    (re.compile(rf"(?<![\"“'‘])\bmy {_KINDS}names?(?: is|'s|’s)?[: ]+(?:really |actually |just |also )?" + _WORDS, re.I), "says so"),
+    (re.compile(r"\b(?:you can|please|just|friends|family|people|everyone|everybody|they)(?: all| can| usually)? call me " + _WORDS, re.I), "nick"),
+    (re.compile(r"\b(?:I'm|I’m|I am|Im) " + _WORDS + r"(?=\s*(?:[,.!:)]|$|\n| from\b| here\b| by the way\b| btw\b))", re.I), "is"),
+    (re.compile(r"^(?:hi|hello|hey|good (?:morning|evening|afternoon|day))[^.!?\n]{0,25}[,.! ]+this is " + _WORDS + r"(?=\s*(?:[.!:)]|$|\n| from\b| here\b))", re.I), "is"),
+    (re.compile(r"\b(?:it(?:'s|’s| is)|this is) " + _WORDS + r" (?:here|speaking|again)\b", re.I), "is"),
+    (re.compile(r"(?:^|\n|[.!,] )(?:yours(?: truly| sincerely| always| forever)?|with (?:all my )?love|lots of love|sincerely|kind regards|best regards|regards|kisses|hugs|your (?:love|man|husband|wife|king|queen))[ ,!.\n-]+" + _WORDS + r"\s*[^\w\s]*\s*$", re.I), "is"),
 )
+FILMS = re.compile(r"\b(?:inigo montoya|forrest gump|slim shady|james bond|maximus decimus|walter hartwell|tyler durden|jack sparrow|groot|spartacus)\b", re.I)   # "My name is ... You killed my father"
+SOMEBODY_ELSE = re.compile(r"\b(?:his|her|their|sister|brother|daughter|son|mother|father|mom|mum|dad|wife|husband|friend|cousin|neighbou?r|assistant|secretary|nurse)\b", re.I)   # "this is Emma, Mark's daughter"
+QUOTED = re.compile(r"(?:\b(?:says?|said|film|movie|song|book|show|quote|character|like)\b[^.!?\n]{0,30}|[\"“‘:] ?)$", re.I)
+# Names that are as often a town, a star sign or a word. After "I'm" they say nothing.
+UNCLEAR = set("""leo aries virgo gemini austin dallas houston paris london jordan brooklyn madison chelsea florence charlotte sydney georgia virginia savannah phoenix denver orlando israel india asia africa america china chad kenya kingston lincoln jackson
+    joy faith hope grace patience precious blessing buddy sonny junior sunny happy angel honey princess prince king duke rich art guy will bill mark? chase hunter trace destiny heaven""".replace("mark?", "").split())
 NOT_NAMES = set("""christian catholic muslim jewish german english french irish american african asian british dutch swedish italian spanish single married divorced widowed happy sorry sure ready home fine free blessed lucky busy bored tired
     frank honest serious glad good great okay ok well back here there now just not so very really still also always never going from in at on the a an your my his her baby honey angel dear darling love babe king queen prince princess daddy mommy maybe crazy
     tomorrow later soon asap when if anytime whenever anything whatever sir madam doctor dr captain sergeant general colonel engineer nurse soldier army military god jesus christ lord sunday monday tuesday wednesday thursday friday saturday
@@ -28,42 +34,73 @@ NOT_NAMES = set("""christian catholic muslim jewish german english french irish 
     i whats nice who have is was he she we you they are am had has do did special important beautiful common unique unusual weird funny hard difficult easy spelled pronounced kinda actually unknown private secret taken""".split())
 
 
+NOT_NAMES |= set("""polish greek ukrainian russian turkish indian chinese japanese korean arabic arab hebrew latin romanian hungarian czech slovak croatian serbian bulgarian portuguese brazilian mexican colombian cuban nigerian ghanaian kenyan ethiopian egyptian moroccan
+    lebanese syrian iranian persian iraqi pakistani bangladeshi vietnamese thai filipino indonesian malaysian norwegian danish finnish icelandic scottish welsh australian canadian scandinavian european celtic gaelic slavic
+    gay lesbian bi bisexual trans straight queer dom chef mormon lutheran buddhist hindu royal lonely mad pro
+    lol haha hehe thanks thank pleased lovely living been love looking working new please yes no yeah hey hello hi trying bond nobody somebody someone anybody nothing something""".split())
 RANKS = {"captain", "sergeant", "sgt", "general", "gen", "colonel", "col", "major", "lieutenant", "lt", "doctor", "dr", "engineer", "engr", "nurse", "officer", "commander", "pastor", "reverend", "mr", "mrs", "miss", "ms", "sir", "prince", "princess"}
 
 
+def _name_in(words, after, kind):
+    """The name at the start of these words, or "". after is what comes next in the sentence. "Peter Lindqvist and" is a full name, "Peter Thanks for" is not."""
+    table = clues.names()
+    while len(words) > 1 and fold(words[0]).strip(".") in RANKS:   # "I'm Captain James Miller"
+        words = words[1:]
+    first = fold(words[0]).strip(".'") if words else ""
+    known = first in table["first"]
+    if len(first) < 2 or first in NOT_NAMES or first.endswith("'s") or kind != "says so" and (not known or not words[0][0].isupper() or first in UNCLEAR and len(words) < 2):
+        return ""
+    if not known and not words[0][0].isupper():   # "my name is complicated"
+        return ""
+    keep = [words[0]]
+    closed = not re.match(r"\s*[^\W\d_]", after)
+    if kind == "says so" and closed and 1 < len(words) <= 4 and all(w[0].isupper() and (fold(w).strip(".'") not in NOT_NAMES or not "".join(words).isascii()) and not fold(w).endswith("'s") for w in words):
+        return " ".join(words).strip(" .'-")   # "My name is Nguyễn Văn An."
+    for k, w in enumerate(words[1:], 1):
+        plain, nxt = fold(w).strip(".'"), words[k + 1] if k + 1 < len(words) else ""
+        after_small = next((x for x in words[k + 1:] if fold(x).strip(".'") not in PARTICLES), "")
+        if plain in PARTICLES and after_small[:1].isupper() or re.fullmatch(r"[A-Z]\.?", w) and w != "I":
+            keep.append(w)
+            continue
+        listed = plain in table["last"] or plain in table["first"]
+        ends = k + 1 == len(words) and closed or fold(nxt) in ("and", "but", "from", "i") or k + 1 == len(words) and re.match(r"\s*(?:and|but|from|i)\b", after, re.I)
+        if plain in NOT_NAMES or plain.endswith("'s") or not (w[0].isupper() and (listed or ends) or not words[0][0].isupper() and listed and len(plain) > 3 and ends):
+            break
+        keep.append(w)
+    while len(keep) > 1 and fold(keep[-1]).strip(".") in PARTICLES:
+        keep.pop()
+    if kind == "is" and len(keep) < len(words) and fold(words[len(keep)]) not in ("from", "here", "by", "btw", "again"):   # "I'm Austin based"
+        return ""
+    return " ".join(w if w[0].isupper() or fold(w) in PARTICLES else w.title() for w in keep).strip(" .'-")
+
+
 def self_names(theirs, stamp):
-    """[{"name", "text", "at", "n"}] for each name they gave themselves in the chat, the first time they did."""
-    first_names, found = clues.names()["first"], {}
+    """[{"name", "text", "at", "n", "nick"}] for each name they gave themselves in the chat, the first time they did. nick marks what others call them, which can be anything."""
+    found = {}
     for i, m in theirs:
-        text = m["text"][:4000]
-        for rx, says_so in SELF:
+        text = m["text"][:4000].replace("’", "'")
+        for rx, kind in SELF:
             for hit in rx.finditer(text):
-                loose = rx is SELF[1][0]   # typed without care for capitals: only as far as the words can be names
-                words = hit.group(1).replace("’", "'").split()
-                while len(words) > 1 and fold(words[0]).strip(".") in RANKS:   # "I'm Captain James Miller"
-                    words.pop(0)
-                while words and fold(words[-1]) in NOT_NAMES:   # "my name is Mark and", "I'm David From"
-                    words.pop()
-                words = words[:next((k for k, w in enumerate(words) if fold(w) in NOT_NAMES), len(words))]
-                if not words or len(words[0]) < 2 or (fold(words[0]).strip("'") not in first_names and not (says_so and looks_like_name(" ".join(words)))):
+                if QUOTED.search(text[:hit.start()]) or kind == "is" and re.match(r"(?:.*\b)?(?:this is|it'?s|it is)\b", hit.group(0), re.I | re.S) and SOMEBODY_ELSE.search(text):
                     continue
-                if loose:
-                    last = clues.names()["last"]
-                    words = [w.title() for w in words[:1] + [w for w in words[1:2] if fold(w) in last and len(w) > 2 and fold(w) not in ("but", "you", "her", "him")]]
-                name = " ".join(words).strip(" .'-")
-                if looks_like_name(name) and not any(fold(k) == fold(name) for k in found):
-                    found[name] = {"name": name, "text": clues.quote(text, hit, 30), "at": stamp(m), "n": i + 1}
+                name = _name_in(hit.group(1).split(), text[hit.end(1):], kind)
+                if name and looks_like_name(name) and not FILMS.search(name) and not any(fold(k) == fold(name) for k in found):
+                    found[name] = {"name": name, "text": clues.quote(text, hit, 30), "at": stamp(m), "n": i + 1, "nick": kind == "nick", "aside": kind == "is"}
     return list(found.values())[:12]
 
 
 def compare_said(said, claimed):
     """Signals when the names they used for themselves don't fit together, or don't fit the one you were given."""
-    out = []
+    out, said = [], [x for x in said if not x.get("nick")]
     shown = lambda x: f"\"{x['name']}\"" + (f" ({x['at']})" if x.get("at") else "")   # noqa: E731
     for x in said:
         verdict, how = name_relation(x["name"], claimed) if claimed else (None, "")
-        if verdict is False:
-            out.append({"level": "warn", "tag": "name", "text": f"In the chat they called themselves {shown(x)}, but the name you were given is {claimed}." + (" The first name is the same, so ask about the surname" if how == "surname" else " A joke or a nickname explains it, so read the message")})
+        first = fold(claimed.split()[0]) if claimed else ""
+        if verdict is False and x.get("aside") and first and re.search(rf"\b{re.escape(first)}\b", fold(x["text"])):   # "this is Emma. Mark is sleeping"
+            x["else"] = True
+            out.append({"level": "info", "text": f"Somebody wrote \"{x['text']}\"" + (f" ({x['at']})" if x.get("at") else "") + ", so perhaps another person had the phone. Ask about it"})
+        elif verdict is False:
+            out.append({"level": "warn", "tag": "name", "text": f"In the chat they called themselves {shown(x)}, but the name you were given is {claimed}." + (" The first name is the same, so ask about the surname" if how == "surname" else " A nickname, a second first name or an English name explains it, so read the message and ask")})
     if not out:
         for i, a in enumerate(said):
             b = next((b for b in said[i + 1:] if name_relation(a["name"], b["name"])[0] is False), None)
@@ -94,10 +131,39 @@ def inside(text):
     return (f"{first} {last}".title(), sure) if sure or guess else ("", False)
 
 
+TRADES = set("""academy accounting agency apparel appliances architects art arts auto autos automotive bakery balloons banking bar barber barbers barbershop beauty benz bikes bistro bookings booking books boutique boutiques brands bridal builders building burger burgers
+    cab cabs cafe cakes calendar candles care cars carpet carpets cars cash catering center centre ceramics chocolates church clean cleaners cleaning clinic closet clothes clothing club coaching coffee collection company computers concierge confirmation construction consultancy
+    consultant consulting contractor contractors cosmetics couture crafts creations creative creatives crypto cuisine customer cuts dance deals decor delivery deliveries deli dental dentist dentistry department design designer designs desk detailing diamonds digital diner direct
+    donuts driving drycleaning education electric electrical electronics email engineering entertainment estate estates events exchange exports fabrics family farm farms fashion fashions finance financial fitness flooring florist flowers foods foto fotografie freight fruit funeral
+    furniture gallery games garage garden gardens gifts glam glass global gold graphics grill grocery grooming gym hair haircare hairdresser handmade handyman hardware health healthcare holidays home homes hotel hotels housekeeping imports info innovations insurance interiors
+    invitation it jewellers jewellery jewelry juice kennels kitchen kitchens lab laboratory landscaping lash lashes laundry leather legal lighting limo limousine lingerie loans logistics lounge luxury mail maintenance management manager market marketing marketplace massage
+    mechanic media medical meals mexicano mobile mobiles motors movers moving music nail nails news newsletter nursery office online optical optics organic organics outlet painting paints paper parties party pastries paving peach performance perfume perfumes pets petshop pharmacy
+    phones photo photobooth photography photos physio pictures pizza pizzeria planner planning plumbing pools press print printing printers prints productions products properties property quilts radio realtor realty records recovery recruiting recruitment removals rental rentals repair
+    repairs restaurant resort roofing rugs sales salon salons sandwiches school scrubs security sender service services shoes shop shoppe shopping sign signs skincare smile snacks soap soaps software solar solution solutions spa sport sports staff staffing stationery stitch storage
+    store stores studio studios style styles styling support supplies supply sweets system systems tailor tailoring tailors tattoo tattoos taxi taxis tea team tech technologies technology textiles therapy tickets tires tours towing toys trade traders trading trainer training transport transportation
+    travel travels treats trucking tutoring tutor upholstery valet vape veterinary videos videography village vintage wallpaper warehouse watches web wedding weddings welding wellness wholesale wigs windows wines wood woodwork works workshop yoga
+    account alert alerts notification notifications noreply notice update updates verification invoice billing payment payments reminder admin administrator webmaster newsletters info contact helpdesk reservations reception headquarters embassy command unit
+    boutique rabbit crystal clean mom mum dad daddy mommy mama papa grandma grandpa auntie uncle hubby wifey boy girl guy man woman lady kids baby""".split())
+
+
+def no_person(name):
+    """Whether a name on a message or a business account is that of a shop, a service or a team: "Lily Boutique", "Google Calendar", "Riverside Dental"."""
+    words = [fold(w).strip(".,'") for w in re.split(r"[\s/&|-]+", str(name or "")) if w]
+    odd = lambda w: len(w) > 6 and re.search(r"(?:ing|tion|tions|ment|ments|ology|wear|ware|shop|store|works)$", w) and w not in clues.names()["last"] and w not in clues.names()["first"]   # noqa: E731
+    return bool(clues.NO_PERSON.search(str(name or "")) or words and words[0] == "the" or any(w in TRADES and (k or len(words) == 1) or odd(w) for k, w in enumerate(words)))
+
+
 def person(name):
-    """Whether a name on a business account can be a person's: "Mark Webb", not "World Health Organization"."""
-    words = str(name or "").split()
-    return bool(looks_like_name(name) and 1 <= len(words) <= 4 and fold(words[0]) in clues.names()["first"] and fold(words[0]) not in NOT_NAMES and not clues.NO_PERSON.search(name))
+    """How sure it is that a name on a business account is a person's: "sure" for Mark Webb, "maybe" for one word or a surname that isn't on the list, "" for a shop or an organisation."""
+    words = [w for w in str(name or "").split() if fold(w).strip(".,") not in TITLES | {"jr", "sr", "ii", "iii", "md", "phd"}]
+    if not looks_like_name(name) or not 1 <= len(words) <= 4 or no_person(name):
+        return ""
+    table, first, last = clues.names(), fold(words[0]).strip(".,'"), fold(words[-1]).strip(".,'")
+    if first not in table["first"]:
+        return ""
+    if len(words) > 1 and (last in table["last"] or re.fullmatch(r"[A-Z]\.?", words[-1])):
+        return "sure"
+    return "" if first in NOT_NAMES or len(words) > 1 and first in UNCLEAR else "maybe"
 
 
 # ---------------------------------------------------------------- what an account was called before
@@ -108,8 +174,10 @@ def renamed(site, u, earlier, claimed, usernames=True):
     if not was:
         return None
     if usernames:
+        was = list({n.lower(): (n, t) for n, t in reversed(was)}.values())[::-1]   # going back to an old name and forth again adds none
         shown = ", ".join(f"@{n}" + (f" (until {t})" if t else "") for n, t in was[:4]) + (f" and {len(was) - 4} more" if len(was) > 4 else "")
-        return ("warn" if len(was) >= 3 else "info", f"The {site} account @{u} was called {shown} before. People do rename accounts, but accounts that are sold or taken over change their name too")
+        root = lambda n: re.sub(r"[\W_]", "", re.sub(r"^www\.", "", n.lower()).split(".")[0])   # noqa: E731  markwebb.com and markwebb.dev
+        return ("warn" if len({root(n) for n, _ in was} - {root(u)}) >= 3 else "info", f"The {site} account @{u} was called {shown} before. People do rename accounts, but accounts that are sold or taken over change their name too")
     other = [(n, t) for n, t in was if len(n.split()) >= 2 and looks_like_name(n) and fold(n.split()[0]) in clues.names()["first"] and claimed and names_match(n, claimed) is False]
     if other:
         return "info", f"The {site} account @{u} was shown as \"{other[0][0]}\"" + (f" until {other[0][1]}" if other[0][1] else "") + " before. Names on this site are often made up"
@@ -117,6 +185,16 @@ def renamed(site, u, earlier, claimed, usernames=True):
 
 
 # ---------------------------------------------------------------- what changed since the last check
+
+DATING = {"Tinder", "Bumble", "Hinge", "OkCupid", "Badoo", "Plenty of Fish", "Match", "Lovoo", "Taimi", "Grindr", "Feeld"}   # people close those when they met somebody
+
+
+def another(x, y, shop=False):
+    """Whether a new name is somebody else's. A nickname, a joke for the holidays, a short form or a marriage isn't."""
+    x, y = (re.sub(r"\s*[|(@/•·~].*$", "", n).strip() for n in (x, y))
+    verdict, how = name_relation(x, y) if x and y else (None, "")
+    return verdict is False and how != "surname" and (len(x.split()) > 1 or shop) and len(y.split()) > 1
+
 
 def changes(old, new, today):
     """What is different on their accounts since the last run: [{"on", "since", "level", "text", "platform", "handle", "url"}]. Only answers count: an account whose
@@ -135,13 +213,12 @@ def changes(old, new, today):
             continue
         if b is None:
             if f"{a.get('platform')} @{a.get('handle')}".lower() in fine:
-                add(a, "warn", f"{who} is gone since your check on {since}. It was closed, renamed or banned" if since else f"{who} is gone. It was closed, renamed or banned")
+                add(a, "info" if a.get("platform") in DATING else "warn", f"{who} is gone since your check on {since}. It was closed, renamed or banned" if since else f"{who} is gone. It was closed, renamed or banned")
             continue
         for field, what in (("name", "the name"), ("place", "the place")):
             x, y = str(a.get(field) or "").strip(), str(b.get(field) or "").strip()
             if x and y and fold(x) != fold(y):
-                same = field == "name" and names_match(x, y) is True
-                add(b, "info" if same or field == "place" else "warn", f"{who} changed {what} from \"{x}\" to \"{y}\" since your check on {since}")
+                add(b, "warn" if field == "name" and another(x, y) else "info", f"{who} changed {what} from \"{x}\" to \"{y}\" since your check on {since}")
         x, y = a.get("age"), b.get("age")
         if isinstance(x, int) and isinstance(y, int) and not 0 <= y - x <= 1 + max(0, (datetime.fromisoformat(today) - datetime.fromisoformat(since)).days // 365 if since else 0):
             add(b, "warn", f"{who} changed the age from {x} to {y} since your check on {since}")
@@ -149,7 +226,7 @@ def changes(old, new, today):
     for w in new.get("whatsapp") or []:
         x, y = whats.get(w.get("number")), str(w.get("name") or "")
         if x and y and fold(x) != fold(y):
-            add({"platform": "WhatsApp", "handle": w["number"], "url": ""}, "info" if names_match(x, y) is True else "warn", f"The WhatsApp account of {w['number']} changed its name from \"{x}\" to \"{y}\" since your check on {since}")
+            add({"platform": "WhatsApp", "handle": w["number"], "url": ""}, "warn" if another(x, y, shop=True) else "info", f"The WhatsApp account of {w['number']} changed its name from \"{x}\" to \"{y}\" since your check on {since}")
     return out
 
 

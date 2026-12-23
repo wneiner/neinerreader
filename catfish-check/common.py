@@ -75,27 +75,31 @@ TITLES = {"dr", "mr", "mrs", "ms", "miss", "prof", "sir", "engr", "eng", "capt",
           "jr", "sr", "ii", "iii", "iv", "md", "phd", "esq"}
 
 _SHORT = (   # the name on papers first
-    "michael mike mikey mick", "robert rob bob bobby", "william will bill billy liam", "james jim jimmy jamie", "john jack johnny jon jonathan",
+    "michael mike mikey mick micky", "robert rob bob bobby", "william will bill billy liam", "james jim jimmy jamie", "john jack johnny jon jonathan",
     "richard rick rich dick ricky", "thomas tom tommy", "charles charlie chuck", "joseph joe joey", "daniel dan danny", "matthew matt",
     "anthony tony", "christopher chris", "steven stephen steve", "andrew andy drew", "edward ed eddie ted", "benjamin ben", "samuel sam",
-    "alexander alex", "nicholas nick", "gregory greg", "kenneth ken", "david dave", "patrick pat paddy", "timothy tim", "joshua josh",
+    "alexander alex aleksandr oleksandr alejandro alessandro alexandre sasha sandro alec", "nicholas nick", "gregory greg", "kenneth ken", "david dave", "patrick pat paddy", "timothy tim", "joshua josh",
     "lawrence larry", "gerald jerry gerry", "jeffrey jeff geoffrey geoff", "ronald ron ronnie", "donald don donnie", "francis frank", "frederick fred freddie", "philip phil", "raymond ray", "nathaniel nate nathan nat", "terrence terry terence", "henry harry hank", "walter walt", "leonard leo len lenny",
     "douglas doug", "bradley brad", "peter pete", "stanley stan", "vincent vince vinny", "eugene gene", "albert al bert", "alfred al fred alfie", "arthur art", "harold hal harry", "theodore ted teddy theo", "oliver ollie", "gabriel gabe", "calvin cal", "clifford cliff", "russell russ", "maxwell max", "dominic dom",
     "stephanie steph", "cynthia cindy", "kimberly kim", "amanda mandy", "barbara barb barbie", "sandra sandy", "pamela pam", "jacqueline jackie", "theresa teresa terry tess", "valerie val", "veronica ronnie vero", "melissa mel missy", "michelle shelly", "gabrielle gabby", "isabella bella izzy", "caroline carrie", "cassandra cassie",
     "angela angie", "judith judy", "dorothy dot dottie", "penelope penny", "josephine josie jo", "charlotte charlie lottie", "eleanor ellie nell", "olivia liv livvy", "madeline maddie",
     "elizabeth liz beth eliza lizzy betty", "katherine catherine kate katie kathy cathy", "jennifer jen jenny", "margaret maggie meg peggy",
-    "rebecca becky", "susan sue suzanne", "patricia pat patty trish", "jessica jess", "samantha sam", "alexandra alex", "deborah debbie deb",
-    "victoria vicky tori", "christina christine chris tina", "chukwuemeka emeka", "abigail abby", "natalie nat", "jacob jake", "zachary zach")
+    "rebecca becky", "susan sue suzanne", "patricia pat patty trish", "jessica jess", "samantha sam", "alexandra alex aleksandra sasha ola", "deborah debbie deb",
+    "victoria vicky tori", "christina christine chris tina", "chukwuemeka emeka", "abigail abby", "natalie nat", "jacob jake", "zachary zach",
+    "jose pepe", "francisco paco pancho fran", "ignacio nacho", "enrique kike quique", "eduardo edu lalo", "roberto beto", "alberto beto", "fernando nando", "manuel manolo manu", "guadalupe lupe", "dolores lola", "rosario charo", "antonio tony toni toño", "sebastian seb basti", "maximilian max",
+    "giuseppe beppe", "luigi gigi", "johannes hannes", "friedrich fritz", "heinrich heinz", "wilhelm willi", "nikolaos nick nikos", "ioannis yannis yiannis giannis john", "georgios george giorgos yorgos", "konstantinos kostas costas", "dimitrios dimitris jimmy", "eleni lena helen",
+    "dmitry dima dmitri dmytro", "mikhail misha mykhailo", "vladimir vova volodya vlad volodymyr", "nikolai kolya nikolay", "ivan vanya", "ekaterina katya katia yekaterina kateryna", "anastasia nastya", "natalia natasha nataliya", "tatiana tanya", "maria masha", "daria dasha", "svetlana sveta", "yuri yura", "evgeny zhenya evgenia yevgeny",
+    "wojciech wojtek", "katarzyna kasia", "malgorzata gosia", "tomasz tomek", "krzysztof krzys krzysiek", "agnieszka aga", "olusegun segun", "oluwaseun seun", "babatunde tunde", "oluwadamilola dami damilola", "chidiebere chidi", "chinedu nedu", "mohammed mo", "rajesh raj", "siddharth sid", "harpreet harry")
 NICKNAMES = [set(g.split()) for g in _SHORT]
 _SPELLINGS = (   # one name, written in different ways. Names that only sound foreign to each other, like Juan and John, aren't here: they can be two people
-    "john jon", "sean shawn shaun shane", "stephen steven stefan", "brian bryan bryon", "alan allan allen", "aaron aron arron", "anne ann", "katherine catherine kathryn katharine kathrin cathryn", "lewis louis luis", "lawrence laurence",
+    "john jon", "sean shawn shaun", "stephen steven stefan", "brian bryan bryon", "alan allan allen", "aaron aron arron", "anne ann", "katherine catherine kathryn katharine kathrin cathryn", "lewis louis luis", "lawrence laurence",
     "mohammed muhammad mohamed mohammad muhammed mohamad mohd", "ahmed ahmad achmed", "hussein hussain husain hossein", "yusuf youssef yousef yusof", "abdullah abdallah abdulla", "aisha ayesha aicha", "fatima fatimah fatma", "hassan hasan", "omar umar", "osman usman uthman", "khalid khaled",
     "alexander aleksandr oleksandr alexandr aleksander alexandre", "alexandra aleksandra oleksandra", "alexei alexey aleksei oleksiy", "sergei sergey serhiy", "dmitry dmitri dmytro", "yulia julia iuliia yuliya", "yuri yury iurii", "evgeny evgeni yevgeny", "ekaterina yekaterina", "elena yelena olena",
     "natalia natalya nataliya", "tatiana tatyana tetiana", "volodymyr vladimir", "mykola nikolai nikolay", "andriy andrei andrey", "maksim maxim maksym", "olga olha", "svetlana svitlana", "anastasia anastasiya", "daria darya", "xenia ksenia kseniya", "sofia sophia sofiya",
     "lindsey lindsay lyndsey", "tracy tracey", "jeffrey jeffery geoffrey", "jerome gerome", "gregory gregor", "zachary zackary zachery", "nicholas nicolas nickolas", "frederick fredrick frederic", "raymond raymund", "rodney rodnie", "russell russel", "terrence terence terrance",
-    "michele michelle", "rachel rachael", "rebecca rebekah", "deborah debra debora", "megan meghan meagan", "kristen kristin kirsten", "christine kristine", "christina kristina", "christopher kristopher", "isabel isabelle ysabel isobel", "caroline carolyn", "teresa theresa", "elisabeth elizabeth",
-    "ashley ashleigh", "haley hailey hayley", "kaitlyn caitlin katelyn", "jasmine jazmin yasmin", "madeline madeleine madelyn", "margaret margret margarete", "joanne joann joanna", "adrian adrien", "leonid leonyd", "matthew mathew", "philip philippe phillip", "tobias tobiah", "vincent vincente",
-    "emmanuel emanuel", "nathaniel nathanael", "samuel samuell", "gabriel gabriele", "marcus markus", "oscar oskar", "victor viktor", "hector hektor", "conor connor", "neil neal niall", "graham graeme grahame", "stewart stuart", "leslie lesley", "jaime jamie", "bjorn bjoern", "soren soeren")
+    "michele michelle", "michael micheal mikael", "lakshmi laxmi", "abubakar abubakr", "olusegun olushegun", "rachel rachael", "rebecca rebekah", "deborah debra debora", "megan meghan meagan", "kristen kristin kirsten", "christine kristine", "christina kristina", "christopher kristopher", "isabel isabelle ysabel isobel", "caroline carolyn", "teresa theresa", "elisabeth elizabeth",
+    "ashley ashleigh", "haley hailey hayley", "kaitlyn caitlin katelyn", "jasmine jazmin yasmin", "madeline madeleine madelyn", "margaret margret margarete", "joanne joann", "adrian adrien", "leonid leonyd", "matthew mathew", "philip philippe phillip", "tobias tobiah", "vincent vincente",
+    "emmanuel emanuel", "nathaniel nathanael", "samuel samuell", "gabriel gabriele", "marcus markus", "oscar oskar", "victor viktor", "hector hektor", "conor connor", "neil neal niall", "graham graeme grahame", "stewart stuart", "leslie lesley", "bjorn bjoern", "soren soeren")
 SPELLINGS = [set(g.split()) for g in _SPELLINGS]
 NOT_THE_SAME = [set(p.split()) for p in ("mary marie", "maria mariah", "casey cassie", "kasey cassie", "carey carrie", "cary carrie", "joan joann", "gary gari", "marian maryann")]   # sound alike, but are names of their own
 
@@ -115,7 +119,7 @@ MAJOR_SITES = {"instagram.com", "facebook.com", "fb.com", "twitter.com", "x.com"
 
 # Links that hide where they go.
 SHORTENERS = {"bit.ly", "tinyurl.com", "t.co", "goo.gl", "maps.app.goo.gl", "ow.ly", "is.gd", "buff.ly", "rebrand.ly", "cutt.ly",
-              "shorturl.at", "rb.gy", "t.ly", "tiny.cc", "lnkd.in", "s.id", "v.gd", "bitly.com", "tr.ee", "linktr.ee", "amzn.to", "tiny.one", "shorturl.gg"}
+              "shorturl.at", "rb.gy", "t.ly", "tiny.cc", "lnkd.in", "s.id", "v.gd", "bitly.com", "tr.ee", "linktr.ee", "amzn.to", "tiny.one", "shorturl.gg", "gofund.me"}
 
 # Shops, forms and pages that anyone can open under one address. A scam page there says nothing about the site itself.
 SHARED_SITES = {"gumroad.com", "medium.com", "notion.so", "linktr.ee", "ko-fi.com", "patreon.com", "etsy.com", "ebay.com", "eventbrite.com", "calendly.com",
@@ -123,9 +127,12 @@ SHARED_SITES = {"gumroad.com", "medium.com", "notion.so", "linktr.ee", "ko-fi.co
                 "surveymonkey.com", "docs.google.com", "drive.google.com", "forms.gle", "bing.com", "storage.googleapis.com", "about.me", "wix.com", "canva.com", "airtable.com", "beacons.ai"}
 
 
+_BARE = str.maketrans({"ß": "ss", "ø": "o", "æ": "ae", "œ": "oe", "ł": "l", "ı": "i", "ð": "d", "đ": "d", "þ": "th", "ŋ": "ng", "ə": "a", "ħ": "h"})   # letters that aren't a plain one with a mark on it
+
+
 def fold(s):
-    """Lowercase ASCII skeleton, so José matches JOSE and Müller matches MUELLER."""
-    s = (s or "").lower().replace("ß", "ss")
+    """Lowercase ASCII skeleton, so José matches JOSE, Müller matches MUELLER and Søren matches Soren."""
+    s = (s or "").lower().translate(_BARE)
     return "".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c))
 
 
@@ -186,10 +193,12 @@ def _sound(s):
     return s.title()
 
 
+@functools.lru_cache(maxsize=20000)
 def _plain_spelling(word):
     """What stays the same when a name is written down by ear: Smith and Smyth, Erik and Eric, MacDonald and McDonald, Müller and Mueller."""
     w = re.sub(r"^mac(?=[bcdfghjklmnpqrstvwz])", "mc", word)
-    for a, b in ((r"(?<=[aou])e(?=[b-df-hj-np-tv-xz])", ""), (r"ah$", "a"), ("ph", "f"), ("ck", "k"), (r"c(?=[aoulrt]|$)", "k"), ("kh", "h"), (r"th", "t"), ("z", "s"), ("y", "i"), (r"(?<=[a-z]{3})(?:ie|ey|ei|ii)$", "i"), (r"(.)\1+", r"\1")):
+    for a, b in ((r"(?<=[aou])e(?=[b-df-hj-np-tv-xz])", ""), (r"ah$", "a"), ("ph", "f"), ("ck", "k"), (r"c(?=[aoulrt]|$)", "k"), (r"th", "t"), ("z", "s"), ("y", "i"), (r"(?<=[a-z]{3})(?:ie|ey|ei|ii)$", "i"), (r"([b-df-hj-np-tv-z])\1+", r"\1"),
+                 (r"(?<=[a-z]{3})(ov|ev)a$", r"\1"), (r"(?<=[a-z]{2})(sk)(?:a|i|ii|ai|aia)$", r"\1"), (r"poulou$", "poulos")):   # a woman's form of a Slavic or Greek surname
         w = re.sub(a, b, w)
     return w
 
@@ -202,6 +211,7 @@ def one_letter_off(a, b):
     return a[i + 1:] == b[i + 1:] or a[i + 1:] == b[i:] or a[i:] == b[i + 1:] or (a[i:i + 2] == b[i:i + 2][::-1] and a[i + 2:] == b[i + 2:])
 
 
+@functools.lru_cache(maxsize=20000)
 def _same_word(a, b, short=4):
     """3 for the same word, 2 for another way to write it, 1 when a single letter is off, 0 for another word. In first names one letter makes another name (Mary, Mark), so those need six letters."""
     if a == b:
@@ -209,6 +219,20 @@ def _same_word(a, b, short=4):
     if (_plain_spelling(a) == _plain_spelling(b) and {a, b} not in NOT_THE_SAME) or any(a in g and b in g for g in SPELLINGS):
         return 2
     return 1 if min(len(a), len(b)) >= short and a[0] == b[0] and one_letter_off(a, b) else 0
+
+
+@functools.lru_cache(maxsize=20000)
+def _nickname(a, b):
+    """Whether one first name is a short form of the other, also when the long one is spelled in another way (Mike, Micheal)."""
+    a, b = {a, _plain_spelling(a)}, {b, _plain_spelling(b)}
+    return any(a & n and b & n for n in _wide_nicknames())
+
+
+@functools.lru_cache(maxsize=1)
+def _wide_nicknames():
+    """Every group of short forms, with the other ways to spell each of its names."""
+    wide = [g | {w for s in SPELLINGS if s & g for w in s} for g in NICKNAMES]
+    return [g | {_plain_spelling(w) for w in g} for g in wide]
 
 
 def names_match(found, claimed):
@@ -235,7 +259,6 @@ def _relation(found, claimed):
     wf, wc = _words(found), _words(claimed)
     if not wf or not wc:
         return None, ""
-    nick = lambda a, b: any(a in n and b in n for n in NICKNAMES)   # noqa: E731
     if len(wf) != len(wc) and "".join(wf) == "".join(wc):   # Robinwalker, as a username that stands in for a name
         return True, "spelling"
     if len(wf) == 1 or len(wc) == 1:
@@ -243,15 +266,20 @@ def _relation(found, claimed):
         best = max(_same_word(a, b, 6) for a in wf for b in wc)
         if best >= 2:
             return True, "spelling" if best == 2 else "same" if len(wf) == len(wc) else "part"
-        if nick(wf[0], wc[0]):   # "Mike" and Michael Brown
+        if _nickname(wf[0], wc[0]):   # "Mike" and Michael Brown
             return True, "short"
         if best == 1:
             return None, "typo"
         close = len(wf[0]) >= 3 and len(wc[0]) >= 3 and wf[0][:3] == wc[0][:3] and abs(len(wf[0]) - len(wc[0])) > 1   # Thibs may be short for Thibault
         return (None, "short?") if close else (False, "other")
-    if "".join(sorted(wf)) == "".join(sorted(wc)) or "".join(wf) in {"".join(wc), "".join(wc[1:] + wc[:1]), "".join(wc[-1:] + wc[:-1])}:
-        return True, "same" if sorted(wf) == sorted(wc) else "spelling"   # Xiao Ming Li, Li Xiaoming
-    # Pair every word of one name with the word of the other it resembles most.
+    if sorted(wf) == sorted(wc):
+        return True, "same"
+    ways = lambda w: {"".join(w), "".join(w[1:] + w[:1]), "".join(w[-1:] + w[:-1])}   # noqa: E731
+    if ways(wf) & ways(wc):
+        return True, "spelling"   # Xiao Ming Li, Li Xiaoming
+    # Pair every word of one name with the word of the other it resembles most. "de la" and "van der" are in too many names to say anything.
+    small = PARTICLES | {"thi"}
+    wf, wc = [w for k, w in enumerate(wf) if not k or w not in small], [w for k, w in enumerate(wc) if not k or w not in small]   # Al Green, Van Nguyen: there it is the first name
     pairs, left = [], list(wf)
     for level in (3, 2, 1):
         for b in [w for w in wc if w not in {p[1] for p in pairs}]:
@@ -259,9 +287,13 @@ def _relation(found, claimed):
             if a:
                 pairs.append((a, b, level))
                 left.remove(a)
-    sure = [p for p in pairs if p[2] >= 2]
+    sure, typo = [p for p in pairs if p[2] >= 2], any(p[2] == 1 for p in pairs)
+    over = [w for w in wc if w not in {b for _, b, _ in pairs}]
+    initials = lambda a, b: len(a[0]) == 2 and len(b) > 2 and a[0] == "".join(w[0] for w in b[:-1])[:2]   # noqa: E731  JP Dupont
     if len(sure) >= 2:
-        return True, "spelling" if any(p[2] == 2 for p in sure) else "same" if len(wf) == len(wc) == len(sure) else "part"
+        if left and over:   # each has a word that the other hasn't: Muhammad Ali Khan, Muhammad Saeed Khan
+            return (True, "short") if any(_nickname(a, b) for a in left for b in over) else (None, "family")
+        return (None, "typo") if typo else (True, "spelling" if any(p[2] == 2 for p in sure) else "same" if len(wf) == len(wc) == len(sure) else "part")
     matched = {b for _, b, _ in sure}
     if wc[-1] in matched:
         # Same surname. Agree on Mike/Michael, stay undecided on Maria/Mark: relatives share a surname and a phone plan.
@@ -269,11 +301,11 @@ def _relation(found, claimed):
         first_b = next((w for w in wc if w not in matched), "")
         if not first_a or not first_b:
             return True, "part"
-        return (True, "short") if nick(first_a, first_b) else (None, "typo") if any(p[2] == 1 for p in pairs) else (None, "family")
-    first = bool(sure) or nick(wf[0], wc[0])
-    if first and any(p[2] == 1 for p in pairs):
+        return (True, "short") if _nickname(first_a, first_b) or initials(wf, wc) or initials(wc, wf) else (None, "typo") if typo else (None, "family")
+    first = bool(sure) or _nickname(wf[0], wc[0])
+    if first and typo or min(len("".join(wf)), len("".join(wc))) >= 9 and one_letter_off("".join(_words(found)), "".join(_words(claimed))):
         return None, "typo"
-    return False, "surname" if wf[0] == wc[0] or nick(wf[0], wc[0]) or _same_word(wf[0], wc[0]) == 2 or wc[0] in matched else "other"
+    return False, "surname" if wf[0] == wc[0] or _nickname(wf[0], wc[0]) or _same_word(wf[0], wc[0]) == 2 or wc[0] in matched else "other"
 
 
 def only_surname_differs(found, claimed):
@@ -439,6 +471,24 @@ def km_outside(point, code):
         km = 2 * 6371 * math.asin(min(1, math.sqrt(h)))
         best = km if best is None else min(best, km)
     return best
+
+
+_MAIL_AT = (   # providers that nearly only people in one country use, many of them because the address comes with an internet line there
+    "RU mail.ru bk.ru inbox.ru list.ru yandex.ru ya.ru rambler.ru", "CN qq.com 163.com 126.com sina.com foxmail.com", "KR naver.com daum.net hanmail.net", "DE web.de gmx.de t-online.de freenet.de arcor.de", "IT libero.it virgilio.it alice.it tiscali.it tin.it",
+    "FR orange.fr wanadoo.fr laposte.net free.fr sfr.fr neuf.fr", "PL wp.pl o2.pl interia.pl onet.pl op.pl", "CZ seznam.cz centrum.cz email.cz", "IN rediffmail.com", "BR uol.com.br bol.com.br terra.com.br ig.com.br", "UA ukr.net i.ua meta.ua", "BG abv.bg", "HU freemail.hu citromail.hu",
+    "GB btinternet.com talktalk.net sky.com virginmedia.com ntlworld.com blueyonder.co.uk tiscali.co.uk", "AU bigpond.com bigpond.net.au optusnet.com.au", "US comcast.net verizon.net att.net sbcglobal.net bellsouth.net cox.net charter.net earthlink.net frontier.com", "CA shaw.ca rogers.com sympatico.ca telus.net",
+    "NL ziggo.nl kpnmail.nl home.nl planet.nl hetnet.nl", "BE telenet.be skynet.be proximus.be", "TR mynet.com", "IL walla.co.il walla.com", "PT sapo.pt", "SE telia.com spray.se", "NO online.no", "FI luukku.com", "VN vnn.vn", "ZA mweb.co.za telkomsa.net vodamail.co.za", "JP docomo.ne.jp ezweb.ne.jp softbank.ne.jp")
+MAIL_AT = {domain: row.split()[0] for row in _MAIL_AT for domain in row.split()[1:]}
+
+
+def mail_country(address):
+    """The country whose people use this mail provider, or "". yahoo.com.ph is Yahoo for the Philippines, hotmail.fr Hotmail for France."""
+    domain = str(address or "").lower().rpartition("@")[2]
+    if domain in MAIL_AT:
+        return MAIL_AT[domain]
+    m = re.fullmatch(r"(?:yahoo|ymail|hotmail|live|outlook|msn|gmx)\.(?:com?\.)?([a-z]{2})", domain)
+    code = {"uk": "GB"}.get(m.group(1), m.group(1).upper()) if m and m.group(1) != "co" else ""
+    return code if code in COUNTRY or code in MORE_COUNTRIES else ""
 
 
 def the_country(code):

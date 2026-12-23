@@ -437,7 +437,8 @@ const DATA = /*__CATFISH_DATA__*/null;
   const nameIssues = [...cross.filter((c) => c.tag === "name"), ...(hasTag([email, phone, mrz, ...documents], "name", "warn") ? [1] : [])];
   const placeIssues = cross.filter((c) => c.tag === "place" && c.level !== "info");
   const hoursIssue = cross.find((c) => c.tag === "hours") || (chat && (chat.signals || []).find((x) => x.tag === "hours"));
-  const reportHits = hasTag([email, phone, ...sentAll], "reports");
+  const listed = cross.filter((c) => c.tag === "reports" && c.level !== "info");
+  const reportHits = listed.length || hasTag([email, phone, ...sentAll], "reports");
   const storyMiss = story ? (story.items || []).filter((i) => i.status === "not_found" && i.level === "warn") : [];
   const storyHits = story ? (story.items || []).filter((i) => i.status === "found" && (i.level === "bad" || i.level === "warn")) : [];
   const isVoip = !!(phone && phone.voip);
@@ -463,7 +464,7 @@ const DATA = /*__CATFISH_DATA__*/null;
     { id: "hours", w: 1, text: "Their active hours don't fit where they say they live", auto: () => hoursIssue && { text: "Their clock points to another time zone", card: cross.some((c) => c.tag === "hours") ? "cross-card" : "chat-card" } },
     { id: "offapp", w: 1, text: "They pushed to move off the app quickly (WhatsApp, Telegram, text)", auto: () => pat("offplatform") && { text: pat("offplatform").first_day ? "Came up on day " + pat("offplatform").first_day + " of the chat" : "Came up in the chat", card: "chat-card" } },
     { id: "voip", w: 1, text: "Their phone number is an app (internet) number", auto: () => (isVoip && { text: phone.twilio ? "Confirmed by the phone lookup" : "The number is in an internet-phone range", card: "contact-card" }) || (phone && phone.voip_block && { text: "The number comes from " + phone.voip_block + ", which supplies app numbers. Twilio can say for sure", card: "contact-card" }) },
-    { id: "reports", w: 1, text: "Their phone, email, username, link or photos appear in scam reports", auto: () => (reportHits && { text: "A reputation list or regulator list has an entry", card: hasTag(sentAll, "reports") ? "sent-card" : "contact-card" }) || storyHits.some((i) => i.badge === "Reported") && { text: "People warn about it on a public list or forum", card: "story-card" } },
+    { id: "reports", w: 1, text: "Their phone, email, username, link or photos appear in scam reports", auto: () => (reportHits && { text: listed.length ? "They are in posts about scammers" : "A reputation list or regulator list has an entry", card: listed.length ? "cross-card" : hasTag(sentAll, "reports") ? "sent-card" : "contact-card" }) || storyHits.some((i) => i.badge === "Reported") && { text: "People warn about it on a public list or forum", card: "story-card" } },
     { id: "handles", w: 1, text: "Their username belongs to accounts with other identities or places", auto: () => (D.profiles || []).some((p) => (p.signals || []).some((s) => s.tag === "famous")) && { text: "It is a well-known person's account", card: "accounts-card" } },
     { id: "abroad", w: 1, text: "They claim a job overseas (oil rig, military, doctor abroad, ship)", auto: () => (story && (story.kinds || []).some((k) => ["military", "oil", "sea"].includes(k)) && { text: "The job they gave is one scammers often claim", card: "story-card" }) || (pat("persona") && { text: "Mentioned in the chat", card: "chat-card" }) },
     { id: "script", w: 1, text: "Their messages look copied, or meant for somebody else", auto: () => chat && hasTag([chat], "script") && { text: "See the notes on the conversation", card: "chat-card" } },

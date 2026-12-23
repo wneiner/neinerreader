@@ -59,7 +59,7 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | phonenumbers | Whether it is valid, its type, region and time zone | Nothing |
 | FTC Do Not Call complaints, through USA Caller Lookup | How many people complained, since when and about what (US numbers) | Number |
 | FCC complaints | The same from the other US authority | Number |
-| Offline list from Scamhaters United | Whether a number, email address or account is in one of 12,339 posts about scammers. Asked about everything in the chat and in documents too | Nothing |
+| Offline list from Scamhaters United | Whether a number, email address or account is in one of 12,339 posts about scammers, however it is written. Asked about everything in the chat and in documents too | Nothing |
 | WhatsApp | The name and picture of a business account behind a number. For an ordinary account nothing shows, and the tool says nothing | Number |
 | Ofcom's number register | Which company a British mobile number's block was given to, and blocks that no company has | Nothing |
 | The phone library's list of companies | The same for most other countries, offline, so numbers for rent from Onoff, Twilio, MessageBird, Voxbone and others show | Nothing |
@@ -87,7 +87,8 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | urlscan.io | Earlier scans and the page title | Domain |
 | Google DNS, ipinfo.io | Where it is hosted | Site name, IP address |
 | California DFPI, CFTC and SEC | Official warnings. The SEC refuses programs, so its list comes from the copy OpenSanctions makes every day | Nothing |
-| CERT Polska, Singapore's MAS, Hong Kong's HKMA, Switzerland's FINMA, France's AMF, Belgium's FSMA, Malaysia's SC and central bank | Official warnings: a national list of dangerous sites, fake bank sites, and unlicensed investment firms. The last two through OpenSanctions | Nothing |
+| CERT Polska, Singapore's MAS, Hong Kong's HKMA, Switzerland's FINMA, France's AMF, Belgium's FSMA, Malaysia's SC and central bank, Lithuania's central bank | Official warnings: a national list of dangerous sites, fake bank sites, and unlicensed investment firms. Those of Switzerland, France, Malaysia and Lithuania through OpenSanctions | Nothing |
+| France's AMF again | 420 email addresses of people who sold loans and investments under false names, compared with every address they used | Nothing |
 | The FBI's list of sites run through Funnull | 332,696 sites of a network that ran investment scams | Nothing |
 | Taiwan's police | 30,000 fake investment and betting sites, and 105,000 scam sites they had blocked | Nothing |
 | Russia's central bank | 61,000 sites of pyramid schemes and firms without a licence. Brokers with a licence elsewhere are on it too, so a well-known site is only a caution | Nothing |
@@ -140,7 +141,7 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | Company registers of New York, Texas, Colorado, Connecticut, the UK, Australia, Singapore, Estonia, Norway, Finland, Czechia and France, and GLEIF | Whether their employer exists, and since when | Company name |
 | ProPublica | Whether an American charity of that name files with the tax office | Name of the charity |
 | NPI Registry, for employers | Whether a hospital or clinic of that name exists, and its phone number | Its name, state |
-| Open list of card numbers | Which bank gave out a card they sent the number of, in which country, and whether it is prepaid. Only the first eight and the last four digits are kept | Nothing |
+| Open list of card numbers | Which bank gave out a card they sent the number of, in which country, and whether it is prepaid. Only the first eight and the last four digits are kept, and the number, its code and any password are blanked in every quote | Nothing |
 | Census and Social Security name counts | How many Americans share the name, so you know what a record under it is worth | Nothing |
 | Wikipedia, and IMDb when it has nothing | Whether someone well known has the name, which fake profiles borrow | Name |
 | US Census address file, OpenStreetMap | Whether an address they gave exists, and what is there | Address |
@@ -170,7 +171,9 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | pdftotext, Tesseract | Words, addresses, numbers and links in documents | Nothing |
 | File names, Facebook's hidden mark, camera clocks and serial numbers | Where a photo came from, with a link to the original when the name holds its number, and whether two cases have the same source | Nothing |
 | Fingerprints of 43,000 love quotes, from the open Quotes-500K collection | Whether a message was copied from one | Nothing |
-| Fingerprints of letters on Scamhaters United | Whether a message goes word for word like one that a scammer sent to somebody else | Nothing |
+| Fingerprints of letters on Scamhaters United, and of 4,174 fraud letters from before 2008 (CLAIR collection, Dragomir Radev, CC BY 3.0) | Whether a message goes word for word like one that a scammer sent to somebody else. Bible verses, poems and quotes were taken out | Nothing |
+| Home country of mail providers such as mail.ru, rediffmail.com and yahoo.co.uk | A weak hint about where an address was opened | Nothing |
+| Payment apps and banks of 20 countries, by name | Whether money should go through an app or a bank of a country they never mentioned | Nothing |
 | Check digits of UPS, USPS and postal parcel numbers | Whether a parcel number can be real | Nothing |
 | Tesseract, ZBar | Watermarks, @usernames, links and QR codes in pictures, and chats from screenshots | Nothing |
 | dlib (`--faces`) | Whether photos show the same person | Nothing |
@@ -205,8 +208,10 @@ of the UK, Australia and IOSCO, and where to report.
   sites found on a profile become new leads.
 - **Against their story**: names, countries, time zones (chat hours, "good morning"s, email clock, camera clock, posting hours, Linktree, Calendly, Freelancer), weather, photo places and account ages are compared with
   what they told you.
-- **One username is one source**, however many sites it is on, and a common one is only a note.
-- **Between cases**: camera serial numbers, invite links, the wallets where money went next, copies of the same site, photos, numbers, emails, wallets, bank accounts, links, documents, sentences, accounts linked from both, numbers and emails that came up in
+- **One username is one source**, however many sites it is on, and a common one is only a note. An email address with the same name in it isn't a second one.
+- **Small clues of different kinds** (the money they count in, a payment app, a number, a mail provider, a map pin) that point to one country are put together.
+- **One post about a scammer** that holds two different things of theirs, such as a photo and a number, says more than two posts.
+- **Between cases**: camera serial numbers, invite links, the wallets where money went next, copies of the same site, photos, numbers, emails, wallets, bank accounts, bank cards, posts about the same scammer, links, documents, sentences, accounts linked from both, numbers and emails that came up in
   either chat, and scam sites registered on the same day through the same company.
 
 ## Looked at and left out
@@ -241,6 +246,8 @@ of the UK, Australia and IOSCO, and where to report.
 | Nairaland, ArtStation, BoardGameGeek, Connecting Singles, MocoSpace, OK.ru, SlideShare, LiveJournal, PeoplePerHour, MyAnimeList | Turn away programs, or show nothing without an account |
 | YouMail, Nomorobo, Unknown Phone, Who Called | Turn away programs, or no answer about the number itself |
 | UK doctors and solicitors, Australian health workers, US futures brokers (NFA) | Only a form for people, or refuse programs |
+| Warning list of the Philippines' SEC, dataset of Cameroonian scam reports (Stop Arnaque 237) | No site addresses, or numbers replaced by codes |
+| Neural Scam Artist's 58,000 scam emails | Couldn't be tried yet, they are on Google Drive |
 | Warning lists of Luxembourg, Sweden, Norway and Italy | No addresses in them, gone, or only a search box. The EU's list has most of them |
 | Pages of scam sites as urlscan.io saved them | Only with an account now. The screenshots are open |
 | Newer lists of US routing numbers | The Federal Reserve stopped publishing them in 2018 |

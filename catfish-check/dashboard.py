@@ -31,7 +31,8 @@ import claims
 import clues
 import correlate
 import photolist
-from common import (MAJOR_SITES, SHARED_SITES, SHORTENERS, country_name, country_of, home_zone, host_of, is_stock, km_outside, load_case, looks_like_name, names_match, only_surname_differs, parse_gps, plural, sha256,
+import scamlist
+from common import (MAJOR_SITES, SHARED_SITES, SHORTENERS, country_name, country_of, home_zone, host_of, is_stock, km_outside, load_case, looks_like_name, mail_country, names_match, only_surname_differs, parse_gps, plural, sha256,
                     the_country, us_state, write_atomic)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1019,14 +1020,15 @@ def collect_names(case, enrich, phone, chat=None):
     """Every personal name the checks turned up, with where it came from. Weak ones support others and prove nothing alone."""
     out = []
     e = enrich or {}
-    out += [{"source": "What they called themselves in the chat", "name": x["name"]} for x in (chat or {}).get("called") or [] if x.get("name")]
-    if (e.get("headers") or {}).get("name"):
-        out.append({"source": "Email they sent (sender name)", "name": e["headers"]["name"]})
-    out += [{"source": f"WhatsApp account of {w['number']}", "name": w["name"]} for w in e.get("whatsapp") or [] if aliases.person(w.get("name")) and not w.get("official")]
+    out += [{"source": "What others call them, they say" if x.get("nick") else "What they called themselves in the chat", "name": x["name"], **({"weak": True} if x.get("nick") else {})} for x in (chat or {}).get("called") or [] if x.get("name") and not x.get("else")]
+    shown = (e.get("headers") or {}).get("name")
+    if shown and not aliases.no_person(shown):   # not "Google Calendar"
+        out.append({"source": "Email they sent (sender name)", "name": shown, **({"weak": True} if len(shown.split()) < 2 else {})})
+    out += [{"source": f"WhatsApp account of {w['number']}", "name": w["name"], **({} if kind == "sure" else {"weak": True})} for w in e.get("whatsapp") or [] if (kind := aliases.person(w.get("name"))) and not w.get("official")]
     for address, what in ((case.get("email"), "The way their email address is written"), ((e.get("headers") or {}).get("reply_to"), "The way their reply address is written")):
         inside, _ = aliases.inside(address) if address else ("", False)
         if inside:
-            out.append({"source": what, "name": inside, "weak": True})
+            out.append({"source": what, "name": inside, "handle": address.split("@")[0].split("+")[0], "site": "the email address itself", "weak": True})
     for u in case_usernames(case):
         inside, sure = aliases.inside(u)
         if sure:
@@ -1051,27 +1053,35 @@ def collect_places(case, enrich, phone, chat=None, images=()):
     out += [dict({"source": f"{p['platform']} @{p['handle']}", "text": p["place"], "country": p["country"], "handle": p["handle"], "site": p["platform"]}, **({"weak": True} if p["platform"] == "OpenStreetMap" else {}))
             for p in e.get("profiles", []) if p.get("country")]
     h = e.get("headers") or {}
+    for address, what in ((case.get("email"), "Their email provider"), (h.get("reply_to"), "The provider of their reply address")):
+        if address and (cc := mail_country(address)):
+            out.append({"source": f"{what} ({address.rpartition('@')[2]})", "text": country_name(cc), "country": cc, "weak": True, "kind": "mail"})
     if h.get("ip_country"):
         out.append({"source": "Email they sent (IP address)", "text": country_name(h["ip_country"]), "country": h["ip_country"]})
     if phone and phone.get("parsed") and phone.get("valid") and phone.get("region"):
-        out.append({"source": "Phone number", "text": country_name(phone["region"]), "country": phone["region"], "weak": True})
+        out.append({"source": "Phone number", "text": country_name(phone["region"]), "country": phone["region"], "weak": True, "kind": "number"})
     for i in e.get("ibans", []):
         if i.get("valid"):
-            out.append({"source": "Bank account", "text": i["country"], "country": i["cc"], "weak": True})
-    out += [{"source": f"A map link they sent ({l['pin']['place']})", "text": l["pin"]["place"], "country": l["pin"]["country"], "weak": True} for l in e.get("links", []) if isinstance(l.get("pin"), dict) and l["pin"].get("country")]
+            out.append({"source": "Bank card" if i.get("what") == "Bank card" else "Bank account", "text": i["country"], "country": i["cc"], "weak": True, "kind": "account"})
+    for s in (chat or {}).get("signals") or []:
+        if s.get("land"):
+            paying = s.get("tag") == "place"
+            out.append({"source": f"Paying with {s.get('via')}" if paying else f"Amounts in {s.get('via')} in the chat", "text": country_name(s["land"]), "country": s["land"], "weak": True, "kind": "account" if paying else "money"})
+    out += [{"source": f"The payment page {l['invite']}", "text": country_name(l["pays"]), "country": l["pays"], "weak": True, "kind": "account"} for l in e.get("links", []) if l.get("pays") and l.get("invite")]
+    out += [{"source": f"A map link they sent ({l['pin']['place']})", "text": l["pin"]["place"], "country": l["pin"]["country"], "weak": True, "kind": "map"} for l in e.get("links", []) if isinstance(l.get("pin"), dict) and l["pin"].get("country")]
     lands = {im["land"] for im in images if im.get("origin") == "provided" and im.get("land")}
     days = {im.get("taken") for im in images if im.get("origin") == "provided" and im.get("land") and claims.recent(im, chat)}
-    out += [{"source": "Photos they sent (place in the file)", "text": country_name(c), "country": c, "weak": len(lands) > 1 or len(days) < 2} for c in sorted(lands)]   # one day, or several countries, is a holiday
+    out += [{"source": "Photos they sent (place in the file)", "text": country_name(c), "country": c, "weak": len(lands) > 1 or len(days) < 2, "kind": "photo"} for c in sorted(lands)]   # one day, or several countries, is a holiday
     nation = claims.A3.get(str((e.get("mrz") or {}).get("nationality") or ""), "") if (e.get("mrz") or {}).get("valid") else ""
     if nation:
-        out.append({"source": "Nationality in the passport or ID", "text": country_name(nation), "country": nation, "weak": True})
+        out.append({"source": "Nationality in the passport or ID", "text": country_name(nation), "country": nation, "weak": True, "kind": "paper"})
     for d in e.get("documents", []):
         for number, region in chat_phones({"found": {"phones": [{"value": x} for x in d.get("phones") or []]}}):
-            out.append({"source": f"Number in {d.get('file')} ({number})", "text": country_name(region), "country": region, "weak": True})
+            out.append({"source": f"Number in {d.get('file')} ({number})", "text": country_name(region), "country": region, "weak": True, "kind": "number"})
     main = re.sub(r"\D", "", (phone or {}).get("e164", ""))
     for number, region in chat_phones(chat):
         if re.sub(r"\D", "", number) != main:
-            out.append({"source": f"Number in the chat ({number})", "text": country_name(region), "country": region, "weak": True})
+            out.append({"source": f"Number in the chat ({number})", "text": country_name(region), "country": region, "weak": True, "kind": "number"})
     return out
 
 
@@ -1085,12 +1095,14 @@ def independent(members):
         if m["source"] in papers:
             continue
         if m.get("handle"):   # mark_w99 and mark.w99 are one idea of one person
-            sites.setdefault(re.sub(r"[._-]", "", m["handle"].lower()), []).append((m["site"], m["handle"]))
+            plain = re.sub(r"[._-]", "", m["handle"].lower())
+            bare = plain.rstrip("0123456789")
+            sites.setdefault(bare if len(bare) >= 7 else plain, []).append((m["site"], m["handle"], m["source"]))   # peterlindqvist and peter.lindqvist88 are one idea too
         elif m["source"] not in out:
             out.append(m["source"])
     for named in sites.values():
-        handle, where = named[0][1], sorted({w for w, _ in named})
-        out.append(f"{where[0]} @{handle}" if len(where) == 1 else f"accounts called @{handle} ({', '.join(where[:3])}{f' and {len(where) - 3} more' if len(where) > 3 else ''})")
+        handle, where = named[0][1], sorted({w for w, *_ in named})
+        out.append(named[0][2] if len(where) == 1 else f"accounts called @{handle} ({', '.join(where[:3])}{f' and {len(where) - 3} more' if len(where) > 3 else ''})")
     return sorted(out, key=str.lower)
 
 
@@ -1130,6 +1142,19 @@ def every_name(case, enrich, chat, phone, tied_accounts=()):
     return {"claimed": case.get("name") or "", "rows": aliases.table(case.get("name") or "", names, trusted, independent), "earlier": aliases.earlier_names(profiles), "changes": list(reversed((enrich or {}).get("history") or []))}
 
 
+def scam_posts(enrich, chat, images):
+    """[(what, address, kind)] for everything of theirs that is in a post about scammers: photos, contacts, accounts and letters."""
+    kind = lambda text: "contact" if re.search(r"email address|number|@.+\.|^\+?[\d ().-]{7,}$", text) else "account"   # noqa: E731
+    out = [(f"the photo {im['file']}", im["listed"], "photo") for im in images if im.get("listed")]
+    out += [(str(x.get("value")), x.get("url"), x.get("kind") or kind(str(x.get("value")))) for x in (enrich or {}).get("known") or []]
+    for i in ((enrich or {}).get("story") or {}).get("items") or []:
+        if str(i.get("title")).startswith("Scamhaters United: ") and i.get("status") == "found" and not str(i["title"]).endswith("their name"):
+            what = i["title"].partition(": ")[2]
+            out += [(what, r.get("url"), kind(what)) for r in (i.get("results") or [])[:5]]
+    out += [("a letter they sent you", s["url"], "letter") for s in (chat or {}).get("signals") or [] if s.get("tag") == "script" and s.get("url") and s["url"] != scamlist.CLAIR]
+    return [x for x in dict.fromkeys(out) if isinstance(x[1], str) and x[1]]
+
+
 def cross_checks(case, enrich, chat, phone, images, tied_accounts=()):
     """Comparisons between findings from different sources. Each returns {level, text, tag, cards}."""
     out = []
@@ -1147,8 +1172,9 @@ def cross_checks(case, enrich, chat, phone, images, tied_accounts=()):
     for key, members in groups.items():
         sources, strong = independent(members), independent([m for m in members if not m.get("weak")])
         key = max((m["name"] for m in members), key=len)
-        if len(sources) == 1 and len({m["source"] for m in members}) >= 2 and len(key.split()) >= 2:
-            rare = rare_handle(members)
+        shown = [m for m in members if not m.get("weak")]
+        if len(sources) == 1 and len({m["source"] for m in shown}) >= 2 and len(key.split()) >= 2:
+            rare, sources = rare_handle(shown), independent(shown)
             out.append({"level": "warn" if rare else "info", "tag": "name" if rare else "shared-name", "cards": ["accounts-card"], "text":
                         f"{sources[0][0].upper() + sources[0][1:]} go by \"{key}\"" + (f", not {claimed_name}" if claimed_name else "") + ". " +
                         ("The username is unusual, so they probably belong to one person. " + THIRD_PARTY if rare else "Many people share a username like this one, so it matters only if one of the accounts is really theirs")})
@@ -1156,9 +1182,10 @@ def cross_checks(case, enrich, chat, phone, images, tied_accounts=()):
             continue
         if len(sources) >= 2:
             married = claimed_name and only_surname_differs(key, claimed_name)
-            out.append({"level": "warn" if married or len(strong) < 2 else "bad", "tag": "name", "cards": ["contact-card", "accounts-card", "sent-card"], "text":
+            lone = len(key.split()) < 2   # only a first name: plenty of people go by another one
+            out.append({"level": "warn" if married or lone or len(strong) < 2 else "bad", "tag": "name", "cards": ["contact-card", "accounts-card", "sent-card"], "text":
                         f"{plural(len(sources), 'separate source')} give the name \"{key}\"" +
-                        (f", not {claimed_name}" if claimed_name else "") + f": {', '.join(sources)}. " + ("The first name is the same, so a marriage or a surname they kept to themselves explains it. Ask them" if married else THIRD_PARTY)})
+                        (f", not {claimed_name}" if claimed_name else "") + f": {', '.join(sources)}. " + ("The first name is the same, so a marriage or a surname they kept to themselves explains it. Ask them" if married else "That is only a first name, and plenty of people go by a second one, a nickname or an English name. Ask them" if lone else THIRD_PARTY)})
 
     # 2. Places.
     claimed_country = country_of(case.get("location", ""))
@@ -1174,6 +1201,10 @@ def cross_checks(case, enrich, chat, phone, images, tied_accounts=()):
             out.append({"level": "bad" if len(strong) >= 2 else "warn", "tag": "place", "cards": ["contact-card", "accounts-card"], "text":
                         f"{plural(len(sources), 'source')} point to {the_country(country)}, not {the_country(claimed_country)} "
                         f"where they say they live: {', '.join(sources)}. VPNs, travel and old profiles can explain one of these; several together are harder to explain"})
+    for country, members in claims.small_clues(places, claimed_country).items():
+        sources = independent(members)
+        out.append({"level": "warn", "tag": "place", "cards": ["chat-card", "contact-card"], "text": f"{plural(len(sources), 'small clue')} point to {the_country(country)}, not {the_country(claimed_country)}: {', '.join(sources)}. "
+                    "Each means little, and family or a past there explains them all. If they never mentioned any, ask"})
     state = us_state(case.get("location", ""))
     if phone and phone.get("parsed") and phone.get("region") == "US" and state not in ("", "US") and phone.get("location"):
         loc = phone["location"]   # "San Francisco, CA" or just "Texas"
@@ -1273,10 +1304,22 @@ def cross_checks(case, enrich, chat, phone, images, tied_accounts=()):
 
     # Numbers and addresses that a fake firm on the SEC's list used.
     for x in (enrich or {}).get("listed") or []:
-        out.append({"level": "bad", "tag": "reports", "cards": ["contact-card" if "chat" not in x["where"] else "chat-card"], "text": f"{x['value']} ({x['where']}) is on the US warning list of fake firms" + (f". Somebody used it while posing as the real firm \"{x['firm']}\"" if x.get("posing") else f", where it belongs to \"{x['firm']}\"")})
+        out.append({"level": "bad", "tag": "reports", "cards": ["contact-card" if "chat" not in x["where"] else "chat-card"], "text": f"{x['value']} ({x['where']}) is on the warning list of {x['list']}, with addresses of people who sold loans and investments under false names" if x.get("list") else f"{x['value']} ({x['where']}) is on the US warning list of fake firms" + (f". Somebody used it while posing as the real firm \"{x['firm']}\"" if x.get("posing") else f", where it belongs to \"{x['firm']}\"")})
 
     for x in (enrich or {}).get("known") or []:
         out.append({"level": x["level"], "tag": "reports", "cards": ["chat-card" if "chat" in x["where"] or "sent" in x["where"] else "sent-card" if "document" in x["where"] else "accounts-card"], "text": x["text"], "url": x["url"], "label": "Read the post"})
+
+    # Different things of theirs in one and the same post about a scammer, and a post about the very name they gave.
+    same = {}
+    for what, url, kind in scam_posts(enrich, chat, images):
+        same.setdefault(url, {}).setdefault(kind, []).append(what)
+    for url, found in same.items():
+        # A photo and a page can both be those of the person whose pictures were stolen. An address, a number and a letter are the scammer's own.
+        level, whats = "bad" if {"contact", "letter"} & set(found) else "warn", [w for kind in ("photo", "account", "contact", "letter") for w in found.get(kind, [])[:3]]
+        if len(found) >= 2 or len(set(found.get("contact", []))) >= 2:
+            out.append({"level": level, "tag": "reports", "cards": ["photos-card", "contact-card", "chat-card"], "url": url, "label": "Read the post", "text": f"One and the same post about a scammer has {', '.join(whats[:-1])} and {whats[-1]} in it" + (". It can also be the post of somebody whose photos were stolen, with a link to their real page, so read it" if level == "warn" else "")})
+        if claimed_name and scamlist.about_the_name(url, claimed_name):
+            out.append({"level": level, "tag": "reports", "cards": ["photos-card", "contact-card"], "url": url, "label": "Read the post", "text": f"The post about scammers that has {whats[0]} in it is about the name they gave you, {claimed_name}"})
 
     # Accounts that changed since the last check, and WhatsApp accounts behind other numbers.
     for x in ((enrich or {}).get("history") or [])[-12:]:
@@ -1309,8 +1352,9 @@ def whatsapp_flag(enrich, name):
         return []
     if w.get("official"):
         return [{"level": "warn", "text": f"WhatsApp says this number is the official account of \"{w['name']}\". If that isn't who they say they are, they gave you somebody else's number"}]
-    other = aliases.person(w["name"]) and name and names_match(w["name"], name) is False
-    return [{"level": "warn" if other else "info", **({"tag": "name"} if other else {}), "text": f"The number has a WhatsApp Business account called \"{w['name']}\"" + (f", not {name}" if other else "") + ". Anyone can start one for free, but few people do that for private chats"}]
+    kind = aliases.person(w["name"])
+    other = kind and name and names_match(w["name"], name) is False
+    return [{"level": "warn" if other and kind == "sure" else "info", **({"tag": "name"} if other else {}), "text": f"The number has a WhatsApp Business account called \"{w['name']}\"" + (f", not {name}" if other else "") + ". Anyone can start one for free, but few people do that for private chats"}]
 
 
 def build_timeline(case, enrich, chat, images):
@@ -1402,9 +1446,10 @@ def build_index(case, images, phone, accounts, enrich=None, chat=None, identity=
         "mail_sites": sorted({l["domain"] for l in e.get("links", []) if l.get("source") == "email" and l.get("domain") and "rank" in l and not l["rank"]}),   # only when it is known to be small
         "payees": sorted({p.lower() for p in said("payees")}),
         "tags": sorted({t.lower() for t in said("cashtags")}),
+        "cards": sorted({str(c.get("value")) for c in (chat or {}).get("cards") or [] if c.get("value")}),
         "parcels": sorted({n for m in said_words for n, *_ in clues.tracking(m)}),
         "ships": sorted({str(s.get("value")).upper() for s in (chat or {}).get("ships") or []}),
-        "posts": sorted({im["listed"] for im in images if im.get("listed")}),
+        "posts": sorted({url for _, url, _ in scam_posts(e, chat, images) if scamlist.crowds().get(url, 0) <= 25}),   # not the long lists of addresses
         "domains": sorted(domains),
         "short_links": sorted(short),
         "doc_hashes": [d["sha256"] for d in e.get("documents", []) if d.get("sha256")],
@@ -1494,12 +1539,14 @@ def compare_index(a, b):
         add("bank", "strong", f"Both wanted money on an account in the name of {x.title()}")
     for x in sorted(set(a.get("tags", [])) & set(b.get("tags", []))):
         add("bank", "strong", f"Both gave the Cash App name {x}")
+    for x in sorted(set(a.get("cards", [])) & set(b.get("cards", []))):
+        add("bank", "strong", f"The same bank card, {x}, was sent in both chats")
     for x in sorted(set(a.get("parcels", [])) & set(b.get("parcels", []))):
         add("script", "strong", f"The same parcel number, {x}, was sent in both chats")
     for x in sorted(set(a.get("ships", [])) & set(b.get("ships", []))):
         add("script", "medium", f"Both named the ship {x.title()}")
     for x in sorted(set(a.get("posts", [])) & set(b.get("posts", [])))[:2]:
-        add("photo", "medium", "Photos in both cases are in one post on the list of photos that scammers use. Some posts hold hundreds of pictures")
+        add("photo", "medium", "Something in both cases, a photo, an address or a letter, is in the same post about a scammer on Scamhaters United")
     for d in sorted(set(a.get("domains", [])) & set(b.get("domains", []))):
         add("link", "strong", f"Both cases include a link to {d}")
     for d in sorted(set(a.get("short_links", [])) & set(b.get("short_links", []))):
@@ -1674,8 +1721,9 @@ def build_case(case_dir, index_only=False):
         phone["flags"] += enrich["phone"].get("signals", [])
         phone["flags"] += whatsapp_flag(enrich, case.get("name") or "")
         phone["voip"] = phone.get("voip") or bool(enrich["phone"].get("voip"))
-        phone["voip_block"] = "" if phone.get("twilio") else enrich["phone"].get("voip_block", "") or phone.get("voip_block", "")
-        if enrich["phone"].get("voip_block"):   # the regulator's own list says the same with more certainty
+        looked_up = "voip_block" in enrich["phone"] or any(f.get("label") == "Number block given to" for f in enrich["phone"].get("facts", []))
+        phone["voip_block"] = "" if phone.get("twilio") else enrich["phone"].get("voip_block", "") if looked_up else phone.get("voip_block", "")
+        if looked_up:   # the regulator's own list knows better than the table that comes with the program
             phone["flags"] = [f for i, f in enumerate(phone["flags"]) if f.get("tag") != "voip-range" or "register" in f["text"] or "block that belongs to" not in f["text"] or phone.get("region") in ("US", "CA")]
         if phone.get("twilio"):   # the phone company's own answer beats a guess from the block of numbers
             phone["flags"] = [f for f in phone["flags"] if f.get("tag") != "voip-range"]

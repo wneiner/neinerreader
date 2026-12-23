@@ -658,6 +658,7 @@ def uk_block(national, out):
         return
     shown = re.sub(r"\s*\((?:TM|Orange|C&W)\s*\)?|\s*\( ?TM\)", "", company).strip()
     out["facts"].append(E.fact("Number block given to", f"{shown} (Ofcom's register)"))
+    out["voip_block"] = ""
     if not UK_NETWORKS.search(company):
         out["voip_block"] = shown
         out["signals"].append(E.sig("warn", f"According to the British regulator's register, the number comes from a block that belongs to {shown}, which isn't a mobile network. Such companies rent numbers to apps, businesses and call services. "
@@ -1239,8 +1240,14 @@ def story_jobs(case, kinds, first, last, item):
         """Every American charity has to file with the tax office. ProPublica makes those files searchable."""
         full = case["employer"].strip()
         d = got("https://projects.propublica.org/nonprofits/api/v2/search.json?q=" + urllib.parse.quote(full))   # it says 404 when nothing fits
-        rows = [r for r in (d or {}).get("organizations") or [] if isinstance(r, dict) and E.company_key(r.get("name") or "").startswith(E.company_key(full))]
-        if rows:
+        every = [r for r in (d or {}).get("organizations") or [] if isinstance(r, dict) and r.get("name")]
+        rows = [r for r in every if E.company_key(r["name"]).startswith(E.company_key(full))]
+        words = lambda s: {re.sub(r"s$", "", {"saint": "st"}.get(w, w)) for w in re.findall(r"[a-z]{2,}", fold(s).replace("'", ""))} - {"the", "of", "for", "and", "in", "inc", "usa"}   # noqa: E731
+        near = rows + [r for r in every if r not in rows and words(full) and words(full) <= words(r["name"])]
+        if near and not any(E.company_key(r["name"]) == E.company_key(full) for r in rows):   # people say Red Cross, the register says American National Red Cross
+            item("Their employer, US charity register", "found", f"No American charity has exactly the name \"{full}\", but {'one with a longer name has' if len(near) == 1 else f'{len(near)} with longer names have'} all its words. The register uses official names, so look whether it is one of these. Charities don't ask people for money in a private chat.",
+                 [{"label": str(r["name"]), "sub": ", ".join(str(x) for x in (r.get("city"), r.get("state")) if x), "url": f"https://projects.propublica.org/nonprofits/organizations/{r.get('ein')}"} for r in near[:5]])
+        elif rows:
             item("Their employer, US charity register", "found", f"{plural(len(rows), 'American charity', 'American charities')} with this name. That it is real doesn't mean they work there, and charities don't ask people for money in a private chat.",
                  [{"label": str(r["name"]), "sub": ", ".join(str(x) for x in (r.get("city"), r.get("state")) if x), "url": f"https://projects.propublica.org/nonprofits/organizations/{r.get('ein')}"} for r in rows[:5]])
         else:
@@ -1268,7 +1275,7 @@ def story_jobs(case, kinds, first, last, item):
     if len(E.company_key(case.get("employer") or "")) >= 4 and state:
         if "medical" in kinds:
             jobs.append(("US health register, employer", clinic))
-        if re.search(r"\b(charit\w*|volunteer\w*|missionar\w*|humanitarian|ngo|non-?profit|relief|foundation|orphan\w*|ministr\w*|mission|red cross|habitat|unicef)\b", f"{job} {case['employer']}", re.I):
+        if re.search(r"\b(charit\w*|volunteer\w*|missionar\w*|humanitarian|ngo|non-?profit|relief|foundation|orphan\w*|ministr\w*|mission(?= (?:work|trip|field|church|hospital|school))|red cross|salvation army|ymca|habitat|unicef)\b", f"{job} {case['employer']}", re.I):
             jobs.append(("US charity register", charity))
     licensed = {"WA": "medical" in kinds, "TX": bool(re.search(TEXAS_TRADES, job))}   # the first lists only health workers, the second only some trades
     if f and l and state in LICENCES and licensed.get(state, bool({"medical", "engineer"} & set(kinds) or re.search(LICENSED_JOBS, job))):

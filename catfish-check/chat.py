@@ -377,6 +377,8 @@ def fmt_offset(h):
 
 def analyse(messages, case, phone_tz=""):
     them, how = pick_them(messages, case)
+    sent_cards = clues.cards([(i, m) for i, m in enumerate(messages) if m["sender"] == them], stamp) if them else []
+    messages = clues.without_secrets(messages)   # nothing below this line sees a whole card number or a password
     senders = dict(Counter(m["sender"] for m in messages))
     base = {"senders": senders, "count": len(messages),
             "first": stamp(messages[0]), "last": stamp(messages[-1]), "days": 0}
@@ -398,7 +400,7 @@ def analyse(messages, case, phone_tz=""):
     out["sky"] = clues.the_sky(theirs, my_tz)
     out["called"] = aliases.self_names(theirs, stamp)
     out["signals"] += aliases.compare_said(out["called"], case.get("name") or "")
-    out["cards"] = clues.cards(theirs, stamp)
+    out["cards"] = sent_cards
     out["flights"], out["ships"] = clues.flights(theirs, stamp), clues.ships(theirs, stamp)
     out["signals"] += extra
     read_words(theirs, messages[0]["at"], out)
@@ -678,7 +680,7 @@ def main():
         print('    Run again with  --chat-them "THEIR NAME"  (as it appears above).')
     elif "--llm" in sys.argv:
         try:
-            out["review"] = llm_review(messages, out["them"], case, enrich_findings(case_dir))
+            out["review"] = llm_review(clues.without_secrets(messages), out["them"], case, enrich_findings(case_dir))
         except ImportError:
             out["review"] = {"error": "The anthropic package is not installed. Run setup again."}
     elif previous.get("review") and previous.get("count") == out["count"] and previous.get("them") == out["them"]:

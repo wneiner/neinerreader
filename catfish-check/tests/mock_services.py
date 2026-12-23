@@ -218,8 +218,8 @@ ROUTES = {
         {"id": f"p{i}", "schema": "Sanction", "properties": {"entity": [f"s{i}"], "program": ["Impersonators of Genuine Firms" if i == 7 else "Unregistered Soliciting Entities"]}})),
     "list:FedACHdir": "\n".join(f"{n:09d}O0110000150122415000000000{'FIRST TEST BANK':<36}{'1 MAIN ST':<36}{'ATLANTA':<20}GA303094470877372245711" for n in range(6000)) + f"\n061120000O0110000150122415000000000{'GREEN DOT BANK':<36}{'1 MAIN ST':<36}{'PASADENA':<20}CA303094470877372245711\n021000021O0110000150122415000000000{'JPMORGAN CHASE':<36}{'1 MAIN ST':<36}{'TAMPA':<20}FL303094470877372245711",
     "list:SwiftCodes/": {"country": "Germany", "list": [{"id": 1, "bank": "DEUTSCHE BANK AG", "city": "FRANKFURT", "branch": None, "swift_code": "DEUTDEFF500"}]},
-    "list:data.gouv.fr": {"resources": [{"format": "xlsx", "url": "https://lists.example/amf-today.xlsx"}, {"format": "csv", "url": "https://lists.example/amf-today.csv"}]},
-    "list:amf-today.csv": '\ufeff"nom";"categorie";"date_inscription"\n"someone@scam-mail.example";"Usurpation";"2026-12-22"\n"gmail.com";"Usurpation";"2026-12-22"\n' + "\n".join(f'"french-fake-{i}.example";"Forex";"2026-12-22"' for i in range(150)),
+    "list:fr_illegal_financial_services": sanctioned("fr_illegal_financial_services", [("LegalEntity", {"name": [f"french-fake-{i}.example"], "website": [f"http://french-fake-{i}.example/"]}) for i in range(150)]
+                                                     + [("LegalEntity", {"email": [m], "website": [f"http://{m}/"]}) for m in ["someone@scam-mail.example", "cheap.loans@gmail.com", "prénom.nom@real-bank.example", "prenom.nom@gmail.com"] + [f"desk{i}@french-fake-{i}.example" for i in range(120)]]),
     "list:www.fsma.be": "Title;\"Company name\";Website;\"Type of fraude\";Date\n" + "\n".join(f'"Fund {i}";"Fund {i}";"https://www.belgian-fake-{i}.example, http://second-{i}.example";x;2026' for i in range(120)),
     "list:hole.cert.pl": "\n".join(f"polish-fake-{i}.example" for i in range(200)),
     "list:ialsearch": {"response": {"docs": [{"website_s": f"https://mas-warned-{i}.example/#/x ; www.mas-second-{i}.example"} for i in range(80)]}},

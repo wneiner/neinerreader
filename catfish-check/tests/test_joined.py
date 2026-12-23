@@ -407,6 +407,13 @@ class Listed(unittest.TestCase):
         self.assertEqual([(x["firm"], x["where"]) for x in got], [("Fake Capital 3", "their phone number"), ("Fake Capital 9", "a number in the chat"), ("Fake Capital 4", "an email address in the chat"), ("Fake Capital 11", "in the document a.pdf")])
         self.assertEqual([c["level"] for c in dashboard.cross_checks({}, {"listed": got}, None, None, [])], ["bad"] * 4)
 
+    def test_addresses_on_the_french_list(self):
+        with mock_net():
+            got = traces.on_french_list({"email": "Cheap.Loans+a@gmail.com"}, {"emails": ["someone@scam-mail.example", "honest@real-bank.example", "prenom.nom@gmail.com"]}, [{"file": "a.pdf", "emails": ["desk7@french-fake-7.example"]}], "cheaploans@gmail.com")
+            self.assertEqual([(x["value"], x["where"]) for x in got], [("Cheap.Loans+a@gmail.com", "their email address"), ("someone@scam-mail.example", "an email address in the chat"), ("desk7@french-fake-7.example", "in the document a.pdf")])
+            self.assertEqual(traces.on_french_list({}, {}, []), [])
+        self.assertIn("on the warning list of France's financial regulator (AMF)", dashboard.cross_checks({}, {"listed": got}, None, None, [])[0]["text"])
+
     def test_their_employer(self):
         with mock_net():
             items = {i["title"]: i for i in enrich.story_checks({"name": "Mark Webb", "employer": "Fake Capital 5, LLC"})["items"]}
