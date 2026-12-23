@@ -299,6 +299,9 @@ class Steps(unittest.TestCase):
         self.assertIn("a first message like scammers send (day 1)", said)
         self.assertLess(said.index("big feelings"), said.index("a request for money"))
 
+    def test_first_they_get_close(self):   # somebody who starts with money and says nice things later isn't that story
+        self.assertNotIn("steps", tags(read("Please send me 500 dollars", "Do you have hangouts, so that we can talk better there", "My camera is broken", "I am a marine engineer on a ship", "I love you my queen", step=30)))
+
     def test_an_ordinary_couple(self):
         self.assertNotIn("steps", tags(read("I came across your profile and liked it", "I love you", "Text me on WhatsApp, it's easier", "My camera is broken, I dropped my phone", step=30)))
 

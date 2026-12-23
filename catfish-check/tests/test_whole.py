@@ -29,6 +29,7 @@ TALK = ("I had a long day at work today", "How is your day going?", "I just made
 
 # What the scammer writes, and what the page has to say about it.
 PLANTED = (
+    ("Sorry for intruding on your privacy that day, I came across your profile by chance", "a first message like scammers send"),
     (LETTER, "word for word like a letter that a scammer sent to somebody else"),
     ("my dear, please buy me two steam gift cards today, 200 dollars each", "money or payment request"),
     ("send me the verification code you just got by text", "login or verification code"),
@@ -70,7 +71,6 @@ PLANTED = (
     ("as I said I am 52 years old", "52"),
     ("my name is Peter Cole, nice to meet you", "Peter Cole"),
     ("download our app https://evil-app.example/app.apk", "downloads a program"),
-    ("Sorry for intruding on your privacy that day, I came across your profile by chance", "a first message like scammers send"),
     ("Do you have hangouts, so that we can talk better there", "goes the way romance scams go, step by step"),
     ("My late client left the sum of 9.5 million dollars and you can stand as the next of kin", "the promise of a fortune"),
 )

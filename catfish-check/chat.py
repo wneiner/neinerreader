@@ -765,10 +765,10 @@ def read_words(theirs, start, out):
                                + ("Read the quotes below" if n > 1 or sure else "One such message can be chance, so read it") + ". Origin, faith and grammar weren't looked at"})
 
     # --- the steps of the chat, in the order they came
-    steps = sorted((p["first_day"] or 0, p["key"]) for p in out["patterns"] if p["key"] in STEPS)
-    asked = [s for s in steps if s[1] in ASKING]
-    if len({k for _, k in steps}) >= 5 and asked and any(k in ("opener", "lovebomb", "persona") for _, k in steps) and any(k in ("offplatform", "novideo", "secrecy") for _, k in steps):
-        told = ", then ".join(STEPS[k] + (f" (day {d})" if start else "") for d, k in steps[:7])
+    steps = sorted((min(e["n"] for e in p["examples"]), p["first_day"], p["key"]) for p in out["patterns"] if p["key"] in STEPS)
+    asked, near = [s for s in steps if s[2] in ASKING], [s for s in steps if s[2] in ("opener", "lovebomb", "persona")]
+    if len(steps) >= 5 and asked and near and near[0] < asked[0] and any(k in ("offplatform", "novideo", "secrecy") for _, _, k in steps):   # first they get close, then they ask
+        told = ", then ".join(STEPS[k] + (f" (day {d})" if start else "") for _, d, k in steps[:8])
         out["signals"].append({"level": "bad", "tag": "steps", "text": f"The chat goes the way romance scams go, step by step: {told}. Each step alone means little. All of them together rarely happen by chance"})
 
     # --- things they wrote that other checks can use

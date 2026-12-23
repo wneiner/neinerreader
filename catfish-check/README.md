@@ -297,8 +297,8 @@ storage between local files. Firefox may not, so scores can show "Not scored" th
   2,519 unseen scam letters. Countries, faith, greetings, family and grief were left out on purpose, because where somebody is from is no sign of anything. One message like that is only a note. Two count.
 - **Real scammers' chat lines** are harder. Of 82 that volunteers had posted and that no part of the program was made from, the rules and the wording check together find 73%. The version before it found 10%.
   So about one in four gets through, and a clean page is no proof.
-- **The steps of a chat.** An opening line like scammers send, big feelings, another app, a reason not to be seen, trouble, money: each means little. When at least five different kinds come up, with a request
-  among them, the page says so once, with the day of each.
+- **The steps of a chat.** An opening line like scammers send, big feelings, another app, a reason not to be seen, trouble, money: each means little. When at least five different kinds come up, first getting close and then a request
+  for something, the page says so once, with the day of each.
 - **Other languages** were tried on 266,000 everyday sentences, most of them from Mozilla's Common Voice collection: 70 were taken for a scam phrase, two
   thirds of those for some form of "I love you". Of 180 typical lines from scammers, written for this test, all are found, which says less than real ones would. English was recognised for all 37,756 speakers of another collection.
 - **Names** were tried on 20,000 pairs of strangers with common American names: none was taken for the same person.
@@ -388,7 +388,7 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 python3 -m unittest discover -s tests
 ```
 
-513 tests cover the offline logic directly, every online service through canned responses in
+514 tests cover the offline logic directly, every online service through canned responses in
 `tests/mock_services.py`, how accounts are joined, and regression cases for false positives (innocent chat messages,
 accented names, foreign phone numbers, common job titles). `tests/test_whole.py` runs the whole program on a made-up scammer
 with 44 planted clues, which all have to reach the page, and on six honest people, who have to come out clean. They don't prove the live services still answer in that format.
