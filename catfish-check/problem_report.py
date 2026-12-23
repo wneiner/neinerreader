@@ -18,7 +18,7 @@ from dashboard import coverage
 
 TOOLS = ("sherlock", "maigret", "socialscan", "holehe", "exiftool", "ffmpeg", "ai-model", "twilio", "llm")
 SERVICES = ("GitHub", "Reddit", "Telegram", "Gravatar", "Email MX records", "StopForumSpam email", "Disposable email list", "Email domain age (RDAP)", "Email origin IP",
-            "Email headers", "Domain age", "Hosting", "urlscan", "Wayback", "Tron wallet", "Bitcoin wallet", "Blockchair", "Chainabuse", "VirusTotal", "IPQS phone", "IPQS email", "IPQS",
+            "Email headers", "Domain age", "Hosting", "Short link", "urlscan", "Wayback", "Tron wallet", "Bitcoin wallet", "Blockchair", "Chainabuse", "VirusTotal", "IPQS phone", "IPQS email", "IPQS",
             "Watchlist: California DFPI Crypto Scam Tracker", "Watchlist: CFTC RED list", "Watchlist: SEC PAUSE list", "Proton", "NPI", "ORCID", "FINRA",
             "Links", "Story", "Wallets", "IBAN", "Documents", "MRZ")
 SAFE_DETAIL = re.compile(r"\d+ handle\(s\), \d+ failed(, \d+ blocked)?|exit \d+|HTTP (\d{3}|none)|\d+ file\(s\)|not installed( \(setup --with-ai\))?|not requested \(--email-probe\)"
@@ -31,7 +31,7 @@ def load(path):
     try:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
 
 
@@ -69,12 +69,12 @@ def report(case_dir):
              f"Python {platform.python_version()}, {'WSL' if 'microsoft' in platform.release().lower() else platform.system()}"]
     last = {}
     try:
-        with open(os.path.join(results, "runlog.jsonl"), encoding="utf-8") as f:
+        with open(os.path.join(results, "runlog.jsonl"), encoding="utf-8", errors="replace") as f:
             for line in f:
                 try:
                     entry = json.loads(line)
                     last[entry["tool"]] = entry
-                except (ValueError, KeyError, TypeError):
+                except (ValueError, KeyError, TypeError, RecursionError):
                     continue
     except OSError:
         lines.append("No run log: the check may not have got that far")
@@ -96,11 +96,12 @@ def report(case_dir):
                     text += f"; {len(fooled['sites'])} sites say yes to any name"
                 text += f"; {kind + ' ' if len(kinds) > 1 else ''}answered {c['answered']}{'%' if c.get('percent') else ' of ' + str(c['total'])}"
         lines.append(text)
-    enrich = load(os.path.join(results, "enrich.json")) or {}
+    enrich = load(os.path.join(results, "enrich.json"))
+    enrich = enrich if isinstance(enrich, dict) else {}
     seen = defaultdict(Counter)
     for c in enrich.get("checks") or []:
         if isinstance(c, dict):
-            seen[service(c.get("name"))]["ok" if c.get("status") == "ok" else "skipped" if c.get("status") == "skipped" else reason(c.get("detail"))] += 1
+            seen[service(c.get("name"))]["ok" if c.get("status") == "ok" else "earlier answer used" if c.get("status") == "saved" else "skipped" if c.get("status") == "skipped" else reason(c.get("detail"))] += 1
     lines.append("\nOnline lookups")
     lines += [f"  {name}: " + ", ".join(f"{what} x{n}" if n > 1 else what for what, n in sorted(counts.items())) for name, counts in sorted(seen.items())] or ["  none"]
     lines.append("\nFindings (how many, not what)")

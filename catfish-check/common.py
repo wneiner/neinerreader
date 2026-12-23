@@ -1,7 +1,10 @@
 """Helpers shared by the catfish-check modules: name matching, countries, wording."""
 
+import json
 import math
+import os
 import re
+import threading
 import unicodedata
 
 US_STATES = {"AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "DC", "FL", "GA", "HI", "ID", "IL", "IN", "IA", "KS", "KY",
@@ -33,7 +36,11 @@ PLACE_ALIASES = {"uk": "GB", "u.k.": "GB", "england": "GB", "scotland": "GB", "w
                  "paris": "FR", "berlin": "DE", "munich": "DE", "madrid": "ES", "rome": "IT", "amsterdam": "NL",
                  "toronto": "CA", "vancouver": "CA", "sydney": "AU", "melbourne": "AU", "mumbai": "IN", "delhi": "IN",
                  "manila": "PH", "kuala lumpur": "MY", "bangkok": "TH", "phnom penh": "KH", "moscow": "RU", "kyiv": "UA",
-                 "cote d'ivoire": "CI", "korea": "KR", "holland": "NL", "czech republic": "CZ"}
+                 "cote d'ivoire": "CI", "korea": "KR", "holland": "NL", "czech republic": "CZ", "montreal": "CA", "ottawa": "CA",
+                 "hamburg": "DE", "frankfurt": "DE", "cologne": "DE", "stuttgart": "DE", "dusseldorf": "DE", "leipzig": "DE",
+                 "bangalore": "IN", "bengaluru": "IN", "hyderabad": "IN", "chennai": "IN", "kolkata": "IN", "pune": "IN", "goa": "IN",
+                 "jakarta": "ID", "bali": "ID", "surabaya": "ID", "casablanca": "MA", "marrakech": "MA", "marrakesh": "MA", "rabat": "MA",
+                 "bogota": "CO", "medellin": "CO", "tel aviv": "IL", "jerusalem": "IL", "haifa": "IL", "milan": "IT", "barcelona": "ES"}
 
 GENERIC_CALLER = {"wireless caller", "wireless", "unknown", "unknown caller", "unavailable", "name unavailable", "private",
                   "private caller", "cell phone", "cellular", "toll free", "out of area", "anonymous", "spam", "scam likely",
@@ -163,12 +170,20 @@ def clean_person_name(name):
     return (parts[0], parts[-1]) if len(parts) >= 2 else (parts[0] if parts else "", "")
 
 
+def _city_abroad(loc):
+    """The country code in "Berlin, DE" or "Mumbai, IN": two letters that are also a US state, after a city we know is elsewhere."""
+    m = re.match(r"\s*([^,]+),\s*([A-Za-z]{2})\.?\s*$", loc)
+    return m.group(2).upper() if m and PLACE_ALIASES.get(fold(m.group(1)).strip()) == m.group(2).upper() else ""
+
+
 def us_state(location):
     """Two-letter state code if the location is clearly in the US, else ''."""
     loc = location or ""
     low = fold(loc)
     if re.search(r"\b(toronto|vancouver|montreal|calgary|ottawa|edmonton|winnipeg|quebec)\b.*\bca\.?\s*$", low):
         return ""   # "Toronto, CA" is Canada, not California
+    if _city_abroad(loc):
+        return ""
     m = re.search(r"(?:,\s*|[a-z]\s+)([A-Za-z]{2})\b\.?\s*(?:\d{5})?\s*(?:,?\s*(USA?|United States))?\s*$", loc)
     if m and m.group(1).upper() in US_STATES and (m.group(1).isupper() or m.group(2)):
         return m.group(1).upper()
@@ -188,6 +203,8 @@ def country_of(text):
     if re.search(r"\b(ontario|quebec|british columbia|alberta|manitoba|saskatchewan|nova scotia|new brunswick)\b", low) \
             or (re.search(r"\bca\.?\s*$", low) and re.search(r"\b(toronto|vancouver|montreal|calgary|ottawa|edmonton|winnipeg)\b", low)):
         return "CA"
+    if _city_abroad(text):
+        return _city_abroad(text)
     if re.search(r"\bgeorgia\b", low) and not us_state(text):
         return "GE" if re.search(r"\b(tbilisi|batumi|kutaisi)\b", low) else ""
     if us_state(text) or re.search(r"\b(usa|u\.s\.a?\.?|united states)\b", low):
@@ -271,3 +288,36 @@ def country_name(code):
 
 def plural(n, word, many=None):
     return f"{n} {word if n == 1 else (many or word + 's')}"
+
+
+def load_case(path):
+    """case.json with every field in the type the code expects, so a hand-edited file can't stop a build. None if it's unreadable."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            case = json.load(f)
+    except (OSError, ValueError, RecursionError):
+        return None
+    if not isinstance(case, dict):
+        return None
+    for key in ("usernames", "variants", "links", "wallets", "ibans", "image_urls"):
+        value = case.get(key)
+        case[key] = [v for v in value if isinstance(v, str) and v] if isinstance(value, list) else [value] if isinstance(value, str) and value else []
+    for key, value in case.items():
+        if not isinstance(value, (str, list, bool)):
+            case[key] = str(value) if isinstance(value, (int, float)) else ""
+        elif isinstance(value, list) and key not in ("usernames", "variants", "links", "wallets", "ibans", "image_urls"):
+            case[key] = ""
+    return case
+
+
+def write_atomic(path, text):
+    """Write a file in one step, so a full disk or a second run never leaves half of one behind."""
+    tmp = f"{path}.{os.getpid()}-{threading.get_ident()}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8", errors="replace") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except OSError:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise

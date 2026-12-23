@@ -13,7 +13,7 @@ import os
 import sys
 
 DEFAULT_MODEL = "Organika/sdxl-detector"
-IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif"}
+IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".jfif"}
 AI_WORDS = ("artificial", "fake", "ai", "generated", "synthetic", "sd", "dalle", "midjourney")
 REAL_WORDS = ("human", "real", "authentic", "natural", "photo")
 

@@ -22,16 +22,16 @@ import re
 import shutil
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import quote, quote_plus
 
-from common import (MAJOR_SITES, SHARED_SITES, country_name, country_of, km_outside, looks_like_name, name_tokens, names_match, parse_gps, plural,
-                    the_country, us_state)
+from common import (MAJOR_SITES, SHARED_SITES, country_name, country_of, km_outside, load_case, looks_like_name, names_match, parse_gps, plural,
+                    the_country, us_state, write_atomic)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATE = os.path.join(HERE, "dashboard_template.html")
 OVERVIEW_TEMPLATE = os.path.join(HERE, "overview_template.html")
-IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".heic"}
+IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".heic", ".jfif"}
 DHASH_MATCH = 12   # max differing bits (of 256) to call two photos visually the same
 DHASH_FLAT = 40    # hashes with fewer set (or unset) bits come from near-blank images and match anything
 THUMB = (480, 600)
@@ -78,12 +78,21 @@ GENERATOR_SIZES = {(512, 512), (768, 768), (832, 1216), (1216, 832), (896, 1152)
 LEVEL_RANK = {"info": 0, "warn": 1, "bad": 2}
 
 
-def load_json(path, default=None):
+def load_json(path, default=None, kind=None):
+    """The contents of a JSON file, or the default if it's missing, damaged or not the kind of thing expected (that of the default)."""
+    kind = kind or (type(default) if default is not None else object)
     try:
         with open(path, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
+            data = json.load(f)
+    except (OSError, ValueError, RecursionError):
         return default
+    return data if isinstance(data, kind) else default
+
+
+def fooled_sites(results, tool):
+    """Sites a tool said yes for when asked about a name nobody has."""
+    sites = load_json(os.path.join(results, tool, "decoy.json"), {}).get("sites")
+    return {s for s in sites if isinstance(s, str)} if isinstance(sites, list) else set()
 
 
 def sha256(path):
@@ -216,15 +225,36 @@ def ai_signals(markers, size, png_keys, software, model):
 
 
 
+def photo_day(stamp):
+    """The day a photo was taken as 2019-06-14, or "" when the camera's clock was never set (0000:00:00, 1970 or a date to come)."""
+    try:
+        d = datetime.strptime(str(stamp or "")[:10].replace("-", ":"), "%Y:%m:%d")
+    except ValueError:
+        return ""
+    return d.date().isoformat() if 1990 <= d.year and d <= datetime.now() + timedelta(days=1) else ""
+
+
+def readable_names(case_dir):
+    """Rename photos and documents whose names hold bytes no web page can show. They come out of old zip files."""
+    for sub in ("images", "documents"):
+        folder = os.path.join(case_dir, sub)
+        for f in os.listdir(folder) if os.path.isdir(folder) else []:
+            clean = re.sub(r"[\x00-\x1f\x7f\udc80-\udcff]", "_", f)
+            if clean != f and os.path.isfile(os.path.join(folder, f)):
+                while os.path.exists(os.path.join(folder, clean)):
+                    clean = "_" + clean
+                os.rename(os.path.join(folder, f), os.path.join(folder, clean))
+
+
 def build_images(case_dir, case):
     img_dir = os.path.join(case_dir, "images")
     flip_dir = os.path.join(img_dir, "flipped")
     thumb_dir = os.path.join(img_dir, "thumbs")
     results = os.path.join(case_dir, "results")
     exif = {os.path.basename(e.get("SourceFile", "")): e
-            for e in (load_json(os.path.join(results, "exif.json"), []) or [])}
+            for e in load_json(os.path.join(results, "exif.json"), []) if isinstance(e, dict)}
     model_out = load_json(os.path.join(results, "ai_model.json"), {}) or {}
-    model_results = model_out.get("results", {})
+    model_results = {k: v for k, v in model_out["results"].items() if isinstance(v, dict)} if isinstance(model_out.get("results"), dict) else {}
     cache_path = os.path.join(results, "imgcache.json")
     cache = load_json(cache_path, {}) or {}
     fresh = {}
@@ -239,7 +269,7 @@ def build_images(case_dir, case):
         key = [st.st_size, st.st_mtime_ns]
         thumb_name = name + ".jpg"  # keeps a.jpg and a.png apart
         flip_path, thumb_path = os.path.join(flip_dir, name), os.path.join(thumb_dir, thumb_name)
-        c = cache.get(name)
+        c = cache.get(name) if isinstance(cache.get(name), dict) else None
         readable = os.path.splitext(name)[1].lower() != ".heic" and Image is not None
         hit = bool(c and c.get("key") == key and (not readable or not c.get("ok") or (os.path.exists(flip_path) and os.path.exists(thumb_path))))
         if not hit:  # decode once: hashes, mirrored copy and thumbnail
@@ -253,9 +283,8 @@ def build_images(case_dir, case):
                         c["dhash"], c["dhash_mirror"] = dhash_pair(upright)
                         os.makedirs(flip_dir, exist_ok=True)
                         os.makedirs(thumb_dir, exist_ok=True)
-                        if not os.path.exists(flip_path):
-                            mirrored = ImageOps.mirror(upright)
-                            (mirrored.convert("RGB") if flip_path.lower().endswith((".jpg", ".jpeg")) else mirrored).save(flip_path)
+                        mirrored = ImageOps.mirror(upright)   # always redone: a different photo can have taken over this name
+                        (mirrored.convert("RGB") if flip_path.lower().endswith((".jpg", ".jpeg", ".jfif")) else mirrored).save(flip_path)
                         small = upright.convert("RGB")
                         small.thumbnail(THUMB)
                         small.save(thumb_path, quality=82)
@@ -297,12 +326,15 @@ def build_images(case_dir, case):
             "win_path_flipped": win_path(flip_path) if ok else "",
             "sha256": c["sha256"], "bytes": st.st_size, "gps": list(gps) if gps else None,
             "exif": fields, "flags": flags, "ai": ai, "ai_level": ai_level, "url": "",
-            "taken": str(meta.get("DateTimeOriginal", ""))[:10].replace(":", "-"),
+            "taken": photo_day(meta.get("DateTimeOriginal")),
             "dhash": c.get("dhash", ""), "dhash_mirror": c.get("dhash_mirror", ""),
         })
     if fresh != cache:
-        with open(cache_path, "w", encoding="utf-8") as f:
-            json.dump(fresh, f)
+        write_atomic(cache_path, json.dumps(fresh))
+    for folder, wanted in ((flip_dir, set(files)), (thumb_dir, {f + ".jpg" for f in files})):   # copies of photos taken out of the case
+        for f in os.listdir(folder) if os.path.isdir(folder) else []:
+            if f not in wanted:
+                os.remove(os.path.join(folder, f))
 
     # A picture found on their own profiles that matches one they sent ties the accounts together.
     sent = [im for im in images if im["origin"] == "provided" and usable_hash(im["dhash"])]
@@ -443,6 +475,7 @@ def unchecked(accounts, email, enrich):
         for tool, c in ((section or {}).get("coverage") or {}).items():
             if combine([c]) != "ok":
                 out.append({"text": f"{TOOL_JOB[tool]}: only {coverage_text(c)}", "card": card})
+    old = [c["name"] for c in (enrich or {}).get("checks", []) if c.get("status") == "saved"]
     failed = [c["name"] for c in (enrich or {}).get("checks", []) if c.get("status") == "error"]
     skipped = [c["name"] for c in (enrich or {}).get("checks", []) if c.get("status") == "skipped"]
     if (enrich or {}).get("network_down"):
@@ -451,6 +484,10 @@ def unchecked(accounts, email, enrich):
         names = failed + skipped
         out.append({"text": f"{plural(len(names), 'online lookup')} didn't get an answer: " + ", ".join(names[:5])
                             + (f" and {len(names) - 5} more" if len(names) > 5 else ""), "card": "evidence-card"})
+    if old:
+        out.append({"text": f"{plural(len(old), 'lookup')} didn't answer this time, so {'its earlier answer is' if len(old) == 1 else 'their earlier answers are'} shown: " + ", ".join(old[:5])
+                            + (f" and {len(old) - 5} more" if len(old) > 5 else ""), "card": "evidence-card"})
+    out += [{"text": t, "card": "sent-card" if "chat" in t else "accounts-card"} for t in (enrich or {}).get("limits", [])]
     return out
 
 
@@ -467,7 +504,7 @@ def always_yes(results, tool, name):
 
 def build_accounts(results, case):
     accounts, doubtful = {}, {}
-    fooled = {t.title(): set((load_json(os.path.join(results, t, "decoy.json"), {}) or {}).get("sites") or []) for t in ("sherlock", "maigret")}
+    fooled = {t.title(): fooled_sites(results, t) for t in ("sherlock", "maigret")}
     handles = case_usernames(case) + [v for v in case.get("variants", []) if v not in case_usernames(case)]
     current = {h.lower() for h in handles}
 
@@ -533,7 +570,7 @@ def build_email(case, results, enrich=None):
     if not address:
         return None
     hits, left_out = [], []
-    fooled = HOLEHE_ALWAYS_YES | set((load_json(os.path.join(results, "holehe", "decoy.json"), {}) or {}).get("sites") or [])
+    fooled = HOLEHE_ALWAYS_YES | fooled_sites(results, "holehe")
     for path in glob.glob(os.path.join(results, "holehe", "*.csv")):
         if not holehe_is_for(path, address):
             continue
@@ -575,7 +612,7 @@ GENERIC_NOTE = "Caller-name records are often out of date, shared on a family pl
 
 
 def apply_twilio(out, case, results):
-    tw = load_json(os.path.join(results, "twilio.json"))
+    tw = load_json(os.path.join(results, "twilio.json"), {})
     if not tw:
         return
     if out.get("e164") and tw.get("phone_number") and tw["phone_number"] != out["e164"]:
@@ -640,7 +677,7 @@ def build_phone(case, results):
     try:
         n = phonenumbers.parse(text, region)
     except phonenumbers.NumberParseException:
-        out["flags"].append({"level": "info", "text": f"Couldn't read this as a phone number. Add the country code, for example +1 or +44"})
+        out["flags"].append({"level": "info", "text": "Couldn't read this as a phone number. Add the country code, for example +1 or +44"})
         return out
 
     types = {T.MOBILE: "Mobile", T.FIXED_LINE: "Landline", T.FIXED_LINE_OR_MOBILE: "Mobile or landline",
@@ -1068,6 +1105,7 @@ def build_index(case, images, phone, accounts, enrich=None, chat=None):
         "platform": case.get("platform", ""),
         "name": case.get("name", ""),
         "updated": case.get("updated") or case.get("created", ""),
+        "created": case.get("created", ""),
         "usernames": [u.lower() for u in case_usernames(case)],
         "alt_handles": sorted(set((e.get("email") or {}).get("alt_handles", [])) | {v.lower() for v in case.get("variants", [])}),
         "email": (case.get("email") or "").lower(),
@@ -1166,12 +1204,12 @@ def find_links(case_dir, index):
         odir = os.path.join(home, other)
         if odir == case_dir:
             continue
-        oi = load_json(os.path.join(odir, "results", "index.json"))
+        oi = load_json(os.path.join(odir, "results", "index.json"), {})
         if not oi:
             continue
         matches = compare_index(index, oi)
         if matches:
-            links.append({"id": oi["id"], "title": oi["title"], "platform": oi.get("platform", ""),
+            links.append({"id": other, "title": oi["title"], "platform": oi.get("platform", ""),
                           "href": "../" + quote(other) + "/dashboard.html", "matches": matches})
     return links
 
@@ -1188,7 +1226,7 @@ def build_evidence(case_dir, images=()):
     for sub in ("images", "documents", "input", "results"):
         base = os.path.join(case_dir, sub)
         for root, dirs, files in os.walk(base):
-            dirs[:] = [d for d in dirs if d not in ("flipped", "thumbs")]
+            dirs[:] = [d for d in dirs if d not in ("flipped", "thumbs", "answers")]
             for f in sorted(files):
                 p = os.path.join(root, f)
                 rel = os.path.relpath(p, case_dir)
@@ -1207,21 +1245,21 @@ def build_evidence(case_dir, images=()):
         pass
     if old != body:  # keep the timestamp of the last real change
         stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(f"# catfish-check evidence hashes, generated {stamp}\n" + body)
+        write_atomic(path, f"# catfish-check evidence hashes, generated {stamp}\n" + body)
     return rows
 
 
 def read_log(results):
     latest = {}
     try:
-        with open(os.path.join(results, "runlog.jsonl"), encoding="utf-8") as f:
+        with open(os.path.join(results, "runlog.jsonl"), encoding="utf-8", errors="replace") as f:
             for line in f:
                 try:
                     entry = json.loads(line)
-                except ValueError:
+                except (ValueError, RecursionError):
                     continue
-                latest[entry.get("tool")] = entry  # keep the most recent run of each tool
+                if isinstance(entry, dict):
+                    latest[str(entry.get("tool"))] = entry  # keep the most recent run of each tool
     except OSError:
         pass
     return list(latest.values())
@@ -1247,7 +1285,7 @@ def render(template_path, out_path, data, title):
     # Case text is written by strangers. With every "<" escaped, no message or file name can close the
     # script or open an HTML comment inside it, either of which would blank the page. Inserted last so
     # nothing inside it is treated as a placeholder.
-    payload = (json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
+    payload = (re.sub("[\ud800-\udfff]", "\ufffd", json.dumps(data, ensure_ascii=False)).replace("<", "\\u003c")
                .replace("\u2028", "\\u2028").replace("\u2029", "\\u2029"))
     html = html.replace("/*__CATFISH_DATA__*/null", payload)
     old = None
@@ -1257,8 +1295,7 @@ def render(template_path, out_path, data, title):
     except OSError:
         pass
     if old != html:
-        with open(out_path, "w", encoding="utf-8") as f:
-            f.write(html)
+        write_atomic(out_path, html)
 
 
 def count_red(data):
@@ -1284,16 +1321,17 @@ def count_red(data):
 
 def build_case(case_dir, index_only=False):
     """Build one case. Returns ids of cases it shares evidence with."""
-    case = load_json(os.path.join(case_dir, "case.json"))
-    if not isinstance(case, dict):
+    case = load_case(os.path.join(case_dir, "case.json"))
+    if case is None:
         raise SystemExit(f"case.json in {case_dir} is missing or damaged")
-    case.setdefault("id", os.path.basename(case_dir))
+    case["id"] = os.path.basename(case_dir)   # the folder name is what every command uses, also after someone renames the folder
+    readable_names(case_dir)
     case["usernames"] = case_usernames(case)
     results = os.path.join(case_dir, "results")
     os.makedirs(results, exist_ok=True)
 
     enrich = load_json(os.path.join(results, "enrich.json"), {}) or {}
-    chat = load_json(os.path.join(results, "chat.json"))
+    chat = load_json(os.path.join(results, "chat.json"), kind=dict)
     phone = build_phone(case, results)
     if phone and enrich.get("phone"):
         phone["facts"] = enrich["phone"].get("facts", [])
@@ -1305,8 +1343,7 @@ def build_case(case_dir, index_only=False):
     index_path = os.path.join(results, "index.json")
     if index_only:
         if load_json(index_path) != index:
-            with open(index_path, "w", encoding="utf-8") as f:
-                json.dump(index, f)
+            write_atomic(index_path, json.dumps(index))
         return []
     linked = find_links(case_dir, index)
     usable_chat = chat if chat and not chat.get("error") and not chat.get("needs_them") else None
@@ -1346,8 +1383,7 @@ def build_case(case_dir, index_only=False):
     data["evidence"] = build_evidence(case_dir, images)
     index["red"] = count_red(data)
     if load_json(index_path) != index:
-        with open(index_path, "w", encoding="utf-8") as f:
-            json.dump(index, f)
+        write_atomic(index_path, json.dumps(index))
     # Keep the "built" stamp stable when nothing else changed, so rebuilds don't rewrite identical pages.
     old = load_json(os.path.join(results, ".last_build.json"), {}) or {}
     probe = json.dumps({k: v for k, v in data.items() if k != "generated"}, sort_keys=True, default=str)
@@ -1355,8 +1391,7 @@ def build_case(case_dir, index_only=False):
     if old.get("digest") == digest and old.get("generated"):
         data["generated"] = old["generated"]
     else:
-        with open(os.path.join(results, ".last_build.json"), "w", encoding="utf-8") as f:
-            json.dump({"digest": digest, "generated": data["generated"]}, f)
+        write_atomic(os.path.join(results, ".last_build.json"), json.dumps({"digest": digest, "generated": data["generated"]}))
     render(TEMPLATE, os.path.join(case_dir, "dashboard.html"), data, case.get("title") or case["id"])
     return [l["id"] for l in linked]
 
@@ -1379,9 +1414,9 @@ def build_overview(home):
     dirs = case_dirs(home)
     idx = {}
     for d in dirs:
-        i = load_json(os.path.join(d, "results", "index.json"))
+        i = load_json(os.path.join(d, "results", "index.json"), {})
         if i:
-            i["dir"] = os.path.basename(d)
+            i["dir"] = i["id"] = os.path.basename(d)
             idx[i["id"]] = i
     ids = sorted(idx)
     pairs = []
@@ -1396,7 +1431,7 @@ def build_overview(home):
         thumb = next((im for im in i["images"] if im.get("origin", "provided") == "provided"), None) or next(iter(i["images"]), None)
         cases.append({
             "id": cid, "title": i["title"], "platform": i.get("platform", ""), "name": i.get("name", ""),
-            "updated": i.get("updated", ""), "usernames": i["usernames"], "phone": i["phone"], "email": i["email"],
+            "updated": i.get("updated", ""), "created": i.get("created", ""), "usernames": i["usernames"], "phone": i["phone"], "email": i["email"],
             "photos": len(i["images"]), "hits": i.get("hits", 0), "voip": i.get("voip", False),
             "ai_flag": i.get("ai_flag", False), "red": i.get("red", 0),
             "thumb": f"{quote(i['dir'])}/{thumb.get('thumb') or thumb['src']}" if thumb else "",

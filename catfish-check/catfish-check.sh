@@ -115,7 +115,7 @@ Speed and control
   --quick              skip Maigret (much faster, fewer sites)
   --remove VALUE       take a mistyped username, link, phone, email... out of the case
   --refresh            redo the username and email scans even if nothing changed
-  --offline            skip every online lookup in the extra checks
+  --offline            look nothing up in the extra checks; answers from earlier runs are used
   --no-open            don't open the dashboard when finished
 
 Environment: CATFISH_HOME (cases folder), CATFISH_TOOLS (tool install folder),
@@ -255,6 +255,9 @@ slugify() {
     [[ "$1" =~ ^[[:space:][:punct:]]*$ ]] && die "that name has no letters or digits in it: $1"
     s="case-$(printf '%s' "$1" | sha256sum | cut -c1-8)"
   fi
+  # Folder names have a length limit, and overview.html is the page listing every case.
+  if (( ${#s} > 100 )) && [[ ! -d "$CASES_HOME/$s" ]]; then s="${s:0:90}-$(printf '%s' "$1" | sha256sum | cut -c1-8)"; fi
+  [[ "$s" == overview.html ]] && s="overview"
   printf '%s' "$s"
 }
 
@@ -353,27 +356,32 @@ run_maigret() { maigret "$1" -J simple --folderoutput "$2" --no-progressbar --no
 DECOY_DAYS=7
 nonsense_name() { python3 -c 'import random; print("zqxjkv" + "".join(random.SystemRandom().choice("bcdfghjkmnpqrstvwxz") for _ in range(8)))'; }
 decoy_scan() { # TOOL. Writes decoy.json if any site answered.
-  local tool="$1" dir="$TOOLS_HOME/decoy/$1" name
+  local tool="$1" keep="$TOOLS_HOME/decoy/$1" work="$TOOLS_HOME/decoy/.work-$1-$BASHPID" name
+  local dir="$work/$1"   # its own folder, so two checks running at once don't delete each other's files
   name="$(nonsense_name)" || return 1
   [[ $tool == holehe ]] && name="$name@gmail.com"
-  rm -rf -- "$dir"; mkdir -p "$dir"
+  mkdir -p "$dir" "$keep"
   if [[ $tool == holehe ]]; then ( run_holehe "$dir" "$name" ) >"$dir/$name.log" 2>&1; else "run_$tool" "$name" "$dir" >"$dir/$name.log" 2>&1; fi
-  "$(report_python)" "$SCRIPT_DIR/dashboard.py" --always-yes "$TOOLS_HOME/decoy" "$tool" "$name" >"$dir/decoy.tmp" 2>/dev/null || return 1
-  mv "$dir/decoy.tmp" "$dir/decoy.json"
+  "$(report_python)" "$SCRIPT_DIR/dashboard.py" --always-yes "$work" "$tool" "$name" >"$dir/decoy.json" 2>/dev/null || { rm -rf -- "$work"; return 1; }
   # Mostly blocked: use what it did learn, but look again next time instead of in a week.
-  (( $(answered "$TOOLS_HOME/decoy" "$tool" "$name") > 0 )) || touch -d "30 days ago" "$dir/decoy.json"
+  (( $(answered "$work" "$tool" "$name") > 0 )) || touch -d "30 days ago" "$dir/decoy.json"
+  mv -f "$dir/decoy.json" "$keep/decoy.json"
+  rm -rf -- "$work"
 }
 decoy_fresh() { [[ -n "$(find "$TOOLS_HOME/decoy/$1/decoy.json" -mtime "-$DECOY_DAYS" 2>/dev/null)" ]]; }
 
 # scan_handles TOOL LABEL MINUTES HANDLE...  Uses R, refresh, skipped and done_steps from cmd_run.
 scan_handles() {
-  local tool="$1" label="$2" mins="$3" u i=0 errs=0 blocked=0 t0; shift 3
+  local tool="$1" label="$2" mins="$3" u i=0 errs=0 blocked=0 kept=0 f good t0; shift 3
   local dir="$R/$tool"; local -a todo=()
   if ! have "$tool"; then
     skipped+=("$label isn't installed; run setup"); log_run "$tool" skipped 0 "not installed"; return
   fi
   mkdir -p "$dir"; touch "$dir/.handles"
   decoy_fresh "$tool" && cp "$TOOLS_HOME/decoy/$tool/decoy.json" "$dir/decoy.json"
+  # While a finished scan is redone, the earlier result waits in .old. It comes back if the new one fails, is blocked or is stopped.
+  if [[ -d "$dir/.old" ]]; then mv -f "$dir/.old"/* "$dir/" 2>/dev/null; rm -rf -- "$dir/.old"; fi
+  local before; before="$(<"$dir/.handles")"
   (( refresh )) && : >"$dir/.handles"
   for u in "$@"; do grep -qxF -- "$u" "$dir/.handles" || todo+=("$u"); done
   if (( ! ${#todo[@]} )); then ok "$label: nothing new to scan, reusing earlier results (--refresh redoes them)"; return; fi
@@ -383,30 +391,49 @@ scan_handles() {
   if ! decoy_fresh "$tool"; then decoy_scan "$tool" 9>&- & decoy=$!; fi   # alongside the first handle, so it costs little time
   for u in "${todo[@]}"; do
     ((i++))
-    rm -f "$dir/$u.csv" "$dir/report_${u}_simple.json"; : >"$dir/$u.log"
+    good=0; grep -qxF -- "$u" <<<"$before" && good=1
+    for f in "$u.csv" "report_${u}_simple.json" "$u.log"; do
+      if (( good )) && [[ -f "$dir/$f" ]]; then mkdir -p "$dir/.old"; mv -f "$dir/$f" "$dir/.old/"; else rm -f "$dir/$f"; fi
+    done
+    : >"$dir/$u.log"
     if [[ $tool == sherlock ]]; then
       run_step "$label $i/${#todo[@]} @$u" "$dir/$u.log" run_sherlock "$u" "$dir"
     else
       run_step "$label $i/${#todo[@]} @$u" "$dir/$u.log" run_maigret "$u" "$dir"
     fi
-    if (( STEP_RC != 0 )); then ((errs++)); elif (( $(answered "$R" "$tool" "$u") > 0 )); then printf '%s\n' "$u" >>"$dir/.handles"; else ((blocked++)); fi
+    if (( STEP_RC == 0 && $(answered "$R" "$tool" "$u") > 0 )); then
+      printf '%s\n' "$u" >>"$dir/.handles"
+    else
+      if (( good )); then mv -f "$dir/.old"/* "$dir/"; printf '%s\n' "$u" >>"$dir/.handles"; ((kept++)); elif (( STEP_RC != 0 )); then ((errs++)); else ((blocked++)); fi
+    fi
+    rm -rf -- "$dir/.old"
   done
   if [[ -n "$decoy" ]]; then
     kill -0 "$decoy" 2>/dev/null && run_step "Finding sites that say yes to any name" "$dir/decoy.log" tail --pid="$decoy" -f /dev/null
     wait "$decoy" && cp "$TOOLS_HOME/decoy/$tool/decoy.json" "$dir/decoy.json"
     rm -f "$dir/decoy.log"
   fi
-  log_run "$tool" "$( (( errs + blocked )) && echo error || echo ok)" "$(( $(date +%s) - t0 ))" "${#todo[@]} handle(s), $errs failed, $blocked blocked"
+  log_run "$tool" "$( (( errs + blocked + kept )) && echo error || echo ok)" "$(( $(date +%s) - t0 ))" "${#todo[@]} handle(s), $errs failed, $(( blocked + kept )) blocked"
+  (( kept )) && skipped+=("$label didn't get through for $kept handle(s), so the earlier result was kept")
   (( errs )) && skipped+=("$label failed for $errs handle(s); details in results/$tool. It will be tried again next time")
   (( blocked )) && skipped+=("$label was blocked by most sites for $blocked handle(s). It will be tried again next time")
   done_steps+=("$tool scan")
 }
 
-# The handle in what someone typed or pasted: "@bob", "bob" or "https://instagram.com/bob/". Empty if it can't be one.
+# The handle in what someone typed or pasted: "@bob", "bob" or "https://instagram.com/bob/reels". Empty if it can't be one.
 clean_username() {
-  local u="$1"
+  local u="$1" first rest
   if [[ "$u" == *://* || "$u" == www.* || "$u" == */* && "$u" == *.*/* && "$u" != ..* ]]; then
-    u="${u%%\?*}"; u="${u%%#*}"; u="${u%/}"; u="${u##*/}"
+    u="${u#*://}"; u="${u%%\?*}"; u="${u%%#*}"
+    [[ "$u" == */* ]] || return 0            # only a site, no profile
+    rest="${u#*/}"; first="${rest%%/*}"
+    case "${first,,}" in
+      in|user|users|u|profile|profiles|people|add|stories|s|c)   # linkedin.com/in/bob, reddit.com/user/bob, snapchat.com/add/bob
+        [[ "$rest" == */* ]] || return 0
+        rest="${rest#*/}"; first="${rest%%/*}" ;;
+      p|reel|reels|explore|posts|post|watch|groups|status|share|photo|photos|video|videos|hashtag|search|login) return 0 ;;   # a post, not a person
+    esac
+    u="$first"
   fi
   u="${u#@}"
   [[ "$u" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$ && "$u" != *.php && "$u" != *..* ]] && printf '%s' "$u"
@@ -418,7 +445,16 @@ valid_phone() { (( $(printf '%s' "$1" | tr -cd '0-9' | wc -c) >= 7 )); }
 # Returns 1 when that exact file is already there.
 keep_file() {
   local name dest tag
-  name="$(basename -- "$1")"; dest="$2/$name"
+  name="${3:-$(basename -- "$1")}"
+  # Names from old zip files can hold bytes no web page can show, and some are too long to add an ending to.
+  name="$(printf '%s' "$name" | iconv -c -f UTF-8 -t UTF-8 2>/dev/null | tr -d '\000-\037\177')"
+  if (( $(printf '%s' "$name" | wc -c) > 200 )); then
+    tag="$(printf '%s' "$name" | sha256sum | cut -c1-6)"
+    local end="${name##*.}"; [[ "$end" =~ ^[A-Za-z0-9]{1,8}$ ]] && end=".$end" || end=""
+    name="$(printf '%s' "$name" | head -c 100 | iconv -c -f UTF-8 -t UTF-8 2>/dev/null)-$tag$end"
+  fi
+  [[ -n "$name" && "$name" != .* ]] || name="file${name}"
+  dest="$2/$name"
   [[ -e "$dest" ]] && cmp -s -- "$1" "$dest" && return 1
   if [[ -e "$dest" ]]; then
     tag="$(sha256sum <"$1" | cut -c1-6)"
@@ -426,6 +462,17 @@ keep_file() {
     [[ -e "$dest" ]] && return 1
   fi
   cp -- "$1" "$dest"
+}
+
+# What kind of photo a file is: "same" if its name already says so, the right ending if its first bytes do, or nothing.
+photo_type() {
+  local head
+  case "${1,,}" in *.jpg|*.jpeg|*.png|*.webp|*.gif|*.heic|*.bmp) echo same; return ;; esac
+  head="$(head -c 12 -- "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')"
+  case "$head" in
+    ffd8ff*) echo jpg ;; 89504e47*) echo png ;; 47494638*) echo gif ;; 52494646????????57454250) echo webp ;;
+    ????????66747970686569?? | ????????667479706d696631) echo heic ;;
+  esac
 }
 
 report_python() {
@@ -602,14 +649,15 @@ cmd_run() {
     warn "--llm needs ANTHROPIC_API_KEY to be set; the review will be skipped if no credentials are found"
   fi
 
-  local slug; slug="$(slugify "$case_name")"
+  local slug; slug="$(slugify "$case_name")" || exit 1
   CASE_DIR="$CASES_HOME/$slug"
   local is_new=1; [[ -f "$CASE_DIR/case.json" ]] && is_new=0
   if (( ! is_new )) && ! jq -e 'type == "object"' "$CASE_DIR/case.json" >/dev/null 2>&1; then
     die "the details file of this case is damaged: $CASE_DIR/case.json
        Your photos and results are still there. Rename that file and run this again to start its details over"
   fi
-  mkdir -p "$CASE_DIR"/{images,results,evidence,documents,input}
+  umask 077   # chats, photos and passport details: for this user only
+  mkdir -p "$CASE_DIR"/{images,results,evidence,documents,input} || die "couldn't create the case folder $CASE_DIR. Check that the disk isn't full and that you can write there"
   chmod 700 "$CASES_HOME" "$CASE_DIR" 2>/dev/null || true
   if have flock; then
     exec 9>"$CASE_DIR/.lock"
@@ -661,21 +709,26 @@ cmd_run() {
       | .ibans = ((($o.ibans // []) + ($n.ibans // [])) | unique)
       | .usernames = (($old_users + ($n.usernames // [])) | unique)
       | .variants = (((($o.variants // []) + ($n.variants // [])) | unique) - .usernames)' \
-      "$CASE_DIR/case.json" >"$CASE_DIR/case.json.tmp" && mv "$CASE_DIR/case.json.tmp" "$CASE_DIR/case.json"
+      "$CASE_DIR/case.json" >"$CASE_DIR/case.json.tmp"
   else
     jq --arg now "$(date -Is)" '. + {created:$now} | .variants = ((.variants // []) - (.usernames // []))' \
-      <<<"$new" >"$CASE_DIR/case.json"
+      <<<"$new" >"$CASE_DIR/case.json.tmp"
   fi
-  local gone
+  [[ $? == 0 && -s "$CASE_DIR/case.json.tmp" ]] && mv "$CASE_DIR/case.json.tmp" "$CASE_DIR/case.json" \
+    || die "couldn't save the details of this case, so nothing was checked. Is the disk full? ($CASE_DIR)"
+  local gone handle
   for gone in "${removals[@]+"${removals[@]}"}"; do
+    handle="$(clean_username "$gone")"   # a pasted profile link means the username in it, unless the link itself is in the case
+    [[ -n "$handle" ]] && ! jq -e --arg w "$gone" '[.. | strings | select(. == $w)] | length > 0' "$CASE_DIR/case.json" >/dev/null && gone="$handle"
     if jq -e --arg v "${gone#@}" --arg w "$gone" '[.. | strings | select(. == $v or . == $w)] | length > 0' "$CASE_DIR/case.json" >/dev/null; then
       jq --arg v "${gone#@}" --arg w "$gone" 'def hit: . == $v or . == $w;
         with_entries(if (.value|type) == "array" then .value |= map(select(hit|not))
                      elif (.key|IN("id","title","created","updated")) then . elif (.value|type) == "string" and (.value|hit) then .value = "" else . end)' \
         "$CASE_DIR/case.json" >"$CASE_DIR/case.json.tmp" && mv "$CASE_DIR/case.json.tmp" "$CASE_DIR/case.json"
       for z in sherlock maigret; do
-        [[ -n "$(clean_username "$gone")" ]] && rm -f -- "$R/$z/${gone#@}.csv" "$R/$z/${gone#@}.log" "$R/$z/report_${gone#@}_simple.json"
-        [[ -f "$R/$z/.handles" ]] && { grep -vxF -- "${gone#@}" "$R/$z/.handles" >"$R/$z/.h"; mv "$R/$z/.h" "$R/$z/.handles"; }
+        [[ -n "$handle" ]] || continue
+        rm -f -- "$R/$z/$handle.csv" "$R/$z/$handle.log" "$R/$z/report_${handle}_simple.json"
+        [[ -f "$R/$z/.handles" ]] && { grep -vxF -- "$handle" "$R/$z/.handles" >"$R/$z/.h"; mv "$R/$z/.h" "$R/$z/.handles"; }
       done
       ok "removed $gone from the case"
     else
@@ -691,18 +744,25 @@ cmd_run() {
 
   # Files. Missing ones are collected and reported at the end, so they don't scroll out of sight.
   local src p f n=0
-  copy_image() { keep_file "$1" "$CASE_DIR/images"; }
+  copy_image() { # Browsers on Windows save photos as .jfif, and some files have no ending at all.
+    local base="${1##*/}" ext
+    ext="$(photo_type "$1")"
+    [[ "$ext" == same ]] && base="" || { [[ "$base" =~ \.([Jj][Ff][Ii][Ff]|[Jj][Pp][Ee]|[Pp][Jj][Pp][Ee]?[Gg])$ ]] && base="${base%.*}"; base="$base.$ext"; }
+    keep_file "$1" "$CASE_DIR/images" "$base"
+  }
   local odd
   for src in "${images[@]+"${images[@]}"}"; do
     p="$(to_linux_path "$src")"
     if [[ -d "$p" ]]; then
       local before=$n
       while IFS= read -r -d '' f; do copy_image "$f" && ((n++)); done \
-        < <(find "$p" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.gif' -o -iname '*.heic' -o -iname '*.bmp' \) -print0)
-      (( n == before )) && [[ -z "$(find "$p" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.heic' \) -print -quit)" ]] \
+        < <(find "$p" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.gif' -o -iname '*.heic' -o -iname '*.bmp' -o -iname '*.jfif' \) -print0)
+      (( n == before )) && [[ -z "$(find "$p" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.gif' -o -iname '*.bmp' -o -iname '*.heic' -o -iname '*.jfif' \) -print -quit)" ]] \
         && skipped+=("no photos found in folder: $src")
-      odd="$(find "$p" -maxdepth 1 -type f ! \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.gif' -o -iname '*.heic' -o -iname '*.bmp' -o -name '.*' -o -iname 'desktop.ini' -o -iname 'thumbs.db' \) | wc -l)"
+      odd="$(find "$p" -maxdepth 1 -type f ! \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.gif' -o -iname '*.heic' -o -iname '*.bmp' -o -iname '*.jfif' -o -name '.*' -o -iname 'desktop.ini' -o -iname 'thumbs.db' \) | wc -l)"
       (( odd > 0 )) && skipped+=("$odd file(s) in $src that aren't photos by their name (use --video for clips)")
+    elif [[ -f "$p" && -z "$(photo_type "$p")" ]]; then
+      skipped+=("not a photo: $src (use --video for clips and --document for documents)")
     elif [[ -f "$p" ]]; then
       copy_image "$p" && ((n++))
     else
@@ -717,13 +777,21 @@ cmd_run() {
   done
   if [[ -n "$headers_file" ]]; then
     p="$(to_linux_path "$headers_file")"
-    if [[ -f "$p" ]]; then cp "$p" "$CASE_DIR/input/headers.eml"; done_steps+=("email headers"); else skipped+=("email headers file not found: $headers_file"); fi
+    if [[ "$p" -ef "$CASE_DIR/input/headers.eml" ]]; then :
+    elif [[ -f "$p" ]]; then cp -- "$p" "$CASE_DIR/input/headers.eml"; done_steps+=("email headers"); else skipped+=("email headers file not found: $headers_file"); fi
   fi
   if [[ -n "$chat_file" ]]; then
     p="$(to_linux_path "$chat_file")"
     if [[ -f "$p" ]]; then
-      rm -f "$CASE_DIR"/input/chat.*
-      case "$p" in *.json) cp "$p" "$CASE_DIR/input/chat.json" ;; *.[zZ][iI][pP]) cp "$p" "$CASE_DIR/input/chat.zip" ;; *) cp "$p" "$CASE_DIR/input/chat.txt" ;; esac
+      local kind=txt
+      case "$p" in *.[jJ][sS][oO][nN]) kind=json ;; *.[zZ][iI][pP]) kind=zip ;; esac
+      # Copy first, then drop the old one: the file given can be the copy already in this case.
+      if cp -- "$p" "$CASE_DIR/input/.new-chat"; then
+        rm -f "$CASE_DIR"/input/chat.*
+        mv "$CASE_DIR/input/.new-chat" "$CASE_DIR/input/chat.$kind"
+      else
+        rm -f "$CASE_DIR/input/.new-chat"; skipped+=("chat file couldn't be copied, so the earlier one was kept: $chat_file")
+      fi
     else
       skipped+=("chat file not found: $chat_file")
     fi
@@ -735,10 +803,14 @@ cmd_run() {
     if [[ ! -f "$p" ]]; then skipped+=("video not found: $src"); continue; fi
     if ! have ffmpeg; then skipped+=("video (ffmpeg isn't installed; run setup)"); log_run ffmpeg skipped 0 "not installed"; continue; fi
     local stem dur step
-    stem="video-$(basename "${p%.*}" | tr -d '\n' | tr -c 'A-Za-z0-9._-' '_')"
+    # The tag keeps two different videos called clip.mp4 apart.
+    stem="$(basename "${p%.*}" | tr -d '\n' | tr -c 'A-Za-z0-9._-' '_')"
+    stem="video-${stem:0:80}-$(sha256sum <"$p" | cut -c1-6)"
     dur="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$p" 2>/dev/null | cut -d. -f1)"
-    step=$(( ${dur:-6} / 6 )); (( step < 1 )) && step=1
-    if ffmpeg -loglevel error -y -i "$p" -vf "fps=1/$step" -frames:v 6 -q:v 2 "$CASE_DIR/images/${stem}-frame%02d.jpg" 2>>"$R/ffmpeg.log"; then
+    [[ "$dur" =~ ^[0-9]+$ ]] || dur=6   # some recordings don't say how long they are ("N/A")
+    step=$(( 10#$dur / 6 )); (( step < 1 )) && step=1
+    if ffmpeg -loglevel error -y -i "$p" -vf "fps=1/$step" -frames:v 6 -q:v 2 "$CASE_DIR/images/${stem}-frame%02d.jpg" 2>>"$R/ffmpeg.log" \
+        && compgen -G "$CASE_DIR/images/${stem}-frame*.jpg" >/dev/null; then
       ok "took frames from $(basename "$p")"; log_run ffmpeg ok 0 "$(basename "$p")"; done_steps+=("video frames")
     else
       skipped+=("video could not be read: $(basename "$p")"); log_run ffmpeg error 0 "$(basename "$p")"
@@ -779,11 +851,15 @@ cmd_run() {
       local nobody; nobody="$(nonsense_name)"   # searched too, to catch platforms that say yes to anything
       [[ -n "$email" ]] && ss_q+=("$nobody@gmail.com")
       (( ${#usernames[@]} )) && ss_q+=("$nobody")
-      run_step "Big-platform check (socialscan)" "$R/socialscan.log" socialscan "${ss_q[@]}" --json "$R/socialscan.json"
+      rm -f "$R/socialscan.new"
+      run_step "Big-platform check (socialscan)" "$R/socialscan.log" socialscan "${ss_q[@]}" --json "$R/socialscan.new"
       log_run socialscan "$([[ $STEP_RC == 0 ]] && echo ok || echo error)" "$STEP_SECS" "exit $STEP_RC"
-      if (( STEP_RC == 0 )) && jq -e '[.[][]? | select((.success|tostring|ascii_downcase) == "true")] | length > 0' "$R/socialscan.json" >/dev/null 2>&1; then
-        printf '%s' "$ss_want" >"$R/.socialscan"
+      if (( STEP_RC == 0 )) && jq -e '[.[][]? | select((.success|tostring|ascii_downcase) == "true")] | length > 0' "$R/socialscan.new" >/dev/null 2>&1; then
+        mv -f "$R/socialscan.new" "$R/socialscan.json"; printf '%s' "$ss_want" >"$R/.socialscan"
+      elif [[ "$(cat "$R/.socialscan" 2>/dev/null)" == "$ss_want" ]]; then
+        rm -f "$R/socialscan.new"; skipped+=("Big-platform check was blocked, so the earlier result was kept")
       else
+        [[ -f "$R/socialscan.new" ]] && mv -f "$R/socialscan.new" "$R/socialscan.json"
         rm -f "$R/.socialscan"; skipped+=("Big-platform check was blocked, so it will be tried again next time")
       fi
     fi
@@ -792,16 +868,21 @@ cmd_run() {
   # Email
   if [[ -n "$email" ]]; then
     if (( email_probe )); then
+      if [[ -d "$R/.holehe.old" ]]; then rm -rf "$R/holehe"; mv "$R/.holehe.old" "$R/holehe"; fi   # a refresh that was stopped halfway
       if (( ! refresh )) && [[ "$(cat "$R/holehe/.email" 2>/dev/null)" == "$email" ]]; then
         ok "email service check unchanged, reusing it"
       elif have holehe; then
+        rm -rf "$R/.holehe.old"
+        [[ "$(cat "$R/holehe/.email" 2>/dev/null)" == "$email" ]] && mv "$R/holehe" "$R/.holehe.old"
         rm -rf "$R/holehe"; mkdir -p "$R/holehe"; : >"$R/holehe.log"
         run_step "Email service check (Holehe)" "$R/holehe.log" run_holehe "$R/holehe" "$email"
         log_run holehe "$([[ $STEP_RC == 0 ]] && echo ok || echo error)" "$STEP_SECS" "exit $STEP_RC"
         if (( STEP_RC == 0 && $(answered "$R" holehe) > 0 )); then
-          printf '%s' "$email" >"$R/holehe/.email"
+          printf '%s' "$email" >"$R/holehe/.email"; rm -rf "$R/.holehe.old"
           decoy_fresh holehe || run_step "Finding sites that say yes to any address" "$R/holehe.log" decoy_scan holehe
           [[ -f "$TOOLS_HOME/decoy/holehe/decoy.json" ]] && cp "$TOOLS_HOME/decoy/holehe/decoy.json" "$R/holehe/decoy.json"
+        elif [[ -d "$R/.holehe.old" ]]; then
+          rm -rf "$R/holehe"; mv "$R/.holehe.old" "$R/holehe"; skipped+=("Email service check didn't get through, so the earlier result was kept")
         else
           skipped+=("Email service check failed or was blocked, so it will be tried again next time")
         fi
@@ -870,7 +951,7 @@ cmd_run() {
   fi
   if [[ "$(jq -r '.needs_them // empty' "$R/chat.json" 2>/dev/null)" != "" ]]; then
     printf '%sOne question:%s which person in the chat is them?\n' "$c_yellow" "$c_off"
-    jq -r '.senders | to_entries[] | "  - \"\(.key)\" (\(.value) messages)"' "$R/chat.json"
+    jq -r '.senders | to_entries[] | "  - \"\(.key | gsub("[[:cntrl:]]"; ""))\" (\(.value) messages)"' "$R/chat.json"
     echo "  Tell me with:  $SELF run $slug --chat-them \"THEIR NAME\""
     echo
   fi
@@ -905,18 +986,21 @@ except Exception:
   info "Twilio Lookup: $e164"
   start=$(date +%s)
   # Credentials go through curl's stdin config so they never show up in the process list.
-  code="$(printf 'user = "%s:%s"\n' "$TW_SID" "$TW_TOKEN" | curl -sS -K - -G \
+  local token="${TW_TOKEN//\\/\\\\}"; token="${token//\"/\\\"}"
+  code="$(printf 'user = "%s:%s"\n' "$TW_SID" "$token" | curl -sS -K - -G \
     "https://lookups.twilio.com/v2/PhoneNumbers/${e164/+/%2B}" \
     --data-urlencode "Fields=line_type_intelligence,caller_name" \
-    -o "$R/twilio.json" -w '%{http_code}' 2>"$R/twilio.log")"
+    -o "$R/twilio.new" -w '%{http_code}' 2>"$R/twilio.log")"
   if [[ "$code" == "200" ]]; then
+    mv -f "$R/twilio.new" "$R/twilio.json"
     ok "Twilio: $(jq -r '[.line_type_intelligence.type, .caller_name.caller_name] | map(select(. != null)) | join(", ")' "$R/twilio.json" 2>/dev/null)"
     log_run twilio ok "$(( $(date +%s) - start ))" "HTTP 200"
   else
-    local msg; msg="$(jq -r '.message // empty' "$R/twilio.json" 2>/dev/null)"
-    warn "Twilio returned HTTP ${code:-none} ${msg}"
+    local msg; msg="$(jq -r '.message // empty' "$R/twilio.new" 2>/dev/null)"
+    [[ "$code" == 000 ]] && code=none
+    if [[ "${code:-none}" == none ]]; then warn "Twilio couldn't be reached. Try again later"; else warn "Twilio said no (HTTP $code) ${msg}"; fi
     log_run twilio error "$(( $(date +%s) - start ))" "HTTP ${code:-none} ${msg}"
-    mv -f "$R/twilio.json" "$R/twilio-error.json" 2>/dev/null || true
+    rm -f "$R/twilio-error.json"; [[ -s "$R/twilio.new" ]] && mv -f "$R/twilio.new" "$R/twilio-error.json"; rm -f "$R/twilio.new"   # an earlier good result stays
   fi
 }
 
@@ -925,7 +1009,8 @@ cmd_report() {
     ""|-h|--help) echo "$SELF report NAME    rebuild one case's dashboard"; echo "$SELF report --all   rebuild every case"; return ;;
     --all) "$(report_python)" "$SCRIPT_DIR/dashboard.py" --all "$CASES_HOME" || die "rebuild failed"; return ;;
   esac
-  CASE_DIR="$CASES_HOME/$(slugify "$1")"
+  local slug; slug="$(slugify "$1")" || exit 1
+  CASE_DIR="$CASES_HOME/$slug"
   [[ -f "$CASE_DIR/case.json" ]] || die "there is no case called \"$1\". See your cases with: $SELF list"
   "$(report_python)" "$SCRIPT_DIR/dashboard.py" "$CASE_DIR" && ok "$CASE_DIR/dashboard.html"
 }
@@ -941,7 +1026,8 @@ cmd_compare() {
 
 cmd_open() {
   case "${1:-}" in ""|-h|--help) echo "$SELF open NAME   open a case's dashboard. See names with: $SELF list"; return ;; esac
-  local f="$CASES_HOME/$(slugify "$1")/dashboard.html"
+  local slug; slug="$(slugify "$1")" || exit 1
+  local f="$CASES_HOME/$slug/dashboard.html"
   [[ -f "$f" ]] || die "there is no case called \"$1\". See your cases with: $SELF list"
   open_file "$f"
 }
@@ -952,6 +1038,10 @@ cmd_delete() {
   slug="$(slugify "$1")" || exit 1
   dir="$CASES_HOME/$slug"
   [[ -f "$dir/case.json" && ! -L "$dir" ]] || die "there is no case called \"$1\". See your cases with: $SELF list"
+  if have flock && [[ -f "$dir/.lock" ]]; then
+    exec 9<"$dir/.lock"
+    flock -n 9 || die "this case is being checked right now. Wait for that to finish, then delete it"
+  fi
   echo "This permanently deletes the case \"$slug\":"
   echo "    $dir"
   echo "    $(find "$dir" -type f | wc -l) files, $(du -sh "$dir" | cut -f1): photos, chat, documents, results and evidence. There is no undo."
@@ -973,8 +1063,9 @@ cmd_delete() {
 # Which checks worked, without anything about the person, to paste when asking for help.
 cmd_problem() {
   case "${1:-}" in ""|-h|--help) echo "$SELF problem NAME   show which checks worked, safe to paste when asking for help. See names with: $SELF list"; return ;; esac
-  local dir; dir="$CASES_HOME/$(slugify "$1")"
-  [[ -d "$dir" ]] || die "there is no case called \"$1\". See your cases with: $SELF list"
+  local dir; dir="$(slugify "$1")" || exit 1
+  dir="$CASES_HOME/$dir"
+  [[ -f "$dir/case.json" ]] || die "there is no case called \"$1\". See your cases with: $SELF list"
   "$(report_python)" "$SCRIPT_DIR/problem_report.py" "$dir"
 }
 
@@ -1007,7 +1098,7 @@ cmd_app() {
   echo "    $url"
   echo "  Keep this window open while you use it. Press Ctrl-C to close it."
   (( no_open )) || open_url "$url"
-  trap 'kill "$server" 2>/dev/null; echo; echo "Closed."; exit 0' INT TERM
+  trap 'kill "$server" 2>/dev/null; echo; echo "Closed."; exit 0' INT TERM HUP   # HUP: the window was closed
   while kill -0 "$server" 2>/dev/null; do sleep 0.5; done
 }
 

@@ -91,9 +91,10 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
       </section>
 
       <section class="card" aria-labelledby="h-photos">
-        <header><h2 id="h-photos">Their photos</h2><span class="hint">You can also paste a screenshot anywhere on this page.</span></header>
-        <label class="drop" data-kind="images"><input class="sr" type="file" id="f-images" accept="image/*,.heic" multiple><strong>Drop photos here, or choose files</strong><span class="hint">Checked for AI marks, editing, location, and the same photo in your other checks</span></label>
+        <header><h2 id="h-photos">Their photos and videos</h2><span class="hint">You can also paste a screenshot anywhere on this page.</span></header>
+        <label class="drop" data-kind="images"><input class="sr" type="file" id="f-images" accept="image/*,video/*,.heic" multiple><strong>Drop photos or videos here, or choose files</strong><span class="hint">Checked for AI marks, editing, location, and the same photo in your other checks</span></label>
         <ul class="files" id="list-images" aria-label="Photos added"></ul>
+        <ul class="files" id="list-videos" aria-label="Videos added"></ul>
       </section>
 
       <section class="card" aria-labelledby="h-chat">
@@ -145,7 +146,7 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
     <header><h2 id="p-title">Checking…</h2><span class="hint clock" id="p-clock"></span></header>
     <ol class="steps" id="steps" aria-live="polite"></ol>
     <div id="p-end" style="margin-top:16px"></div>
-    <div class="actions" style="margin-top:16px"><a class="btn primary bigbtn" id="p-open" hidden>See what we found →</a><button type="button" id="p-again" hidden>Check someone else</button><button type="button" id="p-stop">Stop</button></div>
+    <div class="actions" style="margin-top:16px"><a class="btn primary bigbtn" id="p-open" hidden>See what we found →</a><button type="button" class="primary bigbtn" id="p-fix" hidden>Go back and fix it</button><button type="button" id="p-again" hidden>Check someone else</button><button type="button" id="p-stop">Stop</button></div>
     <details class="more" id="p-help" style="margin-top:16px" hidden><summary>Something look wrong? Get a report to paste</summary>
       <p class="hint" style="margin:8px 0">It says which checks worked. No names, usernames, links, messages or file names are in it. Read it before you share it.</p>
       <pre class="mono" id="p-report" tabindex="0" aria-label="Problem report" style="white-space:pre-wrap;background:var(--surface-2);padding:12px;border-radius:8px;margin:0 0 8px"></pre><button type="button" class="sm" id="p-copy">Copy the report</button></details>
@@ -162,13 +163,17 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
   const D = /*__CATFISH_DATA__*/null || { cases: [] };
   initTheme($("theme"));
   const batch = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
-  const files = { images: [], chat: [], documents: [] };   // {name, saved, url, busy}
+  const files = { images: [], videos: [], chat: [], documents: [] };   // {name, saved, url, busy}
   let uploading = 0;
-  const words = (id) => $(id).value.split(/[\s,]+/).filter(Boolean);
+  const words = (id) => $(id).value.split(id === "links" ? /\s+|,(?=\s|https?:)|,$/ : /[\s,]+/).filter(Boolean);   // a comma can be part of a link
   const post = async (path, body, raw) => {
     let r;
     try { r = await fetch(path, { method: "POST", headers: { "X-Catfish": "1" }, body: raw ? body : JSON.stringify(body || {}) }); }
-    catch (e) { throw new Error("The app isn't running any more. Start it again with ./catfish-check.sh app"); }
+    catch (e) {
+      // Dropping a folder, or a file that was moved since, fails the same way as a closed app. Ask which it was.
+      if (raw && await fetch("/api/job").then((x) => x.ok, () => false)) throw new Error("\"" + body.name + "\" couldn't be read. If it's a folder, open it and add the files inside");
+      throw new Error("The app isn't running any more. Start it again with ./catfish-check.sh app");
+    }
     const out = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(out.error || "Something went wrong");
     return out;
@@ -181,9 +186,12 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
       f.url ? el("img", { src: f.url, alt: f.name, onerror: (e) => { e.target.replaceWith(document.createTextNode(f.name)); } }) : f.name + (f.busy ? " …" : ""),
       el("button", { type: "button", "aria-label": "Remove " + f.name, text: "×", onclick: () => { files[kind].splice(files[kind].indexOf(f), 1); if (f.url) URL.revokeObjectURL(f.url); drawFiles(kind); plan(); } }))));
   }
-  async function add(kind, list) {
+  const MAX_FILE = 200 * 1024 * 1024;
+  async function add(where, list) {
     fail("");
     for (const file of list) {
+      const kind = where === "images" && /^video\//.test(file.type) ? "videos" : where;
+      if (file.size > MAX_FILE || !file.size) { fail("\"" + file.name + "\" is " + (file.size ? "over 200 MB. Cut or shrink it first" : "empty")); continue; }
       const f = { name: file.name || "pasted.png", busy: true, url: kind === "images" && /^image\//.test(file.type) ? URL.createObjectURL(file) : null };
       if (kind === "chat") files.chat = [];
       files[kind].push(f); uploading++; drawFiles(kind); plan();
@@ -204,9 +212,9 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
 
   // ---------- live summary
   function plan() {
-    const n = words("usernames").length, chat = $("chat_text").value.trim(), ph = files.images.length, sent = words("links").length + words("wallets").length + ($("ibans").value.trim() ? 1 : 0) + files.documents.length;
+    const n = words("usernames").length, chat = $("chat_text").value.trim(), ph = files.images.length, vid = files.videos.length, sent = words("links").length + words("wallets").length + ($("ibans").value.trim() ? 1 : 0) + files.documents.length;
     const rows = [
-      [ph, ph ? plural(ph, "photo") + " for AI marks, edits, location and matches" : "Photos"],
+      [ph + vid, ph + vid ? [ph && plural(ph, "photo"), vid && plural(vid, "video")].filter(Boolean).join(" and ") + " for AI marks, edits, location and matches" : "Photos"],
       [chat || files.chat.length, chat || files.chat.length ? "The chat for scam patterns and reused scripts" : "Chat"],
       [n, n ? plural(n, "username") + " across hundreds of sites" : "Usernames"],
       [$("phone").value.trim(), $("phone").value.trim() ? "Where the phone number is from" : "Phone number"],
@@ -239,12 +247,12 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
     for (const id of ["usernames", "links", "wallets"]) body[id] = words(id);
     body.ibans = $("ibans").value.trim() ? [$("ibans").value.trim()] : [];
     $("go").disabled = true;
-    try { await post("/api/run", body); watch(); } catch (err) { fail(err.message); $("go").disabled = false; }
+    try { await post("/api/run", body); sentHere = true; watch(); } catch (err) { fail(err.message); $("go").disabled = false; }
   });
 
   // ---------- progress
   const clock = (s) => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
-  let from = 0, step = null, tail = false;
+  let from = 0, step = null, tail = false, sentHere = false;
   const PLAIN = [[/^==> (Sherlock|Maigret \(deep scan\)): checking (\d+) handle\(s\)\. About (\d+) minutes\.$/, (m, t, n, min) => "==> " + (t === "Sherlock" ? "Searching about 450 sites for " : "Searching deeper for ") + plural(+n, "username") + " (about " + min + " min)"],
     [/^==> New case: .*/, "==> Saving what you gave us"], [/^==> Adding to case: .*/, "==> Adding to your earlier check"], [/^==> Extra checks.*/, "==> Looking up the rest: email, profiles, job, links, money, documents"], [/^==> Building the dashboard/, "==> Putting your results together"],
     [/(\d+) photo\(s\)/, (m, n) => plural(+n, "photo")], [/for (\d+) handle\(s\)/, (m, n) => "for " + plural(+n, "username")], [/^(\s+[✓!] )(Sherlock|Maigret \(deep scan\)) \d+\/\d+ (@\S+)/, "$1$3"], [/Big-platform check \(socialscan\)/, "Big platforms"]];
@@ -265,9 +273,15 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
   async function watch() {
     $("start").hidden = true; $("progress").hidden = false; $("h1").textContent = "Checking"; $("lead").textContent = "You can leave this open and do something else. It keeps going.";
     scrollTo(0, 0);
+    let lost = 0;
     for (;;) {
       let s;
-      try { s = await (await fetch("/api/job?from=" + from)).json(); } catch (e) { $("p-title").textContent = "Lost contact with the app"; $("p-stop").hidden = true; return; }
+      try { s = await (await fetch("/api/job?from=" + from)).json(); lost = 0; }
+      catch (e) {   // a laptop that slept, or a busy computer: keep trying for half a minute
+        if (++lost < 15) { $("p-title").textContent = "Reconnecting…"; await new Promise((r) => setTimeout(r, 2000)); continue; }
+        $("p-title").textContent = "Lost contact with the app"; $("lead").textContent = "Start it again with ./catfish-check.sh app. What was finished is kept."; $("p-stop").hidden = true; return;
+      }
+      $("p-title").textContent = "Checking…";
       if (s.none) return location.reload();
       from = s.next; s.lines.forEach(line); $("p-clock").textContent = clock(s.seconds);
       if (!s.running) return done(s);
@@ -280,12 +294,20 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
     $("p-title").textContent = s.stopped ? "Stopped" : ok ? "Finished" : "It didn't finish";
     $("h1").textContent = s.stopped ? "Check stopped" : ok ? "Your results are ready" : "Something went wrong"; $("lead").textContent = ok ? "" : s.stopped ? "Anything finished before you stopped it has been kept." : "The message below says why. Nothing you added before is lost.";
     $("p-stop").hidden = true; $("p-again").hidden = false;
+    $("p-fix").hidden = ok || s.stopped || !sentHere;   // after a reload the form is empty, so there is nothing to go back to
+    if (s.stopped && s.dashboard) $("p-open").textContent = "See what was finished →";
     if (s.dashboard) fetch("/api/problem?case=" + encodeURIComponent(s.dashboard)).then((r) => r.json()).then((r) => { if (r.text) { $("p-report").textContent = r.text; $("p-help").hidden = false; } }).catch(() => {});
     if (s.dashboard) { $("p-open").hidden = false; $("p-open").href = "/cases/" + encodeURIComponent(s.dashboard) + "/dashboard.html"; $("p-open").focus(); }
     document.title = (ok ? "✓ " : "") + $("h1").textContent;
   }
   $("p-stop").addEventListener("click", () => { if (confirm("Stop this check?")) post("/api/stop").catch(() => {}); });
   $("p-copy").addEventListener("click", () => copy($("p-report").textContent, "the report"));
+  $("p-fix").addEventListener("click", () => {
+    $("progress").hidden = true; $("start").hidden = false; $("h1").textContent = "Check a profile"; $("lead").textContent = "Correct what was wrong and start again. Your files are still here.";
+    document.title = "Catfish Check: new check"; $("p-fix").hidden = $("p-again").hidden = $("p-help").hidden = $("p-open").hidden = true; $("p-stop").hidden = false;
+    for (const id of ["steps", "p-end", "p-raw", "p-clock"]) $(id).textContent = "";
+    from = 0; step = null; tail = false; plan(); $("title").focus();
+  });
   $("p-again").addEventListener("click", () => location.assign("/?new=1"));
   $("quit").addEventListener("click", async () => { if (!confirm("Close the app? Your checks are saved.")) return; await post("/api/quit").catch(() => {}); document.body.replaceChildren(el("p", { class: "wrap", text: "Closed. You can shut this tab. To start again, run ./catfish-check.sh app" })); });
 

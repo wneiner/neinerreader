@@ -20,6 +20,7 @@ import email.policy
 import email.utils
 import hashlib
 import html as html_lib
+import http.client as http_client
 import ipaddress
 import json
 import os
@@ -30,14 +31,15 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-from common import (MAJOR_SITES, SHARED_SITES, clean_person_name, country_name, country_of, fold, looks_like_name, names_match, plural,
-                    us_state, the_country)
+from common import (MAJOR_SITES, SHARED_SITES, clean_person_name, country_name, country_of, fold, load_case, looks_like_name, names_match, plural,
+                    us_state, the_country, write_atomic)
 
 UA = "Mozilla/5.0 (compatible; catfish-check/3.0; personal safety research)"
 CACHE = os.path.join(os.environ.get("CATFISH_TOOLS", os.path.expanduser("~/.local/share/catfish-check")), "cache")
@@ -48,6 +50,10 @@ CACHED_HOSTS = ("rdap.org", "dns.google", "ipinfo.io", "urlscan.io", "api.blockc
                 "web.archive.org", "npiregistry.cms.hhs.gov", "pub.orcid.org", "api.brokercheck.finra.org")
 OFFLINE = False
 CHECKS = []  # run list shown in the dashboard: {name, status, detail}
+LIMITS = []  # what was left unchecked because there was too much of it
+SAVED = {"dir": "", "used": set()}   # answers kept with the case, for when a site doesn't answer next time
+_turn = threading.local()   # .saved_on: the date of a saved answer used by the check running in this thread
+MAX_LINKS, MAX_WALLETS, MAX_HANDLES = 12, 8, 8
 _net = {"answered": False, "failed": {}, "lock": threading.Lock()}
 NET_FAIL_LIMIT = 4  # different hosts that must fail, with none answering, before we suspect the connection itself
 HOST_FAIL_LIMIT = 2  # failures before we give up on one host
@@ -97,6 +103,10 @@ THIRD_PARTY = "This may be an unrelated person, or someone whose details were st
 
 # ---------------------------------------------------------------- plumbing
 
+class Offline(RuntimeError):
+    """Nothing was asked, because there is no connection or --offline was given."""
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
@@ -139,7 +149,7 @@ def http(url, headers=None, timeout=12, as_json=True, method="GET", follow=True,
     so a dead network costs seconds, not minutes."""
     global OFFLINE
     if OFFLINE:
-        raise RuntimeError("offline")
+        raise Offline("offline")
     host = urllib.parse.urlsplit(url).hostname or ""
     cacheable = as_json and not raw and method == "GET" and host in CACHED_HOSTS
     path = _cache_path(url) if cacheable else ""
@@ -178,24 +188,76 @@ def http(url, headers=None, timeout=12, as_json=True, method="GET", follow=True,
         return status, None, hdrs
     if cacheable and status in (200, 404) and not (host == "dns.google" and data.get("Status", 0) not in (0, 3)):
         try:
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump({"status": status, "body": data}, f)
+            os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+            write_atomic(path, json.dumps({"status": status, "body": data}))
         except OSError:
             pass
     return status, data, hdrs
 
 
+def real_answer(url, got, as_json=True, raw=False):
+    """False for refusals, server errors and pages that aren't an answer at all, like a "prove you're human" page."""
+    status, body = got[0], got[1]
+    if status not in (200, 301, 302, 303, 307, 308, 404):
+        return False
+    if raw or not as_json or status == 404:
+        return True
+    if body is None:
+        return False
+    if isinstance(body, dict):
+        if body.get("success") is False or body.get("Errors") or (url.startswith("https://dns.google/") and body.get("Status", 0) not in (0, 3)):
+            return False
+    return True
+
+
+def look(url, headers=None, timeout=12, as_json=True, method="GET", follow=True, raw=False):
+    """http(), plus a memory. Every real answer is kept with the case. If a site refuses, breaks or can't be reached next time,
+    the kept answer is used, so findings don't vanish because a check was run again on a bad day. check() notes its date."""
+    path = ""
+    if SAVED["dir"]:
+        path = os.path.join(SAVED["dir"], hashlib.sha256(f"{method} {url}".encode()).hexdigest()[:32] + ".json")
+        SAVED["used"].add(os.path.basename(path))
+    got = problem = None
+    try:
+        if OFFLINE:
+            raise Offline("offline")
+        got = http(url, headers=headers, timeout=timeout, as_json=as_json, method=method, follow=follow, raw=raw)
+    except Exception as exc:
+        problem = exc
+    if got is not None and real_answer(url, got, as_json, raw):
+        if path:
+            hdrs = {k: v for k, v in (got[2] or {}).items() if k.lower() in ("location", "content-type")}
+            try:
+                write_atomic(path, json.dumps({"on": datetime.now().date().isoformat(), "status": got[0], "body": None if raw else got[1], "headers": hdrs}))
+            except (OSError, TypeError, ValueError):
+                pass
+        return got
+    try:
+        with open(path, encoding="utf-8") as f:
+            old = json.load(f)
+        kept = old["status"], b"" if raw else old["body"], old["headers"]
+        _turn.saved_on = min(filter(None, (getattr(_turn, "saved_on", ""), old["on"])))
+        return kept
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    if problem:
+        raise problem
+    return got
+
+
 def check(name, fn, *args):
     """Run one lookup, record how it went, never raise."""
-    if OFFLINE and getattr(fn, "needs_network", True):
-        CHECKS.append({"name": name, "status": "skipped", "detail": "offline or network unreachable"})
-        return None
     start = time.time()
+    _turn.saved_on = ""
     try:
         out = fn(*args)
-        CHECKS.append({"name": name, "status": "ok", "detail": "", "seconds": round(time.time() - start, 1)})
+        saved = getattr(_turn, "saved_on", "") if getattr(fn, "needs_network", True) else ""
+        CHECKS.append({"name": name, "status": "saved" if saved else "ok", "detail": f"No answer this time, so this is the one from {saved}" if saved else "",
+                       "seconds": round(time.time() - start, 1)})
         return out
+    except Offline:
+        CHECKS.append({"name": name, "status": "skipped", "detail": "offline or network unreachable"})
+        return None
     except Exception as exc:  # a failed lookup must not sink the report
         CHECKS.append({"name": name, "status": "error", "detail": f"{type(exc).__name__}: {exc}"[:200],
                        "seconds": round(time.time() - start, 1)})
@@ -214,20 +276,27 @@ def run_parallel(jobs, workers=6):
         list(pool.map(lambda j: check(j[0], j[1]), jobs))
 
 
-def cached_text(name, url, max_age_days=7):
-    os.makedirs(CACHE, exist_ok=True)
+def cached_text(name, url, max_age_days=7, good=lambda text: True):
+    """A list that changes slowly, kept for a week. Only a page that passes good() replaces the copy we have."""
+    os.makedirs(CACHE, mode=0o700, exist_ok=True)
     path = os.path.join(CACHE, name)
     if os.path.exists(path) and time.time() - os.path.getmtime(path) < max_age_days * 86400:
         with open(path, encoding="utf-8", errors="replace") as f:
             return f.read()
-    status, text, _ = http(url, as_json=False, timeout=15)
-    if status != 200 or not text:
+    try:
+        if OFFLINE:
+            raise Offline("offline")
+        status, text, _ = http(url, as_json=False, timeout=15)
+        if status != 200 or not text:
+            raise RuntimeError(f"HTTP {status}")
+        if not good(text):
+            raise RuntimeError("the list has a new layout, so it wasn't used")
+    except Exception:
         if os.path.exists(path):  # stale copy beats nothing
             with open(path, encoding="utf-8", errors="replace") as f:
                 return f.read()
-        raise RuntimeError(f"HTTP {status}")
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(text)
+        raise
+    write_atomic(path, text)
     return text
 
 
@@ -236,6 +305,13 @@ def sig(level, text, tag=None):
     if tag:
         s["tag"] = tag
     return s
+
+
+def settle(o):
+    """Put findings in a fixed order, most serious first. They come from lookups running side by side, so they arrive in any order."""
+    o["signals"].sort(key=lambda s: ({"bad": 0, "warn": 1}.get(s["level"], 2), s["text"]))
+    o["facts"].sort(key=lambda f: f["label"])
+    return o
 
 
 def fact(label, value):
@@ -257,7 +333,7 @@ def parse_date(s):
 
 
 def age_text(dt):
-    d = days_since(dt)
+    d = max(0, days_since(dt))
     if d < 60:
         return f"{plural(d, 'day')} ago"
     if d < 730:
@@ -285,21 +361,50 @@ def registrable(host):
 
 def save_image(case_dir, name, url):
     """Keep a profile picture found online so it joins reverse search and cross-case matching."""
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", name)[:60]
+    have = next((stem + e for e in (".jpg", ".png") if os.path.isfile(os.path.join(case_dir, "images", stem + e))), "")
     try:
-        status, body, hdrs = http(url, raw=True, timeout=15)
-    except (OSError, RuntimeError):   # losing the picture mustn't lose the profile it belongs to
-        return ""
+        status, body, hdrs = look(url, raw=True, timeout=15)
+    except (OSError, RuntimeError, ValueError, http_client.HTTPException):   # losing the picture mustn't lose the profile it belongs to
+        return have
     if status != 200 or len(body) < 2000 or "image" not in hdrs.get("Content-Type", "image"):
-        return ""
-    ext = ".png" if body[:4] == b"\x89PNG" else ".jpg"
-    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", name)[:60] + ext
-    with open(os.path.join(case_dir, "images", safe), "wb") as f:
-        f.write(body)
+        return have
+    safe = stem + (".png" if body[:4] == b"\x89PNG" else ".jpg")
+    try:
+        with open(os.path.join(case_dir, "images", safe), "wb") as f:
+            f.write(body)
+    except OSError:
+        return have
+    try:
+        with _net["lock"]:   # noted, so that only pictures saved here are ever removed again
+            write_atomic(os.path.join(case_dir, "results", ".found.json"), json.dumps(sorted(saved_pictures(case_dir) | {safe})))
+    except OSError:
+        pass
     return safe
 
 
+def saved_pictures(case_dir):
+    try:
+        with open(os.path.join(case_dir, "results", ".found.json"), encoding="utf-8") as f:
+            names = json.load(f)
+        return {n for n in names if isinstance(n, str)} if isinstance(names, list) else set()
+    except (OSError, ValueError):
+        return set()
+
+
+def drop_old_pictures(case_dir, case):
+    """Remove profile pictures of a username or email that has since been taken out of the case: they show somebody else."""
+    addr = (case.get("email") or "").strip().lower()
+    keep = {f"found-{site}-" + re.sub(r"[^A-Za-z0-9._-]+", "_", u) for u in case.get("usernames") or [] for site in ("github", "telegram")}
+    keep = {k[:60] for k in keep} | ({f"found-gravatar-{hashlib.md5(addr.encode()).hexdigest()[:8]}"} if addr else set())
+    for f in saved_pictures(case_dir):
+        path = os.path.join(case_dir, "images", os.path.basename(f))
+        if os.path.splitext(f)[0] not in keep and os.path.isfile(path):
+            os.remove(path)
+
+
 def rdap_domain(domain):
-    status, data, _ = http(f"https://rdap.org/domain/{urllib.parse.quote(domain)}", timeout=15)
+    status, data, _ = look(f"https://rdap.org/domain/{urllib.parse.quote(domain)}", timeout=15)
     if status == 404:
         return {"unknown": True}  # not every domain ending publishes registration data
     if status != 200 or not isinstance(data, dict):
@@ -319,16 +424,19 @@ def rdap_domain(domain):
 
 
 def dns(name, rtype):
-    status, data, _ = http(f"https://dns.google/resolve?name={urllib.parse.quote(name)}&type={rtype}")
+    status, data, _ = look(f"https://dns.google/resolve?name={urllib.parse.quote(name)}&type={rtype}")
     if status != 200 or not isinstance(data, dict):
         raise RuntimeError(f"HTTP {status}")
     if data.get("Status", 0) not in (0, 3):  # 0 = answered, 3 = no such name; anything else is a server problem
         raise RuntimeError(f"DNS lookup failed (code {data['Status']})")
-    return [a.get("data", "") for a in data.get("Answer", []) if a.get("data")]
+    found = [str(a["data"]) for a in data.get("Answer") or [] if isinstance(a, dict) and a.get("data")]
+    if not found and "Status" not in data:   # an answer that says nothing isn't "there is none"
+        raise RuntimeError("the service didn't give an answer")
+    return found
 
 
 def ip_info(ip):
-    status, data, _ = http(f"https://ipinfo.io/{ip}/json")
+    status, data, _ = look(f"https://ipinfo.io/{ip}/json")
     if status != 200 or not isinstance(data, dict):
         raise RuntimeError(f"HTTP {status}")
     return data
@@ -370,13 +478,13 @@ def email_checks(case, case_dir):
             out["signals"].append(sig("info", f"The email address contains their username @{u}, so the two likely belong to the same person"))
 
     def gravatar():
-        status, _, _ = http(f"https://www.gravatar.com/avatar/{md5}?d=404&s=400", raw=True)
+        status, _, _ = look(f"https://www.gravatar.com/avatar/{md5}?d=404&s=400", raw=True)
         answered(status)
         if status != 200:
             return
         out["facts"].append(fact("Gravatar", "Has a profile picture"))
         out["found_image"] = save_image(case_dir, f"found-gravatar-{md5[:8]}", f"https://www.gravatar.com/avatar/{md5}?s=600&d=404")
-        st, prof, _ = http(f"https://www.gravatar.com/{md5}.json")
+        st, prof, _ = look(f"https://www.gravatar.com/{md5}.json")
         entry = ((prof or {}).get("entry") or [{}])[0] if st == 200 and isinstance(prof, dict) else {}
         shown = entry.get("displayName") or (entry.get("name") or {}).get("formatted")
         if shown:
@@ -395,7 +503,7 @@ def email_checks(case, case_dir):
 
     def disposable():
         text = cached_text("disposable_domains.txt", "https://raw.githubusercontent.com/disposable-email-domains/"
-                           "disposable-email-domains/main/disposable_email_blocklist.conf")
+                           "disposable-email-domains/main/disposable_email_blocklist.conf", good=lambda t: "<" not in t[:500])
         if domain in set(text.split()):
             out["signals"].append(sig("bad", "Disposable (throwaway) email provider"))
 
@@ -412,7 +520,7 @@ def email_checks(case, case_dir):
             out["events"].append({"date": iso_day(info["registered"]), "what": f"Email domain {domain} registered"})
 
     def proton():
-        status, text, _ = http("https://api.protonmail.ch/pks/lookup?op=index&search=" + urllib.parse.quote(addr), as_json=False)
+        status, text, _ = look("https://api.protonmail.ch/pks/lookup?op=index&search=" + urllib.parse.quote(addr), as_json=False)
         answered(status)
         m = re.search(r"^pub:[^:]*:[^:]*:[^:]*:(\d{9,11}):", text or "", re.M)
         if m:
@@ -426,7 +534,7 @@ def email_checks(case, case_dir):
             out["signals"].append(sig("info", "Proton has no public key for this address. It may not exist, or may be mistyped"))
 
     def forum_spam():
-        status, data, _ = http("https://api.stopforumspam.org/api?json&email=" + urllib.parse.quote(addr))
+        status, data, _ = look("https://api.stopforumspam.org/api?json&email=" + urllib.parse.quote(addr))
         answered(status, 200)
         rec = (data or {}).get("email") or {}
         if rec.get("appears"):
@@ -434,7 +542,7 @@ def email_checks(case, case_dir):
                                              f"last seen {str(rec.get('lastseen', 'unknown'))[:10]})", "reports"))
 
     def ipqs():
-        status, d, _ = http(f"https://ipqualityscore.com/api/json/email/{os.environ['IPQS_KEY']}/{urllib.parse.quote(addr)}")
+        status, d, _ = look(f"https://ipqualityscore.com/api/json/email/{os.environ['IPQS_KEY']}/{urllib.parse.quote(addr)}")
         if not (d or {}).get("success"):
             raise RuntimeError((d or {}).get("message", f"HTTP {status}"))
         out["facts"].append(fact("IPQS fraud score", f"{d.get('fraud_score')} / 100"))
@@ -454,7 +562,9 @@ def email_checks(case, case_dir):
     if os.environ.get("IPQS_KEY"):
         jobs.append(("IPQS email", ipqs))
     run_parallel(jobs)
-    return out
+    out["names"].sort(key=lambda n: n["source"])
+    out["events"].sort(key=lambda e: (e["date"], e["what"]))
+    return settle(out)
 
 
 # ---------------------------------------------------------------- email headers
@@ -581,7 +691,7 @@ def profile_checks(case, case_dir):
                 p["signals"].append(sig("info", f"Profile name \"{shown}\" differs from the name they gave", "name"))
 
     def github(u):
-        status, d, _ = http(f"https://api.github.com/users/{urllib.parse.quote(u)}", headers={"Accept": "application/vnd.github+json"})
+        status, d, _ = look(f"https://api.github.com/users/{urllib.parse.quote(u)}", headers={"Accept": "application/vnd.github+json"})
         answered(status)
         if status != 200 or not isinstance(d, dict):
             return
@@ -598,7 +708,7 @@ def profile_checks(case, case_dir):
         profiles.append(p)
 
     def reddit(u):
-        status, d, _ = http(f"https://www.reddit.com/user/{urllib.parse.quote(u)}/about.json")
+        status, d, _ = look(f"https://www.reddit.com/user/{urllib.parse.quote(u)}/about.json")
         answered(status)
         data = (d or {}).get("data") if status == 200 and isinstance(d, dict) else None
         if not data:
@@ -614,7 +724,7 @@ def profile_checks(case, case_dir):
         profiles.append(p)
 
     def telegram(u):
-        status, html, _ = http(f"https://t.me/{urllib.parse.quote(u)}", as_json=False, headers={"Accept": "text/html"})
+        status, html, _ = look(f"https://t.me/{urllib.parse.quote(u)}", as_json=False, headers={"Accept": "text/html"})
         answered(status)
         if status != 200 or "tgme_page_title" not in (html or ""):
             return
@@ -633,7 +743,10 @@ def profile_checks(case, case_dir):
         profiles.append(p)
 
     jobs = []
-    for u in (case.get("usernames") or [])[:4]:
+    handles = case.get("usernames") or []
+    if len(handles) > MAX_HANDLES:
+        LIMITS.append(f"Profile details were looked up for the first {MAX_HANDLES} of {len(handles)} usernames")
+    for u in handles[:MAX_HANDLES]:
         jobs += [(f"GitHub @{u}", lambda u=u: github(u)), (f"Reddit @{u}", lambda u=u: reddit(u)),
                  (f"Telegram @{u}", lambda u=u: telegram(u))]
     run_parallel(jobs)
@@ -647,7 +760,7 @@ def wayback_checks(case, links):
     out = []
 
     def first_capture(target):
-        status, d, _ = http("https://web.archive.org/cdx/search/cdx?output=json&limit=1&fl=timestamp&url="
+        status, d, _ = look("https://web.archive.org/cdx/search/cdx?output=json&limit=1&fl=timestamp&url="
                             + urllib.parse.quote(target, safe=""), timeout=20)
         if status != 200:
             raise RuntimeError(f"HTTP {status}")
@@ -659,7 +772,7 @@ def wayback_checks(case, links):
         else:
             out.append({"url": target, "first": "", "age": "", "link": ""})
     run_parallel([(f"Wayback {t[:40]}", lambda t=t: first_capture(t)) for t in dict.fromkeys(targets)])
-    return out
+    return sorted(out, key=lambda w: targets.index(w["url"]))
 
 
 # ---------------------------------------------------------------- story verification
@@ -706,7 +819,7 @@ def story_checks(case):
         params = {"version": "2.1", "first_name": first, "last_name": last, "limit": 10}
         if len(state) == 2:
             params["state"] = state
-        status, d, _ = http("https://npiregistry.cms.hhs.gov/api/?" + urllib.parse.urlencode(params), timeout=20)
+        status, d, _ = look("https://npiregistry.cms.hhs.gov/api/?" + urllib.parse.urlencode(params), timeout=20)
         if status != 200 or not isinstance(d, dict) or d.get("Errors"):
             raise RuntimeError(str((d or {}).get("Errors") or f"HTTP {status}")[:120])
         res = []
@@ -727,7 +840,7 @@ def story_checks(case):
                  "Clinicians who are retired, trained abroad, or registered under another name won't appear.")
 
     def orcid():
-        status, d, _ = http("https://pub.orcid.org/v3.0/expanded-search/?rows=6&q=" +
+        status, d, _ = look("https://pub.orcid.org/v3.0/expanded-search/?rows=6&q=" +
                             urllib.parse.quote(f'given-names:"{first}" AND family-name:"{last}"'), timeout=20)
         if status != 200 or not isinstance(d, dict):
             raise RuntimeError(f"HTTP {status}")
@@ -739,7 +852,7 @@ def story_checks(case):
              "No ORCID researcher profile with this name. Many academics have one, but not all.", res)
 
     def brokercheck():
-        status, d, _ = http("https://api.brokercheck.finra.org/search/individual?" + urllib.parse.urlencode(
+        status, d, _ = look("https://api.brokercheck.finra.org/search/individual?" + urllib.parse.urlencode(
             {"query": f"{first} {last}", "hl": "true", "includePrevious": "true", "nrows": 6, "start": 0, "r": 25, "wt": "json"}), timeout=20)
         if status != 200 or not isinstance(d, dict):
             raise RuntimeError(f"HTTP {status}")
@@ -819,7 +932,7 @@ def story_checks(case):
             {"label": "Search name + job", "url": "https://www.google.com/search?q=" + q(f'"{full}" {case.get("occupation", "")}')}])
     run_parallel(jobs)
     order = {"found": 0, "not_found": 0, "manual": 1}
-    out["items"].sort(key=lambda i: order.get(i["status"], 2))
+    out["items"].sort(key=lambda i: (order.get(i["status"], 2), i["title"] if i["status"] != "manual" else ""))
     return out
 
 
@@ -833,12 +946,16 @@ def expand(url):
         host = host_of(hops[-1])
         if host not in SHORTENERS:
             break
-        status, _, hdrs = http(hops[-1], method="HEAD", follow=False, raw=True, timeout=5)
+        status, _, hdrs = look(hops[-1], method="HEAD", follow=False, raw=True, timeout=5)
         loc = hdrs.get("Location") or hdrs.get("location")
         if status not in (301, 302, 303, 307, 308) or not loc:
             break
         hops.append(urllib.parse.urljoin(hops[-1], loc))
     return hops
+
+
+def has_table(html):
+    return bool(re.search(r"(?i)<tr\b", html))
 
 
 def _cells(html):
@@ -862,7 +979,7 @@ def company_key(name):
 
 def load_dfpi(name, url):
     """Only the Website column counts. The other columns also name the honest companies that scammers imitate."""
-    rows = _cells(cached_text(name + ".html", url))
+    rows = _cells(cached_text(name + ".html", url, good=has_table))
     head = next((r for r in rows if "Website" in r), None)
     if not head:
         raise RuntimeError("the list has a new layout, so it wasn't used")
@@ -873,7 +990,7 @@ def load_dfpi(name, url):
 def load_names(name, urls, only=()):
     """Lists of company names. A site matches when its address is the name, so this is a hint, not proof."""
     with ThreadPoolExecutor(max_workers=4) as pool:
-        pages = list(pool.map(lambda iu: cached_text(f"{name}_{iu[0]}.html", iu[1]), enumerate(urls)))
+        pages = list(pool.map(lambda iu: cached_text(f"{name}_{iu[0]}.html", iu[1], good=has_table), enumerate(urls)))
     out = {"domains": set(), "names": {}}
     for row in (r for p in pages for r in _cells(p)):
         shown = next((c for c in row if c and not re.fullmatch(r"\d\d/\d\d/\d{4}", c)), "")
@@ -890,7 +1007,7 @@ def load_watchlist(name, url):
     if "DFPI" in name:
         got = load_dfpi(key, url)
     elif "SEC" in name:   # its third category lists the genuine firms being imitated
-        last = max([int(n) for n in re.findall(r"[?&]page=(\d+)", cached_text(key + "_0.html", url))] or [0])
+        last = max([int(n) for n in re.findall(r"[?&]page=(\d+)", cached_text(key + "_0.html", url, good=has_table))] or [0])
         got = load_names(key, [url] + [f"{url}?page={n}" for n in range(1, min(last, 40) + 1)], only=("Unregistered Soliciting", "Fictitious"))
     else:
         got = load_names(key, [url])
@@ -908,6 +1025,23 @@ def host_of(url):
     except (ValueError, UnicodeError):
         return ""
     return host if len(host) <= 253 and re.fullmatch(r"[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})+", host) else ""
+
+
+def foreign_letters(host):
+    """What to say about an address with letters outside a-z. münchen.de is ordinary. A Cyrillic "а" in аpple.com is a trick."""
+    labels = []
+    for part in host.split("."):
+        try:
+            labels.append(part.encode("ascii").decode("idna") if part.startswith("xn--") else part)
+        except UnicodeError:
+            labels.append(part)
+    shown = ".".join(labels)
+    for part in labels:
+        scripts = {unicodedata.name(c, "?").split()[0] for c in part if c.isalpha()}
+        latin_like = all(c in "aeopcyxisjhkmtbnuvwdqglrzf0123456789-" + "асеорхуіѕјһкмтвԁԛԝӏոυνοαρτικ" for c in part)
+        if len(scripts & {"LATIN", "CYRILLIC", "GREEK", "ARMENIAN", "CHEROKEE"}) > 1 or (scripts & {"CYRILLIC", "GREEK"} and latin_like and labels[-1].isascii()):
+            return sig("warn", f"The address ({shown}) uses look-alike letters from another alphabet, a way to imitate another site")
+    return sig("info", f"The address has letters outside a to z: {shown}. Normal for sites in many languages. Check it isn't a copy of a name you know")
 
 
 def link_checks(case, extra=()):
@@ -930,18 +1064,22 @@ def link_checks(case, extra=()):
             return r
         if host in SHORTENERS:
             r["expanded"] = False
-            if not OFFLINE:
-                try:
-                    r["hops"] = expand(url)
-                    r["final"] = r["hops"][-1]
-                    new = host_of(r["final"])
-                    if len(r["hops"]) > 1 and new and new not in SHORTENERS:
-                        host, r["expanded"] = new, True
-                        r["signals"].append(sig("info", f"Short link points to {host}"))
-                    if registrable(host) in IP_LOGGERS:
-                        r["signals"].append(sig("bad", "The short link hides an IP-logger. Don't open it"))
-                except Exception as exc:
-                    r["signals"].append(sig("info", f"Could not see where the short link goes ({type(exc).__name__})"))
+            _turn.saved_on = ""
+            try:
+                r["hops"] = expand(url)
+                if _turn.saved_on:
+                    CHECKS.append({"name": f"Short link {host}", "status": "saved", "detail": f"No answer this time, so this is the one from {_turn.saved_on}"})
+                r["final"] = r["hops"][-1]
+                new = host_of(r["final"])
+                if len(r["hops"]) > 1 and new and new not in SHORTENERS:
+                    host, r["expanded"] = new, True
+                    r["signals"].append(sig("info", f"Short link points to {host}"))
+                if registrable(host) in IP_LOGGERS:
+                    r["signals"].append(sig("bad", "The short link hides an IP-logger. Don't open it"))
+            except Offline:
+                pass
+            except Exception as exc:
+                r["signals"].append(sig("info", f"Could not see where the short link goes ({type(exc).__name__})"))
             if not r["expanded"]:
                 r["domain"] = host
                 r["signals"].append(sig("info", "Short link not expanded, so the real site wasn't checked"))
@@ -949,7 +1087,7 @@ def link_checks(case, extra=()):
         domain = registrable(host)
         r["domain"] = domain
         if "xn--" in host:
-            r["signals"].append(sig("warn", "The address uses look-alike characters to imitate another site"))
+            r["signals"].append(foreign_letters(host))
         if re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", host):
             r["signals"].append(sig("warn", "The link goes to a bare IP address instead of a named site"))
             return r
@@ -981,7 +1119,7 @@ def link_checks(case, extra=()):
             r["facts"].append(fact("Hosted", " · ".join(x for x in (country_name(d.get("country")), d.get("org")) if x)))
 
         def urlscan():
-            status, d, _ = http("https://urlscan.io/api/v1/search/?size=3&q=" + urllib.parse.quote("page.domain:" + domain), timeout=20)
+            status, d, _ = look("https://urlscan.io/api/v1/search/?size=3&q=" + urllib.parse.quote("page.domain:" + domain), timeout=20)
             if status != 200 or not isinstance(d, dict):
                 raise RuntimeError(f"HTTP {status}")
             total, days = d.get("total", 0), d.get("search_date_limit_days")
@@ -994,7 +1132,7 @@ def link_checks(case, extra=()):
                 r["signals"].append(sig("info", f"Nobody has scanned this site on urlscan.io{since}, which is typical of new or obscure sites"))
 
         def virustotal():
-            status, d, _ = http("https://www.virustotal.com/api/v3/domains/" + domain, headers={"x-apikey": os.environ["VT_API_KEY"]})
+            status, d, _ = look("https://www.virustotal.com/api/v3/domains/" + domain, headers={"x-apikey": os.environ["VT_API_KEY"]})
             stats = (((d or {}).get("data") or {}).get("attributes") or {}).get("last_analysis_stats") or {}
             if status != 200:
                 raise RuntimeError(f"HTTP {status}")
@@ -1009,7 +1147,7 @@ def link_checks(case, extra=()):
         if os.environ.get("VT_API_KEY"):
             jobs.append((f"VirusTotal {domain}", virustotal))
         run_parallel(jobs, workers=4)
-        checked = [n for n, listed in watch.items() if listed]
+        checked = [n for n, _ in WATCHLISTS if watch.get(n)]
         label = re.sub(r"[^a-z0-9]", "", domain.split(".")[0])
         for name in checked:
             if domain in watch[name]["domains"]:
@@ -1018,11 +1156,15 @@ def link_checks(case, extra=()):
                 r["signals"].append(sig("warn", f"The {name} has a company called \"{watch[name]['names'][label]}\". The list doesn't give its address, so check it's the same one"))
         if checked:
             r["facts"].append(fact("Regulator lists checked", len(checked)))
-        return r
+        return settle(r)
 
     mine = list(case.get("links") or [])
-    todo = ([(l, "you") for l in mine] + [(l, "chat") for l in extra if l not in mine])[:12]
-    if todo and not OFFLINE:
+    others = [l for l in extra if l not in mine]
+    room = max(0, MAX_LINKS - len(mine))   # the ones typed in are always checked
+    if len(others) > room:
+        LIMITS.append(f"{plural(len(others) - room, 'more link')} from the chat {'was' if len(others) - room == 1 else 'were'} not checked. Add the ones that matter yourself")
+    todo = [(l, "you") for l in mine] + [(l, "chat") for l in others[:room]]
+    if todo:
         run_parallel([(f"Watchlist: {n}", lambda n=n, u=u: load_one(n, u)) for n, u in WATCHLISTS], workers=3)
     def safe(item):
         """One link that trips something up must not take the other results down with it."""
@@ -1067,7 +1209,7 @@ def wallet_checks(case, extra=()):
             return w
 
         def blockchair(chain):
-            status, d, _ = http(f"https://api.blockchair.com/{chain}/dashboards/address/{addr}?limit=0", timeout=20)
+            status, d, _ = look(f"https://api.blockchair.com/{chain}/dashboards/address/{addr}?limit=0", timeout=20)
             if status != 200 or not isinstance(d, dict):
                 raise RuntimeError(f"HTTP {status}")
             a = next(iter((d.get("data") or {}).values()), {}).get("address", {})
@@ -1097,7 +1239,7 @@ def wallet_checks(case, extra=()):
                 return blockchair("bitcoin")
             except RuntimeError:
                 pass
-            status, d, _ = http(f"https://mempool.space/api/address/{addr}", timeout=20)
+            status, d, _ = look(f"https://mempool.space/api/address/{addr}", timeout=20)
             c = (d or {}).get("chain_stats") if status == 200 and isinstance(d, dict) else None
             if not c:
                 raise RuntimeError(f"HTTP {status}")
@@ -1110,7 +1252,7 @@ def wallet_checks(case, extra=()):
             w["links"].append({"label": "Mempool.space", "url": f"https://mempool.space/address/{addr}"})
 
         def tron():
-            status, d, _ = http("https://api.trongrid.io/v1/accounts/" + addr, timeout=20)
+            status, d, _ = look("https://api.trongrid.io/v1/accounts/" + addr, timeout=20)
             if status != 200 or not isinstance(d, dict) or not isinstance(d.get("data"), list):
                 raise RuntimeError(f"HTTP {status}")
             w["links"].append({"label": "Tronscan", "url": "https://tronscan.org/#/address/" + addr})
@@ -1128,10 +1270,10 @@ def wallet_checks(case, extra=()):
 
         def chainabuse():
             token = base64.b64encode(f"{os.environ['CHAINABUSE_KEY']}:{os.environ['CHAINABUSE_KEY']}".encode()).decode()
-            status, d, _ = http("https://api.chainabuse.com/v0/reports?address=" + addr, headers={"Authorization": "Basic " + token})
+            status, d, _ = look("https://api.chainabuse.com/v0/reports?address=" + addr, headers={"Authorization": "Basic " + token})
             if status != 200:
                 raise RuntimeError(f"HTTP {status}")
-            n = len(d) if isinstance(d, list) else (d or {}).get("count", 0)
+            n = sum(1 for x in d if isinstance(x, dict)) if isinstance(d, list) else int((d or {}).get("count") or 0)
             w["facts"].append(fact("Chainabuse reports", n))
             if n:
                 w["signals"].append(sig("bad", f"Reported {plural(n, 'time')} on Chainabuse as a scam address", "reports"))
@@ -1149,12 +1291,16 @@ def wallet_checks(case, extra=()):
             jobs.append(("Chainabuse", chainabuse))
         run_parallel(jobs, workers=2)
         w["signals"].append(sig("warn", "Crypto payments can't be reversed or traced back to a person"))
-        return w
+        return settle(w)
 
     mine = list(case.get("wallets") or [])
-    todo = [(a, "you") for a in mine] + [(a, "chat") for a in extra if a not in mine]
+    others = [a for a in extra if a not in mine]
+    room = max(0, MAX_WALLETS - len(mine))
+    if len(others) > room:
+        LIMITS.append(f"{plural(len(others) - room, 'more crypto address', 'more crypto addresses')} from the chat {'was' if len(others) - room == 1 else 'were'} not checked. Add the ones that matter yourself")
+    todo = [(a, "you") for a in mine] + [(a, "chat") for a in others[:room]]
     with ThreadPoolExecutor(max_workers=4) as pool:
-        return list(pool.map(lambda t: one(*t), todo[:8]))
+        return list(pool.map(lambda t: one(*t), todo))
 
 
 @offline_ok
@@ -1365,7 +1511,7 @@ def phone_checks(case):
 
     def ipqs():
         number = re.sub(r"[^0-9+]", "", raw)
-        status, d, _ = http(f"https://ipqualityscore.com/api/json/phone/{os.environ['IPQS_KEY']}/{urllib.parse.quote(number)}"
+        status, d, _ = look(f"https://ipqualityscore.com/api/json/phone/{os.environ['IPQS_KEY']}/{urllib.parse.quote(number)}"
                             f"?country[]={case.get('region', 'US')}")
         if not (d or {}).get("success"):
             raise RuntimeError((d or {}).get("message", f"HTTP {status}"))
@@ -1389,7 +1535,7 @@ def chat_found(case_dir):
     try:
         with open(os.path.join(case_dir, "results", "chat.json"), encoding="utf-8") as f:
             found = json.load(f).get("found") or {}
-    except (OSError, ValueError):
+    except (OSError, ValueError, AttributeError):
         return [], []
     return [x["value"] for x in found.get("links", [])], [x["value"] for x in found.get("wallets", [])]
 
@@ -1403,13 +1549,18 @@ def main():
         sys.exit(__doc__)
     socket.setdefaulttimeout(15)
     case_dir = os.path.abspath(args[0])
-    with open(os.path.join(case_dir, "case.json"), encoding="utf-8") as f:
-        case = json.load(f)
+    case = load_case(os.path.join(case_dir, "case.json"))
+    if case is None:
+        sys.exit("case.json is missing or damaged")
     if case.get("username") and case["username"] not in case.setdefault("usernames", []):
         case["usernames"].insert(0, case["username"])
     os.makedirs(os.path.join(case_dir, "images"), exist_ok=True)
     os.makedirs(os.path.join(case_dir, "results"), exist_ok=True)
     chat_links, chat_wallets = chat_found(case_dir)
+    LIMITS.clear()
+    SAVED.update(dir=os.path.join(case_dir, "results", "answers"), used=set())
+    os.makedirs(SAVED["dir"], mode=0o700, exist_ok=True)
+    drop_old_pictures(case_dir, case)
 
     headers = check("Email headers", header_checks, case, case_dir)
     if headers:
@@ -1417,13 +1568,13 @@ def main():
     links = check("Links", offline_ok(link_checks), case, chat_links) or []
     out = {
         "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
-        "email": None if OFFLINE else email_checks(case, case_dir),
+        "email": email_checks(case, case_dir),
         "headers": headers,
-        "phone": None if OFFLINE else phone_checks(case),
-        "profiles": [] if OFFLINE else profile_checks(case, case_dir),
+        "phone": phone_checks(case),
+        "profiles": profile_checks(case, case_dir),
         "story": check("Story", offline_ok(story_checks), case),
         "links": links,
-        "wayback": [] if OFFLINE else wayback_checks(case, links),
+        "wayback": wayback_checks(case, links),
         "wallets": check("Wallets", offline_ok(wallet_checks), case, chat_wallets) or [],
         "ibans": check("IBAN", iban_checks, case) or [],
         "documents": check("Documents", document_checks, case_dir) or [],
@@ -1433,13 +1584,19 @@ def main():
     out["network_down"] = OFFLINE and not asked_offline
     # Wrapper entries only matter when they fail; the per-lookup entries carry the detail.
     wrappers = {"Links", "Story", "Wallets", "IBAN", "Documents", "MRZ", "Email headers"}
-    out["checks"] = [c for c in CHECKS if not (c["name"] in wrappers and c["status"] == "ok")]
-    with open(os.path.join(case_dir, "results", "enrich.json"), "w", encoding="utf-8") as f:
-        json.dump(out, f, indent=1, default=str)
+    out["checks"] = [c for c in sorted(CHECKS, key=lambda c: c["name"]) if not (c["name"] in wrappers and c["status"] == "ok")]
+    out["limits"] = list(LIMITS)
+    write_atomic(os.path.join(case_dir, "results", "enrich.json"), json.dumps(out, indent=1, default=str))
+    for f in os.listdir(SAVED["dir"]):   # answers about something no longer in the case
+        if f not in SAVED["used"]:
+            os.remove(os.path.join(SAVED["dir"], f))
+    SAVED["dir"] = ""
     bad = sum(1 for c in out["checks"] if c["status"] == "error")
     skipped = sum(1 for c in out["checks"] if c["status"] == "skipped")
+    saved = sum(1 for c in out["checks"] if c["status"] == "saved")
     note = " (offline mode)" if asked_offline else " (network unreachable, stopped trying)" if out["network_down"] else ""
-    print(f"  {plural(len(out['checks']), 'lookup')}: {len(out['checks']) - bad - skipped} answered, {bad} failed, {skipped} skipped{note}")
+    print(f"  {plural(len(out['checks']), 'lookup')}: {len(out['checks']) - bad - skipped - saved} answered, {bad} failed, {skipped} skipped"
+          + (f", {saved} using an earlier answer" if saved else "") + note)
 
 
 if __name__ == "__main__":

@@ -76,6 +76,9 @@ function empty(text, command, params) {
   return el("div", { class: "empty" }, text, IN_APP && params ? el("div", { style: "margin-top:10px" }, formLink("Add it", params)) : command ? el("code", null, command, " ", copyBtn(command, "command")) : null);
 }
 
+// Names in here come from strangers. In single quotes the terminal takes them as plain text, whatever they contain.
+const shellQuote = (s) => "'" + String(s).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/'/g, "'\\''") + "'";
+
 let toastTimer;
 function toast(msg) {
   let t = $("toast");
@@ -98,15 +101,16 @@ const copyBtn = (value, what) => el("button", { type: "button", class: "icon no-
 
 // ---------- theme
 function initTheme(button) {
-  const saved = store.get("theme");
-  if (saved) document.documentElement.dataset.theme = saved;
+  // "~" can't be in a case's name. Under the plain word, a case called "theme" would have shared this setting.
+  const old = store.get("theme"), saved = store.get("~theme", typeof old === "string" ? old : null);
+  if (saved === "dark" || saved === "light") document.documentElement.dataset.theme = saved;
   if (!button) return;
   button.setAttribute("data-tip", "Switch between light and dark");
   button.addEventListener("click", () => {
     const root = document.documentElement;
     const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
     root.dataset.theme = dark ? "light" : "dark";
-    store.set("theme", root.dataset.theme);
+    store.set("~theme", root.dataset.theme);
   });
 }
 
@@ -135,6 +139,7 @@ function glossarize(root) {
   // Wrap the first use of each jargon term in a container so it can be explained on hover, focus or tap.
   const skip = new Set(["A", "BUTTON", "TEXTAREA", "SCRIPT", "STYLE", "SELECT", "CODE", "SUMMARY"]);
   for (const box of root.querySelectorAll(".flag > span, dd, dt, th, .detail, .hint, h3, .sub-title, .kpi .sub, .badge")) {
+    if (box.closest("tbody.rows")) continue;   // hundreds of rows would mean hundreds of extra Tab stops. The column heading explains it once
     for (const [rx, tip] of GLOSSARY) {
       const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
       let node;

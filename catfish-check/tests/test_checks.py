@@ -3,9 +3,11 @@
 import os
 import contextlib
 import http.client
+import io
 import json
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -759,8 +761,8 @@ class LocalPage(unittest.TestCase):
         script = os.path.join(self.tmp.name, "fake.sh")
         with open(script, "w") as f:   # says what it was given, and shows the uploaded files
             f.write('#!/bin/bash\nprintf "ARG %s\\n" "$@"\nfor a in "$@"; do [ -d "$a" ] && ls "$a" | sed "s/^/FILE /"; [ -f "$a" ] && sed "s/^/TEXT /" "$a"; done\n'
-                    '[[ "$*" == *slow* ]] && sleep 30\necho "    /x/cases/mark/dashboard.html"\n')
-        os.chmod(script, 0o755)
+                    '[[ "$*" == *slow* ]] && sleep 30\n[[ "$*" == *fail* ]] && { echo "error: bad username"; exit 1; }\necho "    /x/cases/mark/dashboard.html"\n')
+        os.chmod(script, 0o644)   # a zip download loses the permission to run
         self.proc = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(HERE), "app.py"), self.home, script, "0"], stdout=subprocess.PIPE, text=True)
         self.addCleanup(self.proc.stdout.close)
         self.addCleanup(self.proc.wait)
@@ -832,6 +834,36 @@ class LocalPage(unittest.TestCase):
             self.assertEqual(status, 400, form)
             self.assertTrue(json.loads(body)["error"])
         self.assertEqual(self.post("/api/run", b"[1")[0], 400)
+
+    def test_a_failed_check_gives_the_files_back(self):
+        batch = "abcdef123456"
+        self.post(f"/api/upload?batch={batch}&kind=images&name=a.jpg", b"x")
+        form = {"batch": batch, "title": "fail", "files": {"images": ["a.jpg"]}}
+        self.post("/api/run", form)
+        self.assertEqual(self.finish()["code"], 1)
+        self.post("/api/run", dict(form, title="corrected"))
+        self.assertIn("FILE a.jpg", self.finish()["lines"])
+
+    def test_odd_requests_get_an_answer(self):
+        batch = "abcdef123456"
+        self.assertEqual(self.post(f"/api/upload?batch={batch}&kind=images&name=" + quote("\U0001f600" * 100 + ".jpg"), b"x")[0], 200)
+        self.assertEqual(self.post("/api/run", b"[" * 100000)[0], 400)
+        self.assertEqual(self.post("/api/run", {"batch": batch, "title": "x", "usernames": 5, "files": {"images": 5}})[0], 200)
+        self.finish()
+        self.assertEqual(self.ask("GET", "/api/job?from=%C2%B2")[0], 200)
+        self.assertEqual(self.ask("GET", "/cases/x%00y")[0], 404)
+
+    def test_two_windows_do_not_lock_each_other_out(self):
+        self.assertTrue(self.cookie.startswith(f"catfish-{self.port}="))   # browsers share cookies between ports
+
+    def test_closing_the_terminal_removes_uploaded_files(self):
+        self.post("/api/upload?batch=abcdef123456&kind=images&name=a.jpg", b"x")
+        mine = os.path.join(tempfile.gettempdir(), f"catfish-upload-{self.proc.pid}-")
+        left = lambda: [d for d in os.listdir(tempfile.gettempdir()) if os.path.join(tempfile.gettempdir(), d).startswith(mine)]   # noqa: E731
+        self.assertEqual(len(left()), 1)
+        self.proc.send_signal(signal.SIGHUP)
+        self.proc.wait(timeout=10)
+        self.assertEqual(left(), [])
 
     def test_one_at_a_time_and_stop(self):
         self.assertEqual(self.post("/api/run", {"batch": "abcdef123456", "title": "slow"})[0], 200)
@@ -1141,6 +1173,172 @@ class ChatNumbers(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("bash") and shutil.which("jq"), "needs bash and jq")
+class SecondAudit(unittest.TestCase):
+    """Bugs found by trying to break it, December 2026."""
+
+    def folder(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for sub in ("images", "results", "input", "documents"):
+            os.makedirs(os.path.join(tmp.name, "home", "x", sub))
+        return os.path.join(tmp.name, "home", "x")
+
+    def put(self, d, rel, data):
+        with open(os.path.join(d, rel), "wb") as f:
+            f.write(data if isinstance(data, bytes) else data.encode() if isinstance(data, str) else json.dumps(data).encode())
+
+    def quiet(self, fn, *args):
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return fn(*args)
+
+    def lookups(self, d, case, routes=None, offline=False):
+        self.put(d, "case.json", dict({"id": "x"}, **case))
+        before = enrich.http, enrich.CACHE, enrich.OFFLINE, sys.argv
+        try:
+            mock_services.install(enrich, routes)
+            enrich.CACHE = os.path.join(os.path.dirname(d), ".cache")
+            sys.argv = ["", d] + (["--offline"] if offline else [])
+            self.quiet(enrich.main)
+        finally:
+            enrich.http, enrich.CACHE, enrich.OFFLINE, sys.argv = before
+        with open(os.path.join(d, "results", "enrich.json"), encoding="utf-8") as f:
+            return json.load(f)
+
+    def read_chat(self, name, data, **case):
+        d = self.folder()
+        self.put(d, "case.json", dict({"id": "x"}, **case))
+        self.put(d, "input/" + name, data)
+        self.put(d, "results/chat.json", {"them": "OLD", "count": 9})
+        argv, sys.argv = sys.argv, ["", d]
+        try:
+            self.quiet(chat.main)
+        finally:
+            sys.argv = argv
+        with open(os.path.join(d, "results", "chat.json"), encoding="utf-8") as f:
+            return json.load(f)
+
+    CASE = {"name": "Mark Williams", "email": "mark@rigmail-services.com", "usernames": ["markw_rig99"], "links": ["https://bit.ly/3xyz"],
+            "wallets": ["TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE"], "location": "Houston, TX", "occupation": "doctor"}
+
+    def test_findings_survive_an_offline_run_and_say_so(self):
+        d = self.folder()
+        first, second = self.lookups(d, self.CASE), self.lookups(d, self.CASE, offline=True)
+        for key in ("email", "profiles", "wayback", "wallets"):
+            self.assertEqual(first[key], second[key], key)
+        self.assertEqual([s["text"] for s in first["links"][0]["signals"]], [s["text"] for s in second["links"][0]["signals"]])
+        self.assertTrue(any(c["status"] == "saved" for c in second["checks"]))
+        self.assertIn("earlier answer", " ".join(u["text"] for u in dashboard.unchecked({}, {}, second)))
+
+    def test_a_refusal_does_not_erase_a_profile(self):
+        d = self.folder()
+        self.lookups(d, self.CASE)
+        refused = self.lookups(d, self.CASE, {"https://api.github.com/users/": (403, {"message": "rate limit"}, {}), "https://t.me/markw_rig99": (429, "", {})})
+        self.assertEqual({p["platform"] for p in refused["profiles"]}, {"GitHub", "Reddit", "Telegram"})
+
+    def test_a_removed_username_takes_its_picture_and_answers_along(self):
+        d = self.folder()
+        self.lookups(d, self.CASE)
+        self.assertTrue(any(f.startswith("found-github") for f in os.listdir(os.path.join(d, "images"))))
+        self.put(d, "images/found-github-mine.jpg", b"a photo they added themselves")
+        self.lookups(d, {"name": "Mark"}, offline=True)
+        self.assertEqual((os.listdir(os.path.join(d, "images")), os.listdir(os.path.join(d, "results", "answers"))), (["found-github-mine.jpg"], []))
+
+    def test_a_robot_check_page_does_not_replace_a_scam_list(self):
+        d = self.folder()
+        self.lookups(d, {"links": ["quantum-fx-pro.com"]}, {"https://dfpi.ca.gov/": (200, "<html>Just a moment...</html>", {})})
+        good = self.lookups(d, {"links": ["quantum-fx-pro.com"]})
+        self.assertIn("Listed on the California", text_of(good["links"][0]))
+
+    def test_an_empty_dns_answer_is_not_no_mail_servers(self):
+        out = self.lookups(self.folder(), {"email": "a@some-company.co.th"}, {"https://dns.google/": (200, {}, {}), "https://dns.google/resolve?name=some-company.co.th&type=MX": (200, {}, {})})
+        self.assertNotIn("can't receive email", text_of(out["email"]))
+
+    def test_everything_typed_in_is_checked_and_limits_are_stated(self):
+        d = self.folder()
+        self.put(d, "results/chat.json", {"found": {"links": [{"value": f"https://chat{i}.example/", "at": ""} for i in range(20)]}})
+        out = self.lookups(d, {"links": [f"https://mine{i}.example/" for i in range(14)]}, offline=True)
+        self.assertEqual((len(out["links"]), len(out["limits"])), (14, 1))
+        self.assertIn("20 more links", dashboard.unchecked({}, {}, out)[-1]["text"])
+
+    def test_foreign_letters_in_addresses(self):
+        for host, level in (("münchen.de", "info"), ("пример.рф", "info"), ("аpple.com", "warn"), ("раураӏ.com", "warn"), ("café.fr", "info")):
+            self.assertEqual(enrich.foreign_letters(enrich.host_of("https://" + host))["level"], level, host)
+
+    def test_a_city_abroad_is_not_a_us_state(self):
+        for place, code in (("Berlin, DE", "DE"), ("Mumbai, IN", "IN"), ("Casablanca, MA", "MA"), ("Tel Aviv, IL", "IL"), ("Paris, TX", "US"),
+                            ("Manchester, NH", "US"), ("Rome, GA", "US"), ("Indianapolis, IN", "US"), ("Boston, MA", "US")):
+            self.assertEqual(common.country_of(place), code, place)
+
+    def test_odd_chat_files(self):
+        tg = lambda *ms: json.dumps({"messages": [dict({"type": "message", "date": "2026-01-01T10:00:00", "from": "Mark", "text": "hi"}, **m) for m in ms]})   # noqa: E731
+        self.assertEqual(self.read_chat("chat.json", tg({}, {"from": "Me"}, {"date": 5}, {"text": [None, 3, {"text": None}]}))["them"], "Mark")
+        self.assertEqual(self.read_chat("chat.json", tg({}, {"from": "Me", "date": "2026-01-01T10:00:00+00:00"}))["count"], 2)
+        self.assertEqual(self.read_chat("chat.json", tg({"from": "A\ud83d"}, {"from": "Me"}))["them"], "A")
+        self.assertIn("error", self.read_chat("chat.json", '{"messages": 5}'))
+        self.assertIn("error", self.read_chat("chat.json", json.dumps({"participants": [], "messages": [{"timestamp_ms": 1e30, "sender_name": "A", "content": "x"}]})))
+
+    def test_an_unreadable_zip_replaces_the_old_result_with_a_reason(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("_chat.txt", "[01/02/2026, 10:00:00] Mark: hi\n[01/02/2026, 10:01:00] Me: hi")
+        locked, broken = bytearray(buf.getvalue()), bytearray(buf.getvalue())
+        locked[locked.find(b"PK\x03\x04") + 6] |= 1
+        locked[locked.find(b"PK\x01\x02") + 8] |= 1
+        broken[45] ^= 0xff
+        self.assertIn("password", self.read_chat("chat.zip", bytes(locked))["error"])
+        self.assertIn("damaged", self.read_chat("chat.zip", bytes(broken))["error"])
+
+    def test_the_exact_name_wins(self):
+        two = "2026-01-01 10:00 Ann: hi\n2026-01-01 10:01 Joanna: hi\n"
+        self.assertEqual(self.read_chat("chat.txt", two, chat_them="Ann")["them"], "Ann")
+        self.assertEqual(self.read_chat("chat.txt", two, chat_me="Ann")["them"], "Joanna")
+        self.assertEqual(self.read_chat("chat.txt", "2026-01-01 10:00 James: hi\n2026-01-01 10:01 Me: hi\n2026-01-01 10:02 Bob: x", chat_me="me")["them"], "")
+
+    @unittest.skipUnless(dashboard.Image, "needs Pillow")
+    def test_photo_copies_follow_the_photo(self):
+        d = self.folder()
+        self.put(d, "case.json", {"id": "x"})
+        pictures = os.path.join(os.path.dirname(HERE), "demo")
+        shutil.copy(os.path.join(pictures, "sam_hike.jpg"), os.path.join(d, "images", "a.jpg"))
+        self.quiet(dashboard.build_case, d)
+        old = dashboard.sha256(os.path.join(d, "images", "flipped", "a.jpg"))
+        shutil.copy(os.path.join(pictures, "james_main.jpg"), os.path.join(d, "images", "a.jpg"))
+        self.quiet(dashboard.build_case, d)
+        self.assertNotEqual(dashboard.sha256(os.path.join(d, "images", "flipped", "a.jpg")), old)
+        os.remove(os.path.join(d, "images", "a.jpg"))
+        self.quiet(dashboard.build_case, d)
+        self.assertEqual([f for _, _, files in os.walk(os.path.join(d, "images")) for f in files], [])
+
+    def test_photo_days(self):
+        for stamp, day in (("2019:06:14 18:22:05", "2019-06-14"), ("0000:00:00 00:00:00", ""), ("1970:01:01 00:00:00", ""), ("2026:13:45", ""), ("2999:01:01", ""), (None, "")):
+            self.assertEqual(dashboard.photo_day(stamp), day, stamp)
+
+    def test_damaged_result_files_do_not_stop_a_build(self):
+        d = self.folder()
+        self.put(d, "case.json", {"id": "x", "usernames": ["bob", 5], "email": None, "phone": "+14155552671", "image_urls": None, "name": ["x"]})
+        for junk in (b"", b"5", b"[1]", b'"x"', b"null", b'{"results":5}', b'{"sites":5}', b"\xff\xfe\x00", b"[" * 3000):
+            for rel in ("enrich.json", "chat.json", "twilio.json", "exif.json", "imgcache.json", "ai_model.json", "socialscan.json", ".last_build.json", "runlog.jsonl"):
+                self.put(d, "results/" + rel, junk)
+            self.quiet(dashboard.build_case, d)
+            self.quiet(problem_report.report, d)
+
+    def test_names_no_page_can_show(self):
+        d = self.folder()
+        self.put(d, "case.json", {"id": "x"})
+        with open(os.path.join(os.fsencode(d), b"images", b"caf\xe9.jpg"), "wb") as f:
+            f.write(b"x")
+        self.put(d, "results/chat.json", '{"them": "A\\ud83d", "senders": {}, "signals": [], "patterns": [], "scripts": []}')
+        self.quiet(dashboard.build_case, d)
+        self.assertEqual([f for f in os.listdir(os.path.join(d, "images")) if f.endswith("jpg")], ["caf_.jpg"])
+
+    def test_a_renamed_folder_keeps_working(self):
+        d = self.folder()
+        self.put(d, "case.json", {"id": "old-name"})
+        self.quiet(dashboard.build_case, d)
+        with open(os.path.join(d, "dashboard.html"), encoding="utf-8") as f:
+            self.assertIn("run --case x", f.read())
+
+
 class Script(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -1218,6 +1416,28 @@ class Script(unittest.TestCase):
         with open(os.path.join(self.tmp.name, "runs")) as f:
             self.assertEqual(len(f.readlines()), 3)
 
+    def test_a_blocked_refresh_keeps_the_good_scan(self):
+        bin_dir = os.path.join(self.tmp.name, ".local", "bin")
+        os.makedirs(bin_dir)
+        fakes = {"sherlock": '{ echo "username,name,url_main,url_user,exists,http_status,response_time_s"; for i in 1 2 3; do echo "$1,Site$i,x,https://s$i.example/$1,$([[ -f $HOME/blocked ]] && echo Unknown || { [[ $1 == bob ]] && echo Claimed || echo Available; }),200,1"; done; } >"$5/$1.csv"',
+                 "holehe": 'b=False; e=False; [[ $1 == a@b.com ]] && e=True; [[ -f $HOME/blocked ]] && { b=True; e=False; }; printf "name,domain,method,frequent_rate_limit,rateLimit,exists,emailrecovery,phoneNumber,others\\nspotify,spotify.com,r,False,$b,$e,,,\\n" >"holehe_1_$1_results.csv"',
+                 "socialscan": 'ok=true; [[ -f $HOME/blocked ]] && ok=false; echo "{\\"a@b.com\\":[{\\"platform\\":\\"GitHub\\",\\"query\\":\\"a@b.com\\",\\"success\\":\\"$ok\\",\\"valid\\":\\"$ok\\",\\"available\\":\\"false\\"}]}" >"${@: -1}"'}
+        for name, body in fakes.items():
+            with open(os.path.join(bin_dir, name), "w") as f:
+                f.write("#!/bin/bash\n" + body + "\n")
+            os.chmod(os.path.join(bin_dir, name), 0o755)
+        args = ["run", "x", "--username", "bob", "--email", "a@b.com", "--email-probe", "--quick", "--offline", "--no-open"]
+        results = os.path.join(self.home, "x", "results")
+
+        def found():
+            return (len(dashboard.build_accounts(results, {"usernames": ["bob"]})["rows"]), sorted(s["name"].lower() for s in dashboard.build_email({"email": "a@b.com"}, results)["services"]))
+        self.sh(*args)
+        self.assertEqual(found(), (3, ["github", "spotify"]))
+        open(os.path.join(self.tmp.name, "blocked"), "w").close()
+        r = self.sh(*args, "--refresh")
+        self.assertEqual(found(), (3, ["github", "spotify"]))
+        self.assertEqual(r.stdout.count("the earlier result was kept"), 3)
+
     def test_the_email_search_also_tests_itself(self):
         bin_dir = os.path.join(self.tmp.name, ".local", "bin")
         os.makedirs(bin_dir)
@@ -1242,6 +1462,83 @@ class Script(unittest.TestCase):
         r = self.sh("doctor")
         self.assertIn("holehe is installed but doesn't start", r.stderr)
         self.assertIn("✓ socialscan", r.stdout)
+
+    def test_names_that_cannot_be_folders(self):
+        r = self.sh("run", "!!!", "--offline", "--no-open")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(os.listdir(self.home), [])
+        self.assertEqual(self.sh("run", "a" * 300, "--offline", "--no-open").returncode, 0)
+        self.assertEqual(self.sh("run", "overview.html", "--offline", "--no-open").returncode, 0)
+        self.assertTrue(os.path.isfile(os.path.join(self.home, "overview.html")))
+
+    def test_the_cases_own_chat_file_can_be_given_again(self):
+        chat_file = os.path.join(self.tmp.name, "c.txt")
+        with open(chat_file, "w") as f:
+            f.write("Me: hi\nMark: hello\n")
+        self.sh("run", "x", "--chat", chat_file, "--offline", "--no-open")
+        kept = os.path.join(self.home, "x", "input", "chat.txt")
+        self.sh("run", "x", "--chat", kept, "--offline", "--no-open")
+        self.assertTrue(os.path.isfile(kept))
+
+    def test_photos_by_content_and_not_by_ending(self):
+        d = os.path.join(self.tmp.name, "p")
+        os.makedirs(d)
+        for name, data in (("a.jfif", b"\xff\xd8\xff\xe0one"), ("noending", b"\x89PNG\r\n\x1a\ntwo"), ("notes.txt", b"hello")):
+            with open(os.path.join(d, name), "wb") as f:
+                f.write(data)
+        r = self.sh("run", "x", *(a for n in os.listdir(d) for a in ("--images", os.path.join(d, n))), "--offline", "--no-open")
+        self.assertIn("not a photo", r.stdout)
+        self.assertEqual(sorted(f for f in os.listdir(os.path.join(self.home, "x", "images")) if "." in f), ["a.jpg", "noending.png"])
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
+    def test_videos_without_a_length_and_with_the_same_name(self):
+        clips = [os.path.join(self.tmp.name, *p) for p in (("raw.h264",), ("1", "clip.mp4"), ("2", "clip.mp4"))]
+        for path, colour, secs in zip(clips, ("red", "green", "blue"), (2, 12, 2)):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", f"color={colour}:d={secs}:s=64x64", path], check=True)
+        r = self.sh("run", "x", *(a for c in clips for a in ("--video", c)), "--offline", "--no-open")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        frames = [f for f in os.listdir(os.path.join(self.home, "x", "images")) if "frame" in f]
+        self.assertEqual(len({f.rsplit("-frame", 1)[0] for f in frames}), 3)
+
+    def test_profile_links(self):
+        fn = "source <(sed -n '/^clean_username()/,/^}/p' \"$0\"); for u in \"$@\"; do echo \"[$(clean_username \"$u\")]\"; done"
+        links = {"https://instagram.com/": "", "https://instagram.com/bob/reels/": "bob", "https://reddit.com/user/bob/comments/": "bob", "https://www.linkedin.com/in/bob/details/": "bob",
+                 "https://instagram.com/p/Cxyz/": "", "https://www.tiktok.com/@bob/video/123": "bob", "www.snapchat.com/add/bob": "bob", "t.me/bob": "bob", "@bob": "bob",
+                 "https://facebook.com/profile.php?id=5": "", "a/b": "", "../x": "", "https://x.com/bob#a": "bob"}
+        r = subprocess.run(["bash", "-c", fn, os.path.join(os.path.dirname(HERE), "catfish-check.sh"), *links], capture_output=True, text=True)
+        self.assertEqual(r.stdout.split(), [f"[{v}]" for v in links.values()])
+        self.sh("run", "x", "--username", "bob", "--quick", "--offline", "--no-open")
+        self.sh("run", "x", "--remove", "https://instagram.com/bob/", "--quick", "--offline", "--no-open")
+        self.assertEqual(self.case("x")["usernames"], [])
+
+    def test_a_failed_paid_lookup_keeps_the_last_good_one(self):
+        bin_dir = os.path.join(self.tmp.name, ".local", "bin")
+        os.makedirs(bin_dir)
+        curl = os.path.join(bin_dir, "curl")
+        env = {"TWILIO_ACCOUNT_SID": "AC1", "TWILIO_AUTH_TOKEN": 'a"b\\c'}
+        before = {k: os.environ.get(k) for k in env}
+        os.environ.update(env)
+        self.addCleanup(lambda: [os.environ.pop(k) if v is None else os.environ.update({k: v}) for k, v in before.items()])
+        for body in ('cat >"$HOME/stdin"; while (($#)); do [[ $1 == -o ]] && o=$2; shift; done; echo \'{"phone_number":"+14155552671"}\' >"$o"; printf 200', "printf 000; exit 28"):
+            with open(curl, "w") as f:
+                f.write("#!/bin/bash\n" + body + "\n")
+            os.chmod(curl, 0o755)
+            number = "+14155552671" if "stdin" in body else "+14155552672"
+            r = self.sh("run", "x", "--phone", number, "--twilio", "--offline", "--no-open")
+        self.assertIn("couldn't be reached", r.stderr)
+        self.assertTrue(os.path.isfile(os.path.join(self.home, "x", "results", "twilio.json")))
+        with open(os.path.join(self.tmp.name, "stdin")) as f:
+            self.assertEqual(f.read().strip(), 'user = "AC1:a\\"b\\\\c"')
+
+    @unittest.skipUnless(shutil.which("flock"), "needs flock")
+    def test_a_case_being_checked_is_not_deleted(self):
+        self.sh("run", "x", "--offline", "--no-open")
+        import fcntl
+        with open(os.path.join(self.home, "x", ".lock"), "w") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            self.assertIn("being checked right now", self.sh("delete", "x", "--yes").stderr)
+        self.assertEqual(self.sh("delete", "x", "--yes").returncode, 0)
 
     def test_names_in_other_alphabets(self):
         self.assertEqual(self.sh("run", "Марк", "--offline", "--no-open").returncode, 0)

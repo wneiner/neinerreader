@@ -106,7 +106,8 @@ const DATA = /*__CATFISH_DATA__*/null;
   addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });  // back button: show the score just given
   // Review state saved by each case page (same browser only).
   for (const c of D.cases) {
-    const s = store.get(c.id);
+    let s = store.get(c.id);
+    if (s && s.created && c.created && s.created !== c.created) s = null;   // an earlier case that had the same name
     c.reviewed = !!(s && s.ticked);
     if (s && typeof s.score === "number") Object.assign(c, { score: s.score, label: s.label, level: s.level, pending: s.pending || 0 });
   }
@@ -151,7 +152,7 @@ const DATA = /*__CATFISH_DATA__*/null;
   }
   function drawCases() {
     const box = $("cases"); box.textContent = "";
-    if (!D.cases.length) { box.append(empty("No cases yet. Start your first check from the terminal.", "./catfish-check.sh")); return; }
+    if (!D.cases.length) { box.append(empty(IN_APP ? "No cases yet. Start one with + New check." : "No cases yet. Start your first check from the terminal.", IN_APP ? "" : "./catfish-check.sh")); return; }
     const q = $("q").value.trim().toLowerCase();
     const sort = $("sort").value;
     const fn = FILTERS.find((f) => f[0] === filter)[2];
@@ -164,7 +165,7 @@ const DATA = /*__CATFISH_DATA__*/null;
       : String(b.updated).localeCompare(String(a.updated)));
     const grid = el("div", { class: "cases" });
     for (const c of list) {
-      const initials = (c.name || c.title || "?").split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+      const initials = (c.name || c.title || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => [...w][0]).join("").toUpperCase();
       grid.append(el("a", { class: "case" + (c.links ? " is-linked" : ""), href: c.href, "data-case": c.id,
           onmouseenter: () => highlight(c.id, true), onmouseleave: () => highlight(c.id, false), onfocus: () => highlight(c.id, true), onblur: () => highlight(c.id, false) },
         el("div", { class: "thumb" }, c.thumb ? el("img", { src: c.thumb, alt: "", loading: "lazy", decoding: "async", onerror: (e) => e.target.replaceWith(initials) }) : initials),

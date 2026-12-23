@@ -7,6 +7,8 @@ Prints the address to open. Only this computer can reach it (127.0.0.1), and onl
 address: the key in it becomes a cookie that every request must carry, so other sites and other users can't use it.
 """
 
+import errno
+import glob
 import json
 import mimetypes
 import os
@@ -40,8 +42,9 @@ SWITCHES = {"variants": "--variants", "email_probe": "--email-probe", "quick": "
 def safe_name(name):
     """The file name on its own, with nothing in it that could point somewhere else."""
     name = re.sub(r"[\x00-\x1f/\\:]", "_", os.path.basename((name or "").replace("\\", "/"))).lstrip(".-")
+    name = re.sub(r"[\ud800-\udfff]", "_", name)
     root, ext = os.path.splitext(name)
-    return (root[:80] or "file") + ext[:10]
+    return (root.encode()[:120].decode(errors="ignore") or "file") + ext.encode()[:12].decode(errors="ignore")   # a name can be 255 bytes at most
 
 
 def build_args(form, folder):
@@ -55,7 +58,7 @@ def build_args(form, folder):
         if value:
             args += [flag, value]
     for key, flag in LISTS.items():
-        for value in form.get(key) or []:
+        for value in form.get(key) if isinstance(form.get(key), list) else []:
             if str(value).strip():
                 args += [flag, str(value).strip()]
     for value in args[2:]:
@@ -88,11 +91,12 @@ def build_args(form, folder):
 class Job:
     """One check at a time: its output, and how it ended."""
 
-    def __init__(self, script, args, folder, home):
+    def __init__(self, script, args, folder, home, give_back=None):
         self.lines, self.started, self.ended, self.code, self.stopped = [], time.time(), None, None, False
-        self.folder = folder
-        self.dashboard = ""
-        self.proc = subprocess.Popen([script, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        self.script, self.home, self.folder, self.give_back = script, home, folder, give_back
+        self.dashboard = self.case = ""
+        # Through bash, so it also works from a copy that lost its permission to run, as a zip download does.
+        self.proc = subprocess.Popen(["bash", script, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                      encoding="utf-8", errors="replace", start_new_session=True, env=dict(os.environ, CATFISH_HOME=home))
         threading.Thread(target=self.read, daemon=True).start()
 
@@ -104,9 +108,27 @@ class Job:
                 self.dashboard = m.group(2)
             if line.strip():
                 self.lines.append(line)
-        self.code = self.proc.wait()
-        self.ended = time.time()
-        shutil.rmtree(self.folder, ignore_errors=True)   # the case has its own copies now
+        code = self.proc.wait()
+        if self.stopped:
+            self.show_what_there_is()
+        if code and not self.stopped and self.give_back:
+            self.give_back()   # nothing was wrong with the files, so the form can be corrected and sent again
+        else:
+            shutil.rmtree(self.folder, ignore_errors=True)   # the case has its own copies now
+        self.code, self.ended = code, time.time()
+
+    def show_what_there_is(self):
+        """A stopped check still has photos, chat and finished scans. Build its page from those."""
+        newest = max((d for d in (os.listdir(self.home) if os.path.isdir(self.home) else []) if os.path.isfile(os.path.join(self.home, d, "case.json"))),
+                     key=lambda d: os.path.getmtime(os.path.join(self.home, d, "case.json")), default="")
+        if not newest or os.path.getmtime(os.path.join(self.home, newest, "case.json")) < self.started - 1:
+            return   # stopped before anything was saved
+        try:
+            done = subprocess.run(["bash", self.script, "report", newest], stdin=subprocess.DEVNULL, capture_output=True, timeout=120, env=dict(os.environ, CATFISH_HOME=self.home))
+        except (OSError, subprocess.SubprocessError):
+            return
+        if done.returncode == 0:
+            self.dashboard = newest
 
     def stop(self):
         self.stopped = True
@@ -124,8 +146,13 @@ class App:
     def __init__(self, home, script, port):
         self.home, self.script, self.port = os.path.realpath(home), script, port
         self.key, self.cookie, self.job, self.lock = secrets.token_urlsafe(24), secrets.token_urlsafe(24), None, threading.Lock()
-        self.uploads = tempfile.mkdtemp(prefix="catfish-upload-")
+        for old in glob.glob(os.path.join(tempfile.gettempdir(), "catfish-upload-*")):   # photos left behind when the computer was switched off
+            pid = re.match(r"catfish-upload-(\d+)-", os.path.basename(old))
+            if pid and not os.path.exists("/proc/" + pid.group(1)):
+                shutil.rmtree(old, ignore_errors=True)
+        self.uploads = tempfile.mkdtemp(prefix=f"catfish-upload-{os.getpid()}-")
         self.batches = {}
+        self.cookie_name = f"catfish-{port}"   # browsers share cookies between ports, so a second window must not replace the first one's
 
     def batch(self, batch):
         """The folder for one form's files, made on first use. The browser picks the id, so it's only ever a key."""
@@ -181,7 +208,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send(403, {"error": "Wrong address"})
             return False
         try:
-            cookie = SimpleCookie(self.headers.get("Cookie", "")).get("catfish")
+            cookie = SimpleCookie(self.headers.get("Cookie", "")).get(self.app.cookie_name)
         except Exception:
             cookie = None
         if cookie and secrets.compare_digest(cookie.value.encode(), self.app.cookie.encode()):
@@ -191,12 +218,32 @@ class Handler(BaseHTTPRequestHandler):
         return False
 
     def do_GET(self):
+        self.guarded(self.get)
+
+    def do_POST(self):
+        self.guarded(self.post)
+
+    def guarded(self, answer):
+        """Whatever goes wrong, the page gets an answer it can show instead of a dropped connection."""
+        try:
+            answer()
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
+        except Exception as exc:
+            self.close_connection = True
+            full = isinstance(exc, OSError) and exc.errno in (errno.ENOSPC, errno.EDQUOT)
+            try:
+                self.send(507 if full else 500, {"error": "The disk is full. Free some space and try again" if full else f"Something went wrong ({type(exc).__name__})"})
+            except OSError:
+                pass
+
+    def get(self):
         url = urlsplit(self.path)
         query = parse_qs(url.query)
         key = (query.get("key") or [""])[0]
         if url.path == "/" and key and self.headers.get("Host", "") in (f"localhost:{self.app.port}", f"127.0.0.1:{self.app.port}") \
                 and secrets.compare_digest(key.encode(), self.app.key.encode()):
-            return self.send(303, Location="/", Set_Cookie=f"catfish={self.app.cookie}; HttpOnly; SameSite=Strict; Path=/")
+            return self.send(303, Location="/", Set_Cookie=f"{self.app.cookie_name}={self.app.cookie}; HttpOnly; SameSite=Strict; Path=/")
         if not self.allowed():
             return None
         if url.path == "/":
@@ -204,7 +251,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/job":
             start = (query.get("from") or ["0"])[0]
             job = self.app.job
-            return self.send(200, job.state(int(start) if start.isdigit() else 0) if job else {"none": True})
+            return self.send(200, job.state(int(start) if re.fullmatch(r"[0-9]{1,9}", start) else 0) if job else {"none": True})
         if url.path == "/api/problem":
             case = (query.get("case") or [""])[0]
             if case not in [c["id"] for c in self.app.cases()]:
@@ -216,9 +263,13 @@ class Handler(BaseHTTPRequestHandler):
 
     do_HEAD = do_GET
 
+    @staticmethod
+    def listed(value):
+        return value if isinstance(value, list) else []
+
     def case_file(self, rel):
         """Dashboards and their pictures only. The raw results, chats and documents stay on disk."""
-        path = os.path.realpath(os.path.join(self.app.home, rel))
+        path = os.path.realpath(os.path.join(self.app.home, rel.replace("\0", "")))
         inside = path.startswith(self.app.home + os.sep)
         parts = os.path.relpath(path, self.app.home).split(os.sep) if inside else []
         ok = parts == ["overview.html"] or (len(parts) == 2 and parts[1] == "dashboard.html") or (len(parts) >= 3 and parts[1] == "images")
@@ -228,7 +279,7 @@ class Handler(BaseHTTPRequestHandler):
         with open(path, "rb") as f:
             return self.send(200, f.read(), kind + ("; charset=utf-8" if kind == "text/html" else ""))
 
-    def do_POST(self):
+    def post(self):
         if not self.allowed():
             return None
         # A form on another site can't send this header without asking first, and nothing here says yes.
@@ -258,8 +309,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(200, {})
                 threading.Thread(target=self.server.shutdown, daemon=True).start()
                 return None
-        except ValueError as exc:
-            return self.send(400, {"error": "That form isn't valid" if isinstance(exc, json.JSONDecodeError) else str(exc)})
+        except (ValueError, RecursionError) as exc:
+            return self.send(400, {"error": "That form isn't valid" if isinstance(exc, (json.JSONDecodeError, RecursionError, UnicodeError)) else str(exc)})
         return self.send(404, {"error": "Not found"})
 
     def upload(self, query, length):
@@ -278,13 +329,18 @@ class Handler(BaseHTTPRequestHandler):
             n += 1
             path = os.path.join(folder, f"{root}-{n}{ext}")
         left = length
-        with open(path, "wb") as f:
-            while left:
-                chunk = self.rfile.read(min(left, 1 << 20))
-                if not chunk:
-                    break
-                f.write(chunk)
-                left -= len(chunk)
+        try:
+            with open(path, "wb") as f:
+                while left:
+                    chunk = self.rfile.read(min(left, 1 << 20))
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    left -= len(chunk)
+        except OSError:
+            if os.path.exists(path):
+                os.remove(path)   # half a photo is worse than none
+            raise
         if left:
             os.remove(path)
             return self.send(400, {"error": f"{name} didn't arrive in full"})
@@ -296,14 +352,15 @@ class Handler(BaseHTTPRequestHandler):
         for kind in KINDS:   # files taken off the form again before starting
             sub = os.path.join(folder, kind)
             for f in os.listdir(sub) if os.path.isdir(sub) else []:
-                if f not in (keep.get(kind) or []):
+                if f not in self.listed(keep.get(kind)):
                     os.remove(os.path.join(sub, f))
         args = build_args(form, folder)
         with self.app.lock:
             if self.app.job and self.app.job.ended is None:
                 return self.send(409, {"error": "Another check is still running"})
-            self.app.batches.pop(str(form.get("batch")), None)
-            self.app.job = Job(self.app.script, args, folder, self.app.home)
+            batch = str(form.get("batch"))
+            self.app.job = Job(self.app.script, args, folder, self.app.home, lambda: self.app.batches.update({batch: folder}))
+            self.app.batches.pop(batch, None)
         return self.send(200, {})
 
 
@@ -323,7 +380,8 @@ def main():
         sys.exit("could not open a local port")
     server.daemon_threads = True
     app = Handler.app = App(sys.argv[1], os.path.abspath(sys.argv[2]), server.server_address[1])
-    signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown, daemon=True).start())
+    for sig in (signal.SIGTERM, signal.SIGHUP):   # SIGHUP: the terminal window was closed
+        signal.signal(sig, lambda *_: threading.Thread(target=server.shutdown, daemon=True).start())
     print(f"http://localhost:{app.port}/?key={app.key}", flush=True)
     try:
         server.serve_forever(poll_interval=0.2)

@@ -39,7 +39,8 @@ contact the person. Use it on profiles that are talking to you, not to track peo
 Reverse image search can't be fully automated without scraping Google, so each photo gets
 buttons instead. Clicking one opens the search site and copies the photo's Windows path to your
 clipboard. Paste it into the site's upload dialog. For images you pass with `--image-url`, the
-buttons search that URL directly.
+buttons search that URL directly. The page doesn't load such a picture until you press "Load it anyway",
+because the site it's on would see your address.
 
 ## See an example first
 
@@ -83,7 +84,7 @@ The easiest way is the page in your browser:
 
 ![The start page](screenshots/app.png)
 
-Drop in photos, paste the chat, press Start and watch it run. When it's done, the results open in
+Drop in photos or videos, paste the chat, press Start and watch it run. When it's done, the results open in
 the same tab. Keep the terminal window open while you use it; Ctrl-C closes it.
 
 The page is served by your own computer and nothing else can reach it. The address it prints has a
@@ -135,7 +136,7 @@ Things they told you or sent you:
 - `--mrz` is the two lines of `<<<` text at the bottom of a passport photo page, typed exactly,
   separated by `|`.
 - `--email-headers`: in Gmail use "Show original", in Outlook "View message source", and save it.
-- `--offline` skips every online lookup in these extra checks.
+- `--offline` looks nothing up in these extra checks. Answers from earlier runs are used, with their date.
 
 Optional keys, set as environment variables: `IPQS_KEY` (phone and email fraud scores),
 `VT_API_KEY` (VirusTotal verdict on links), `CHAINABUSE_KEY` (crypto scam reports).
@@ -156,8 +157,8 @@ trailing digits) and runs them through Sherlock only.
 
 Running `run` again with the same name adds to the case. New photos and handles are added, other
 flags overwrite old values, and saved details are reused. The slow username and email scans are
-reused unless the handles changed (add `--refresh` to redo them), so adding one photo takes
-seconds. Each run also cross-checks the case against all your others and refreshes any it matches.
+reused unless the handles changed (add `--refresh` to redo them; if the new scan is blocked, the earlier
+one stays), so adding one photo takes seconds. Each run also cross-checks the case against all your others and refreshes any it matches.
 
 ## The case dashboard
 
@@ -272,7 +273,7 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 python3 -m unittest discover -s tests
 ```
 
-122 tests cover the offline logic directly, every online service through canned responses in
+150 tests cover the offline logic directly, every online service through canned responses in
 `tests/mock_services.py`, and regression cases for false positives (innocent chat messages,
 accented names, foreign phone numbers, common job titles). They don't prove the live services still answer in that format.
 
@@ -288,7 +289,8 @@ accented names, foreign phone numbers, common job titles). They don't prove the 
     documents/           documents they sent
     input/               chat export and email headers
     results/             raw tool output, enrich.json, chat.json, runlog.jsonl, index.json,
-                         imgcache.json (so rebuilds don't re-read every photo)
+                         imgcache.json (so rebuilds don't re-read every photo),
+                         answers/ (what each online lookup said last)
     evidence/sha256.txt  hashes of everything above
 ```
 
@@ -300,6 +302,9 @@ Sites often block or rate-limit these tools. A blocked check says nothing either
 dashboard keeps "couldn't be checked" apart from "nothing found": it shows how many sites
 answered, lists every unanswered check at the top under "What couldn't be checked", and never
 shows an all-clear while there are gaps. Blocked scans aren't reused; they run again next time.
+
+Every answer an online lookup gives is kept in the case. If a site refuses or can't be reached on a later run, its
+last answer is used and the page says which ones and from when, so a bad day doesn't erase what you already found.
 
 ## If something looks wrong
 
