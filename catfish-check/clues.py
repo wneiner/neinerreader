@@ -230,6 +230,19 @@ def parcels(theirs):
     return out[:4]
 
 
+SHIP = re.compile(r"\b(?:M/?V|M/T|MSC(?! (?:Cruise|Shipping|Mediterranean|Degree|Student|Program))|vessel(?: is)?(?: called| named)?|ship(?: is)?(?: called| named)|tanker(?: called| named)?|rig(?: is)?(?: called| named))\s+[\"'“]?((?:[A-Z][A-Za-z0-9'-]+)(?: [A-Z][A-Za-z0-9'-]+){0,3})")
+
+
+def ships(theirs, stamp):
+    """Ships and rigs they named, for enrich.py to look up."""
+    found = {}
+    for i, m in theirs:
+        for name in SHIP.findall(m["text"][:3000]):
+            if len(name) >= 4 and name.lower() not in ("captain", "company", "there", "here"):
+                found.setdefault(name.upper(), {"value": name, "at": stamp(m), "n": i + 1, "when": when(m, i)})
+    return list(found.values())[:3]
+
+
 def flights(theirs, stamp):
     """Flight numbers they named, for enrich.py to look up."""
     found = {}
@@ -239,6 +252,119 @@ def flights(theirs, stamp):
                 if a not in ("AM", "PM", "US", "ID", "NO", "TV", "OK", "GB", "MB", "KM", "KG", "MM", "CM") and not re.search(rf"[$€£]\s?{n}\b", m["text"]):
                     found.setdefault(f"{a}{int(n)}", {"value": f"{a}{int(n)}", "at": stamp(m), "n": i + 1, "when": when(m, i)})
     return list(found.values())[:5]
+
+
+# ---- the time where they are
+
+CLOCK_HERE = re.compile(r"\b(?:it'?s|it is|its)\s+(?:already |now |just |almost |about |around |only |past )?(\d{1,2})(?:[:.](\d{2}))?\s?([ap])\.?m\b\.?\s*(?:over |right |now )*(?:here|where i am|at my (?:end|side|place)|my time)\b"
+                        r"|\b(?:here (?:it'?s|it is)|(?:my|local) time(?: here)?(?: is|:)?)\s*(?:already |now |just |about |around )?(\d{1,2})(?:[:.](\d{2}))?\s?([ap])\.?m\b|\b(?:it'?s|it is|its)\s+(?:already |now |just |almost |past )?(midnight|noon|midday)\s+(?:over |right |now )*here\b", re.I)
+
+
+def clock_here(theirs, their_tz, my_tz):
+    """What "it's 10 pm here" says about their time zone. A direct statement, so two that agree are enough."""
+    seen = []
+    for i, m in theirs:
+        hit = CLOCK_HERE.search(m["text"]) if m["at"] and len(m["text"]) < 400 else None
+        if not hit:
+            continue
+        h, mm, half = (hit.group(1), hit.group(2), hit.group(3)) if hit.group(1) else (hit.group(4), hit.group(5), hit.group(6))
+        if hit.group(7):
+            hour = 0.0 if hit.group(7).lower() == "midnight" else 12.0
+        elif 1 <= int(h) <= 12 and int(mm or 0) < 60:
+            hour = int(h) % 12 + (12 if half.lower() == "p" else 0) + int(mm or 0) / 60
+        else:
+            continue
+        here = m["at"].replace(tzinfo=my_tz)
+        utc = here.utctimetuple().tm_hour + here.minute / 60
+        off = (hour - utc + 12) % 24 - 12
+        off = round(off * 2) / 2 if (hit.group(2) or hit.group(5)) else round(off + 0.2)   # "it's 6 pm" is mostly said a little after six
+        claimed = here.astimezone(their_tz).utcoffset().total_seconds() / 3600 if their_tz else None
+        seen.append((off, claimed, quote(m["text"], hit, 20), when(m, i), here.astimezone(their_tz) if their_tz else None))
+    if not seen:
+        return []
+    apart = [s for s in seen if s[1] is not None and abs((s[0] - s[1] + 12) % 24 - 12) >= 2]
+    off, claimed, text, day, there = (apart or seen)[0]
+    zone = f"UTC{'+' if off >= 0 else '−'}{abs(off):g}"
+    if claimed is None:
+        return [{"level": "info", "text": f"They wrote \"{text}\" ({day}). That puts them in a time zone around {zone}"}]
+    if not apart:
+        return [{"level": "info", "text": f"They wrote \"{text}\" ({day}), which fits the time where they say they live"}]
+    return [{"level": "bad" if len(apart) >= 2 else "warn", "tag": "hours", "text": f"They wrote \"{text}\" ({day}), when it was {there:%H:%M} where they say they live. That fits a place around {zone}" + (f". It happened {len(apart)} times" if len(apart) > 1 else ". A trip, a joke or a typing mistake explains one of these")}]
+
+
+# ---- money of another country
+
+MONEY_OF = (("NG", r"₦\s?\d|\b\d[\d,.]*\s?(?:k )?naira\b", "naira"), ("GH", r"gh[₵c]\s?\d|\b\d[\d,.]*\s?cedis?\b", "cedi"), ("MY", r"\brm\s?\d{2}|\b\d[\d,.]*\s?ringgit\b", "ringgit"), ("PH", r"₱\s?\d|\bphp\s?\d", "Philippine pesos"), ("ZA", r"\b\d[\d,.]*\s?rands?\b", "rand"),
+            ("IN", r"₹\s?\d|\b\d[\d,.]*\s?rupees\b", "rupees"), ("KE", r"\bksh\.?\s?\d", "Kenyan shillings"), ("CI", r"\bf?cfa\s?\d|\b\d[\d,.]*\s?f?cfa\b", "CFA francs"), ("CN", r"\b\d[\d,.]*\s?(?:rmb|yuan)\b", "yuan"), ("TR", r"₺\s?\d|\b\d[\d,.]*\s?(?:turkish )?lira\b", "lira"),
+            ("TH", r"฿\s?\d|\b\d[\d,.]*\s?baht\b", "baht"), ("AE", r"\baed\s?\d|\b\d[\d,.]*\s?dirhams?\b", "dirhams"), ("GB", r"£\s?\d|\b\d[\d,.]*\s?quid\b", "pounds"), ("EU", r"€\s?\d|\b\d[\d,.]*\s?euros?\b", "euros"))
+
+
+def other_money(theirs, country):
+    """Amounts in the money of a country they never said they live in. Only asked of people who say they live where another money is used."""
+    if country not in ("US", "CA", "AU", "NZ", "GB"):
+        return []
+    for code, rx, name in MONEY_OF:
+        if code == country:
+            continue
+        hits = [(i, m, h) for i, m in theirs if (h := re.search(rx, m["text"], re.I))]
+        if len(hits) >= 2:
+            i, m, h = hits[0]
+            return [{"level": "info", "text": f"{len(hits)} of their messages have amounts in {name} (\"{quote(m['text'], h, 25)}\", {when(m, i)}), though they say they live in {the_country(country)}. Travel, family or work abroad explain that. If they never mentioned any, ask"}]
+    return []
+
+
+# ---- the day something was posted
+
+INSTAGRAM = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+
+def posted(url):
+    """The time a post was put online, from the number in its address, or None. X, TikTok, Instagram, Discord and LinkedIn count time in those numbers."""
+    rules = ((r"(?:x|twitter)\.com/[^/]+/status/(\d{17,20})", lambda n: ((int(n) >> 22) + 1288834974657) / 1000), (r"tiktok\.com/@[^/]+/(?:video|photo)/(\d{18,20})", lambda n: int(n) >> 32),
+             (r"discord(?:app)?\.com/channels/\d+/\d+/(\d{17,20})", lambda n: ((int(n) >> 22) + 1420070400000) / 1000), (r"linkedin\.com/.*?(?:activity|share|ugcPost)[:-](\d{19})", lambda n: (int(n) >> 22) / 1000),
+             (r"instagram\.com/(?:[^/]+/)?(?:p|reel|reels|tv)/([\w-]{11})(?:[/?]|$)", lambda n: ((shortcode(n) >> 23) + 1314220021721) / 1000))
+    for rx, clock in rules:
+        m = re.search(rx, str(url or ""))
+        if m:
+            try:
+                day = datetime.fromtimestamp(clock(m.group(1)), timezone.utc)
+            except (ValueError, OverflowError, OSError):
+                return None
+            return day if 2008 <= day.year and day <= datetime.now(timezone.utc) + timedelta(days=1) else None
+    return None
+
+
+def shortcode(code):
+    n = 0
+    for ch in code:
+        n = n * 64 + INSTAGRAM.index(ch)
+    return n
+
+
+# ---- documents
+
+FAKE_PAPERS = re.compile(r"\b(?:anti[- ]?terroris[mt] (?:certificate|clearance)|(?:fund|payment) release (?:order|form|certificate)|certificate of deposit of consignment|beneficiary (?:fund|payment) (?:release|order)|(?:diplomatic|consignment) (?:courier|box|delivery|agent)|"
+                         r"non[- ]inspection (?:fee|certificate)|(?:leave|vacation|marriage) (?:request|application) (?:form|fee)|next of kin claim|inheritance (?:fund|claim|certificate)|atm (?:master)?card (?:payment|department)|"
+                         r"(?:clearance|release|delivery|activation) (?:fee|charge)s?(?= (?:of|is|must)\b))\b", re.I)
+BIG_NAMES = re.compile(r"\b((?i:United Nations|Federal Bureau of Investigation|Interpol|Internal Revenue Service|World Bank|International Monetary Fund|Department of the Army|Pentagon|Central Bank of [a-z]+|Homeland Security|Customs (?:and|&) Border)|U\.?N\.? (?:Peace|Head)\w*|FBI|IMF|IRS)\b")
+
+
+def paper(text):
+    """What the words of a document say, as signals."""
+    out, papers, names = [], sorted({" ".join(m.group(0).lower().split()) for m in FAKE_PAPERS.finditer(text)}), sorted({(n if len(n) <= 3 else n.title().replace(" Of ", " of ").replace(" And ", " and ")) for n in (" ".join(m.group(1).split()) for m in BIG_NAMES.finditer(text))})
+    if papers:
+        sure, said = len(papers) > 1 or bool(names), " and ".join(f'"{p}"' for p in papers[:3])
+        out.append({"level": "bad" if sure else "warn", "tag": "edited", "text": f"It talks about {said}" + (f" and mentions {names[0]}" if names else "") + ". Papers like that are invented for scams: no army, bank, court or customs office asks a private person for them"})
+    elif names:
+        out.append({"level": "info", "text": f"It mentions {' and '.join(names[:2])}. Offices like that don't send papers through somebody you met online. Call them on a number you find yourself"})
+    return out
+
+
+# ---- phone numbers from films
+
+def film_number(e164):
+    """True for numbers that phone regulators keep free for films and books. Nobody can have one."""
+    return bool(re.fullmatch(r"\+1\d{3}55501\d\d|\+447700900\d{3}|\+44(?:113|114|115|116|117|118|121|131|141|151|161)4960\d{3}|\+442079460\d{3}|\+44(?:2890180|2920180|1914980|1632960)\d{3}|\+61491570(?:006|156|157|158|159|110|313|737)|\+6125550\d{4}", str(e164 or "")))
 
 
 # ---- copied quotes
@@ -379,7 +505,7 @@ def read_chat(messages, them, case, their_tz, my_tz, stamp):
         if len(uk) >= 3:
             signals.append({"level": "info", "text": "They say they live in the United States but use British spelling and words (" + ", ".join(w for w, _ in uk.most_common(4)) + "). That is what schools teach in the UK and in many countries of Africa, Asia and Oceania. Ask where they grew up"})
 
-    signals += parcels(theirs) + copied(theirs)
+    signals += parcels(theirs) + copied(theirs) + clock_here(theirs, their_tz, my_tz) + other_money(theirs, country_of(case.get("location", "")))
     told, weather = tell(theirs, stamp)
     ages = {}
     for i, m in theirs:

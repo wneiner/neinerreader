@@ -92,7 +92,7 @@ class Filters(unittest.TestCase):
                 sites.dns_answer(junk)
 
     def test_one_is_a_caution_and_two_are_serious(self):
-        for blocked, level, words in ((("opendns", "controld"), "bad", "2 of 3 safety filters"), (("controld",), "warn", "The safety filter of Control D"), ((), None, "")):
+        for blocked, level, words in ((("opendns", "controld"), "bad", "2 of 5 safety filters"), (("controld",), "warn", "The safety filter of Control D"), ((), None, "")):
             r, _ = self.look(*blocked)
             hit = [s for s in r["signals"] if "safety filter" in s["text"]]
             self.assertEqual([s["level"] for s in hit], [level] if level else [])
@@ -101,7 +101,7 @@ class Filters(unittest.TestCase):
     def test_a_filter_that_fails_is_not_checked(self):
         r, checks = self.look("opendns", routes={"https://freedns.controld.com/": (200, b"<html>busy</html>", {})})
         self.assertEqual([checks[f"{n} safety filter shop.example"] for n in ("Cisco OpenDNS", "Control D")], ["ok", "error"])
-        self.assertIn("The other asked does not", text_of(r))
+        self.assertIn("The others asked do not", text_of(r))
 
     def test_googles_page(self):
         for code, level in ((1, []), (2, ["bad"]), (3, ["warn"]), (6, [])):

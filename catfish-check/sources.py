@@ -814,6 +814,7 @@ GOPLUS = {"phishing_activities": "phishing", "cybercrime": "cybercrime", "money_
 
 def wallet_jobs(w):
     """Extra checks for one crypto address. Adds to it in place."""
+    import money
     import traces
     addr, chain = w["address"], w["chain"]
     jobs = [("Sanctioned wallets", lambda: sanctioned(w)), ("Seized and ransom wallets", lambda: in_a_case(w))]
@@ -827,7 +828,7 @@ def wallet_jobs(w):
         jobs = [("TON wallet", lambda: ton(w))]
     elif chain in ("Litecoin", "XRP", "Solana"):
         jobs = [(f"{chain} wallet", lambda: {"Litecoin": traces.litecoin, "XRP": traces.ripple, "Solana": traces.solana}[chain](w))]
-    return [(f"{n} {addr[:8]}", fn) for n, fn in jobs]
+    return [(f"{n} {addr[:8]}", fn) for n, fn in jobs] + money.jobs(w)
 
 
 def sanctioned(w):

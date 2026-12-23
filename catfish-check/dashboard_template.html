@@ -426,7 +426,7 @@ const DATA = /*__CATFISH_DATA__*/null;
 
   // ---------- checklist. auto() returns {text, card} when the checks spotted this item.
   const CHECKS = [
-    { id: "photo_other", w: 2, text: "A photo of theirs appears elsewhere under a different name", auto: () => (images.some((im) => state.photos[im.file] === "match") && { text: "You marked a photo as found under another name", card: "photos-card" }) || (cross.some((c) => c.tag === "faces" && c.level === "warn") && { text: "Their photos don't seem to show one person", card: "photos-card" }) || (hasTag(images, "elsewhere") && { text: "Google found a photo on other pages. Look whose name is with it", card: "photos-card" }) },
+    { id: "photo_other", w: 2, text: "A photo of theirs appears elsewhere under a different name", auto: () => (images.some((im) => state.photos[im.file] === "match") && { text: "You marked a photo as found under another name", card: "photos-card" }) || (cross.some((c) => c.tag === "faces" && c.level === "warn") && { text: "Their photos don't seem to show one person", card: "photos-card" }) || (hasTag(images, "stolen") && { text: "A photo is on the list of photos that scammers use", card: "photos-card" }) || (hasTag(images, "elsewhere") && { text: "Google found a photo on other pages. Look whose name is with it", card: "photos-card" }) },
     { id: "photo_stock", w: 2, text: "A photo of theirs is a stock, model or AI-generated image", auto: () => (images.some((im) => state.photos[im.file] === "stock") && { text: "You marked a photo as stock or AI", card: "photos-card" }) || (hasTag(images, "stock") && { text: "Google found a photo on a stock photo site", card: "photos-card" }) || (aiFlagged.length && { text: plural(aiFlagged.length, "photo") + (aiFlagged.length === 1 ? " carries" : " carry") + " an AI label", card: "photos-card" }) || (aiWarn.length && { text: plural(aiWarn.length, "photo") + (aiWarn.length === 1 ? " has" : " have") + " weaker signs of AI", card: "photos-card" }) },
     { id: "linked", w: 2, text: "The same photo, phone, email or handle shows up in another case", auto: () => linked.length && { text: "Matches " + plural(linked.length, "other case"), card: "linked-card" } },
     { id: "bio", w: 2, text: "A major part of their story doesn't hold up (name, job, location, age)", auto: () => (nameIssues.length && { text: "A different name turned up in the checks", card: cross.some((c) => c.tag === "name") ? "cross-card" : "contact-card" }) || (placeIssues.length && { text: "Several findings point to another country", card: "cross-card" }) || (chat && hasTag([chat], "story") && { text: "Things they said about themselves don't fit together", card: "chat-card" }) || (chat && hasTag([chat], "weather") && { text: "The weather they described wasn't there", card: "chat-card" }) || (storyMiss.length && { text: "No record found for the registration they would need", card: "story-card" }) },
@@ -484,7 +484,7 @@ const DATA = /*__CATFISH_DATA__*/null;
     for (const s of (chat ? chat.signals : [])) if (s.level === "bad") add("bad", s.text.split(". ")[0], "chat-card");
     for (const o of sentAll) for (const s of o.signals || []) if (s.level === "bad") add("bad", (o.domain || o.file || o.address || o.iban || "Item") + ": " + s.text.split(". ")[0], "sent-card");
     if (aiFlagged.length) add("bad", plural(aiFlagged.length, "photo") + (aiFlagged.length === 1 ? " carries" : " carry") + " a label saying the image is AI-made", "photos-card");
-    for (const im of images) for (const f of im.flags) if (f.tag === "stock" || f.tag === "elsewhere") add(f.level, im.file + ": " + f.text.split(/ \(|, which|\. /)[0], "photos-card");
+    for (const im of images) for (const f of im.flags) if (f.tag === "stock" || f.tag === "elsewhere" || f.tag === "stolen") add(f.level, im.file + ": " + f.text.split(/ \(|, which|\. /)[0], "photos-card");
     for (const s of (D.identity || {}).signals || []) if (s.level !== "info") add(s.level, s.text.split(". ")[0], "identity-card");
     if (isVoip) add("warn", "Their phone number is an app (internet) number", "contact-card");
     for (const s of [...((email || {}).flags || []), ...((phone || {}).flags || [])]) if (s.level === "bad") add("bad", s.text.split(". ")[0], "contact-card");
@@ -905,7 +905,7 @@ const DATA = /*__CATFISH_DATA__*/null;
       const cmd = (C[field] ? D.command + "-" + field : D.command) + " --" + field + " " + shellQuote(value);
       return el("button", { type: "button", class: "sm no-print", "data-tip": cmd, onclick: () => copy(cmd, "the command. Paste it in your terminal"), text: "Check it" });
     };
-    const kinds = [["links", "Links"], ["wallets", "Crypto wallets"], ["emails", "Email addresses"], ["phones", "Phone numbers"], ["ibans", "Bank accounts"], ["addresses", "Street addresses"]].filter(([k]) => (found[k] || []).length);
+    const kinds = [["links", "Links"], ["wallets", "Crypto wallets"], ["emails", "Email addresses"], ["phones", "Phone numbers"], ["ibans", "Bank accounts"], ["routings", "US routing numbers"], ["swifts", "SWIFT codes"], ["sortcodes", "UK sort codes"], ["addresses", "Street addresses"]].filter(([k]) => (found[k] || []).length);
     if (kinds.length) {
       box.append(el("div", { class: "sub-title", text: "Things they wrote in the chat" }),
         el("p", { class: "hint no-print", style: "margin:0 0 8px" }, "Links and wallets are checked automatically under ", el("a", { href: "#sent-card", text: "what they sent" }), IN_APP ? ". Use 'Check it' to look up an email or number." : ". 'Check it' copies the command that looks up an email or number."),
@@ -949,7 +949,7 @@ const DATA = /*__CATFISH_DATA__*/null;
         l.input !== l.domain ? el("p", { class: "detail", text: l.input + (l.final !== l.input && l.hops.length > 1 ? " → " + l.final : "") }) : null);
     }));
     group("Crypto wallets", wallets.map((w) => sentItem(w.address, w.chain, w, null, "wallet address")));
-    group("Bank accounts", ibans.map((i) => sentItem(i.iban, i.country, i, null, "account number")));
+    group("Bank accounts", ibans.map((i) => sentItem(i.iban, i.what || i.country, i, null, "account number")));
     group("Documents", documents.map((d) => sentItem(d.file, "", d)));
     if (mrz) group("Passport or ID code lines", [sentItem(mrz.type || "Code lines", mrz.type ? (mrz.valid ? "Checks add up" : "Checks don't add up") : "", mrz)]);
   }

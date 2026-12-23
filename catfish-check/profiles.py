@@ -197,8 +197,135 @@ def x_names(u):
     return None
 
 
-MORE = (("Tinder", tinder), ("InterPals", interpals), ("DateInAsia", date_in_asia), ("Threads", threads), ("Flickr", flickr), ("Letterboxd", letterboxd), ("Clubhouse", clubhouse), ("Kick", kick), ("Spotify", spotify),
+def disqus(u):
+    """The comment system under news sites and blogs. Old accounts, often with a place. The key is the one its own page uses."""
+    status, d, _ = sources.E.look("https://disqus.com/api/3.0/users/details?api_key=E8Uh5l5fHZ6gD8U3KycjAIAk46f68Zw7C6eW8WSjZvCLXebZ7p0r1yrYDrLilk2F&user=username:" + urllib.parse.quote(u), also=(400,))
+    if status == 400 and "does not exist" in str((d or {}).get("response")):
+        return None
+    sources.E.answered(status, 200)
+    who = (d or {}).get("response")
+    if not isinstance(who, dict) or not who.get("username"):
+        raise RuntimeError("the answer couldn't be read")
+    name, photo = str(who.get("name") or ""), who.get("avatar") if isinstance(who.get("avatar"), dict) else {}
+    return dict(url="https://disqus.com/by/" + u, name="" if name.lower() == u.lower() else name, created=sources.E.parse_date(who.get("joinedAt")), place=who.get("location"), bio=who.get("about"), links=[who.get("url")],
+                image="" if photo.get("isCustom") is False else (photo.get("large") or {}).get("cache") if isinstance(photo.get("large"), dict) else "", facts=[("Comments", who.get("numPosts"))])
+
+
+def gettr(u):
+    status, d, _ = sources.E.look("https://api.gettr.com/s/uinf/" + urllib.parse.quote(u.lower()), also=(400,))
+    if status == 400 and "NOTFOUND" in json.dumps(d or {}):
+        return None
+    sources.E.answered(status, 200)
+    who = ((d or {}).get("result") or {}).get("data")
+    if not isinstance(who, dict) or not who.get("username"):
+        raise RuntimeError("the answer couldn't be read")
+    return dict(url="https://gettr.com/user/" + u.lower(), name="" if str(who.get("nickname")).lower() == u.lower() else who.get("nickname"), created=day(who.get("cdate")), place=who.get("location"), bio=who.get("dsc"), links=[who.get("website")])
+
+
+def wordpress(u):
+    site = f"https://public-api.wordpress.com/rest/v1.1/sites/{urllib.parse.quote(u.lower())}.wordpress.com"
+    d = got(site)
+    if not d:
+        return None
+    first = next(iter((got(site + "/posts?number=1&order=ASC&fields=date") or {}).get("posts") or []), {})
+    return dict(url=f"https://{u.lower()}.wordpress.com", created=sources.E.parse_date(first.get("date")), created_is="post", bio=plain(d.get("description")), facts=[("Blog", plain(d.get("name")))], links=[d.get("URL")])
+
+
+def imgur(u):
+    who = got("https://api.imgur.com/account/v1/accounts/" + urllib.parse.quote(u) + "?client_id=546c25a59c58ad7")
+    return who and dict(url="https://imgur.com/user/" + u, created=sources.E.parse_date(who.get("created_at")), bio=who.get("bio"))
+
+
+def deviantart(u):
+    def pick(html):
+        flat = html.replace('\\"', '"')
+        value = lambda key, rx: (re.search(rf'"{key}":{rx}', flat) or ["", ""])[1]   # noqa: E731
+        return json.dumps([value("joinDate", '"([^"]+)"'), value("countrycode", '"([A-Z]{2})"'), value("age", r"(\d+)"), value("tagline", '"([^"]*)"'), meta(html, "og:title")])
+    text = got(f"https://www.deviantart.com/{urllib.parse.quote(u.lower())}/about", as_json=False, timeout=20, pick=pick)
+    if text is None:
+        return None
+    joined, country, old, tagline, title = json.loads(text)
+    if not joined:
+        raise RuntimeError("the page came without a profile in it")
+    return dict(url="https://www.deviantart.com/" + u.lower(), created=sources.written_day(joined, "%Y-%m-%dT%H:%M:%S%z"), country=country, age=age(old), bio=tagline)
+
+
+def tumblr(u):
+    text = got("https://www.tumblr.com/" + urllib.parse.quote(u.lower()), as_json=False, timeout=20, pick=lambda h: json.dumps([meta(h, "og:title"), meta(h, "og:description"), meta(h, "og:image")]))
+    if text is None:
+        return None
+    title, about, photo = json.loads(text)
+    m = re.match(r"(.*?) \(@", title)
+    if not m:
+        raise RuntimeError("the page came without a profile in it")
+    return dict(url="https://www.tumblr.com/" + u.lower(), name="" if m.group(1).lower() == u.lower() else m.group(1), bio="" if about.startswith("Follow @") else about, image=photo)
+
+
+def osu(u):
+    """A music game with 20 million players. Its page shows a country, and often other accounts."""
+    def pick(html):
+        m = re.search(r'data-initial-data="([^"]+)"', html)
+        try:
+            who = json.loads(plain(m.group(1)) if m else "null")
+        except (ValueError, RecursionError):
+            who = None
+        who = (who or {}).get("user") if isinstance(who, dict) else None
+        return json.dumps({k: who.get(k) for k in ("username", "join_date", "location", "occupation", "country_code", "website", "twitter", "avatar_url")} if isinstance(who, dict) else None)
+    text = got("https://osu.ppy.sh/users/@" + urllib.parse.quote(u), as_json=False, timeout=20, pick=pick)
+    if text is None:
+        return None
+    who = json.loads(text)
+    if not who or not who.get("username"):
+        raise RuntimeError("the page came without a profile in it")
+    return dict(url="https://osu.ppy.sh/users/@" + u, created=sources.E.parse_date(who.get("join_date")), place=who.get("location"), country=str(who.get("country_code") or ""), links=[who.get("website"), who.get("twitter") and "https://x.com/" + str(who["twitter"]).lstrip("@")],
+                image="" if "guest" in str(who.get("avatar_url")) else who.get("avatar_url"), facts=[("Job", who.get("occupation"))])
+
+
+def untappd(u):
+    """People log the beers they drink, with a date. The place is the one they typed in."""
+    def pick(html):
+        rows = re.findall(r'<abbr[^>]*class="date-time"[^>]*title="([^"]+)"|data-gregtime="([^"]+)"', html)
+        return json.dumps([meta(html, "og:title"), plain((re.search(r'<p class="location">(.*?)</p>', html, re.S) or ["", ""])[1]), next((a or b for a, b in rows), "")])
+    text = got("https://untappd.com/user/" + urllib.parse.quote(u), as_json=False, pick=pick)
+    if text is None:
+        return None
+    name, place, last = json.loads(text)
+    if not name:
+        raise RuntimeError("the page came without a profile in it")
+    when = sources.written_day(last, "%a, %d %b %Y %H:%M:%S %z")
+    name = name.rstrip(" .")
+    return dict(url="https://untappd.com/user/" + u, name="" if name.lower() == u.lower() else name, place=place, facts=[("Last drink logged", sources.E.iso_day(when) if when else "")])
+
+
+def tradingview(u):
+    """Charts and trading ideas. Fake trading mentors like to point at a page here, so its age matters."""
+    text = got(f"https://www.tradingview.com/u/{urllib.parse.quote(u)}/", as_json=False, timeout=20, pick=lambda h: json.dumps([(re.search(rf'"{k}":(\d+)', h) or ["", ""])[1] for k in ("date_joined", "last_login", "ideas_total")]))
+    if text is None:
+        return None
+    joined, last, _ = json.loads(text)
+    if not joined:
+        raise RuntimeError("the page came without a profile in it")
+    return dict(url=f"https://www.tradingview.com/u/{u}/", created=day(joined), facts=[("Last there", sources.E.iso_day(day(last)) if day(last) else "")])
+
+
+def farcaster(u):
+    """A social network for crypto people. It says which X account the same person proved to own, and which wallets."""
+    d = got("https://api.warpcast.com/v2/user-by-username?username=" + urllib.parse.quote(u.lower()))
+    d = (d or {}).get("result") or {}
+    who, more = d.get("user") or {}, d.get("extras") or {}
+    if not who:
+        return None
+    about = who.get("profile") or {}
+    tied = ["https://x.com/" + a["username"] for a in who.get("connectedAccounts") or [] if isinstance(a, dict) and a.get("platform") == "x" and a.get("username")]
+    wallets = [w for k in ("ethWallets", "solanaWallets") for w in more.get(k) or [] if isinstance(w, str)]
+    return dict(url="https://farcaster.xyz/" + u.lower(), name=who.get("displayName"), place=(about.get("location") or {}).get("description"), bio=(about.get("bio") or {}).get("text"), image=(who.get("pfp") or {}).get("url"), links=[about.get("url")], proven=tied,
+                facts=[("Their wallets", ", ".join(wallets[:4]))])
+
+
+MORE = (("Disqus", disqus), ("Gettr", gettr), ("WordPress", wordpress), ("Imgur", imgur), ("DeviantArt", deviantart), ("Tumblr", tumblr), ("osu!", osu), ("Untappd", untappd), ("TradingView", tradingview), ("Farcaster", farcaster),
+        ("Tinder", tinder), ("InterPals", interpals), ("DateInAsia", date_in_asia), ("Threads", threads), ("Flickr", flickr), ("Letterboxd", letterboxd), ("Clubhouse", clubhouse), ("Kick", kick), ("Spotify", spotify),
         ("GitLab", gitlab), ("Earlier X names", x_names))
 ALPHABET = {"Tinder": r"[a-z0-9._-]{3,30}", "InterPals": r"[a-z0-9_-]{2,30}", "DateInAsia": r"[a-z0-9_-]{2,30}", "Threads": r"[a-z0-9_.]{1,30}", "Flickr": r"[a-z0-9_-]{3,40}", "Letterboxd": r"[a-z0-9_]{2,15}", "Clubhouse": r"[a-z0-9_.]{2,20}",
-            "Kick": r"[a-z0-9_-]{3,25}", "Spotify": r"[a-z0-9_.-]{3,30}", "GitLab": r"[a-z0-9_.-]{2,60}", "Earlier X names": r"[a-z0-9_]{1,15}"}
+            "Kick": r"[a-z0-9_-]{3,25}", "Spotify": r"[a-z0-9_.-]{3,30}", "GitLab": r"[a-z0-9_.-]{2,60}", "Disqus": r"[a-z0-9_-]{2,40}", "Gettr": r"[a-z0-9_]{3,30}", "WordPress": r"[a-z0-9]{4,50}", "Imgur": r"[a-z0-9]{4,63}", "DeviantArt": r"[a-z0-9-]{3,20}", "Tumblr": r"[a-z0-9-]{1,32}",
+            "osu!": r"[a-z0-9_\[\]-]{3,15}", "Untappd": r"[a-z0-9_.-]{3,30}", "TradingView": r"[a-z0-9_-]{3,30}", "Farcaster": r"[a-z0-9.-]{1,20}", "Earlier X names": r"[a-z0-9_]{1,15}"}
 DATING = {"Tinder", "InterPals", "DateInAsia"}

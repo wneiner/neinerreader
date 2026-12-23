@@ -28,6 +28,7 @@ from zoneinfo import ZoneInfo
 
 import clues
 import correlate
+import photolist
 from common import (MAJOR_SITES, SHARED_SITES, SHORTENERS, country_name, country_of, home_zone, host_of, is_stock, km_outside, load_case, looks_like_name, names_match, parse_gps, plural, sha256,
                     the_country, us_state, write_atomic)
 
@@ -276,7 +277,7 @@ def read_flags(r, case):
     others = [h for h in lst("handles") if h.lower() not in known]
     if others:
         out.append({"level": "info", "tag": "written", "text": f"\"@{others[0]}\" is written on it, which isn't a username they gave you. The picture may come from that account, so check it"})
-    return out
+    return out + clues.paper(str(r.get("text") or ""))   # a photo of a "fund release order"
 
 
 def face_signals(images, looked):
@@ -372,6 +373,8 @@ def build_images(case_dir, case):
         if origin == "provided" and (whose := clues.owner(meta, case.get("name") or "")):
             marks.append(whose)
         flags += marks + (read_flags(looked["read"][c["sha256"]], case) if origin != "found" and c["sha256"] in looked["read"] else [])
+        if c.get("dhash") and (listed := photolist.find(c["dhash"], c.get("dhash_mirror", ""))):
+            flags.append(photolist.flag(listed, found=origin == "found"))
         gps = parse_gps(meta.get("GPSPosition"))
         if gps:
             away = km_outside(gps, country_of(case.get("location", "")))
@@ -792,6 +795,8 @@ def build_phone(case, results):
         guessed = not text.startswith("+")
         out["flags"].append({"level": "warn", "text": (f"This doesn't work as a {country_name(region)} number. If it is from another country, "
                              "add the country code (for example +44)") if guessed else "This number isn't valid for its country. Check it was typed correctly"})
+    if clues.film_number(out["e164"]) and not case.get("demo"):   # the demo has to use one
+        out["flags"].append({"level": "bad", "tag": "invented", "text": "This is a number that phone regulators keep free for films and books. Nobody can have it, so it was made up"})
     if t == T.VOIP:
         out["flags"].append({"level": "warn", "tag": "voip-range", "text": "The number is in a range used for internet phone lines. In many countries "
                              "(France, Japan, Germany) ordinary home phones use these too"})
@@ -965,6 +970,7 @@ def build_links(case, phone):
     ]})
     groups.append({"title": "Scam databases", "links": [
         {"label": "ScamDigger", "url": "https://www.scamdigger.com/"},
+        {"label": "SCARS photo galleries", "url": "https://www.scammerphotos.com/"},
         {"label": "ScamWarners forum", "url": "https://www.scamwarners.com/forum/"},
         {"label": "RomanceScam.org", "url": "https://www.romancescam.org/"},
         {"label": "ScamSurvivors", "url": "https://www.scamsurvivors.com/"},

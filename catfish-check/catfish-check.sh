@@ -157,7 +157,7 @@ cmd_setup() {
   sudo -v || die "setup needs your Linux password to install packages"
   sudo apt-get update -qq >>"$log" 2>&1 || { tail -n 5 "$log" >&2; die "couldn't refresh the package list. Check your internet connection, then run setup again (full log: $log)"; }
   sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 python3-venv python3-pip pipx \
-    libimage-exiftool-perl jq ca-certificates curl ffmpeg tzdata tesseract-ocr zbar-tools >>"$log" 2>&1 || { tail -n 5 "$log" >&2; die "installing packages failed (full log: $log)"; }
+    libimage-exiftool-perl jq ca-certificates curl ffmpeg tzdata tesseract-ocr zbar-tools poppler-utils >>"$log" 2>&1 || { tail -n 5 "$log" >&2; die "installing packages failed (full log: $log)"; }
   if is_wsl && ! have wslview; then
     sudo apt-get install -y -qq wslu >/dev/null 2>&1 || warn "wslu not installed; will fall back to explorer.exe"
   fi
@@ -216,7 +216,7 @@ has_faces() { [[ -x "$VENV/bin/python" ]] && "$VENV/bin/python" -c "import dlib,
 cmd_doctor() {
   info "Tool check"
   local t
-  for t in sherlock maigret holehe socialscan exiftool ffmpeg tesseract zbarimg jq curl python3; do
+  for t in sherlock maigret holehe socialscan exiftool ffmpeg tesseract zbarimg pdftotext jq curl python3; do
     if ! have "$t"; then warn "$t missing (run setup)"
     elif [[ " sherlock maigret holehe socialscan " == *" $t "* ]] && ! runs "$t"; then warn "$t is installed but doesn't start (run setup again to repair it)"
     else ok "$t"; fi

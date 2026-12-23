@@ -29,16 +29,20 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
+import chat
 import clues
+import money
 import records
 import sites
 import sources
@@ -123,9 +127,19 @@ def _open(req, timeout, follow=True, limit=8 << 20):
     opener = urllib.request.build_opener() if follow else urllib.request.build_opener(NoRedirect)
     try:
         with opener.open(req, timeout=timeout) as r:
-            return r.read(limit), r.status, dict(r.headers)
+            return unpacked(r.read(limit), r.headers, limit), r.status, dict(r.headers)
     except urllib.error.HTTPError as e:
-        return e.read(1 << 20), e.code, dict(e.headers)
+        return unpacked(e.read(1 << 20), e.headers, 1 << 20), e.code, dict(e.headers)
+
+
+def unpacked(body, headers, limit):
+    """Some services send a compressed answer although nobody asked for one."""
+    if str(headers.get("Content-Encoding", "")).lower() != "gzip":
+        return body
+    try:
+        return zlib.decompressobj(31).decompress(body, limit)
+    except zlib.error:
+        return body
 
 
 def internet_down():
@@ -850,13 +864,13 @@ MEDICAL_JOBS = (("physician assistant", r"\bphysician'?s?'? (assistant|associate
 FINRA_CLAIM = r"\b(stock ?broker|financial advis[eo]r|investment advis[eo]r|wealth manager|registered rep)"
 
 
-def story_checks(case, flights=()):
+def story_checks(case, flights=(), ships=()):
     occupation = (case.get("occupation") or "").lower()
     first, last = clean_person_name(case.get("name", ""))
     reg_first, reg_last = registry_spelling(first), registry_spelling(last)   # the US registries only take plain letters
     kinds = [k for k, rx in CLAIMS if re.search(rx, occupation)]
     out = {"occupation": case.get("occupation", ""), "employer": case.get("employer", ""), "kinds": kinds, "items": []}
-    if not flights and not any(case.get(k) for k in ("occupation", "employer", "name", "address", "phone", "email", "usernames", "wallets")):
+    if not flights and not ships and not any(case.get(k) for k in ("occupation", "employer", "name", "address", "phone", "email", "usernames", "wallets")):
         return out
     full = case.get("name", "")
     state = us_state(case.get("location", ""))
@@ -1014,7 +1028,7 @@ def story_checks(case, flights=()):
             {"label": "Search name + job", "url": "https://www.google.com/search?q=" + q(f'"{full}" {case.get("occupation", "")}')}])
     jobs += sources.story_jobs(case, kinds, first, last, item)
     jobs += traces.name_jobs(case, first, last, kinds, item) + traces.foreign_register(case, item) + traces.address(case, item) + traces.reddit_reports(case, item)
-    jobs += traces.scam_haters(case, first, last, item) + traces.telegram_posts(case, item) + traces.flights(flights, item) + records.jobs(case, first, last, item)
+    jobs += traces.scam_haters(case, first, last, item) + traces.telegram_posts(case, item) + traces.flights(flights, item) + traces.ships(ships, item) + records.jobs(case, first, last, item)
     run_parallel(jobs)
     order = {"found": 0, "not_found": 0, "manual": 1}
     out["items"].sort(key=lambda i: (order.get(i["status"], 2), i["badge"] == "Estimate", i["title"] if i["status"] != "manual" else ""))
@@ -1177,6 +1191,8 @@ def link_checks(case, extra=(), pictured=()):
         if re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", host):
             r["signals"].append(sig("warn", "The link goes to a bare IP address instead of a named site"))
             return r
+        if made := clues.posted(r["final"]):
+            r["facts"].append(fact("Put online", f"{iso_day(made)} ({age_text(made)})"))
         if domain in MAJOR_SITES:
             r["signals"].append(sig("info", f"{domain} is a well-known site. The page on it could still be anything"))
             return r
@@ -1250,6 +1266,7 @@ def link_checks(case, extra=(), pictured=()):
                 (f"Popularity {domain}", lambda: sites.visits(domain, r)), (f"Artists Against 419 {domain}", lambda: traces.fake_site(domain, r))]
         if os.environ.get("VT_API_KEY"):
             jobs.append((f"VirusTotal {domain}", virustotal))
+        jobs += [(f"Norton Safe Web {domain}", lambda: blocked("Norton", lambda: sites.norton(host))), (f"SURBL {domain}", lambda: blocked("SURBL", lambda: sites.surbl(domain)))]
         jobs += [(f"{name} safety filter {domain}", lambda name=name, url=url, no=no: blocked(name, lambda: sites.filtered(host, name, url, no))) for name, url, no in sites.FILTERS]
         run_parallel(jobs, workers=6)
         r["signals"] += sites.filter_signal(sorted(blocks), len(asked))
@@ -1337,8 +1354,14 @@ def wallet_checks(case, extra=()):
             w["chain"] = "Solana"
         elif re.fullmatch(r"(EQ|UQ)[A-Za-z0-9_-]{46}", addr):
             w["chain"] = "TON"
+        elif re.fullmatch(r"addr1[a-z0-9]{50,110}", addr):
+            w["chain"] = "Cardano"
+        elif re.fullmatch(r"G[A-Z2-7]{55}", addr):
+            w["chain"] = "Stellar"
+        elif re.fullmatch(r"D[5-9A-HJ-NP-U][1-9A-HJ-NP-Za-km-z]{32}", addr):
+            w["chain"] = "Dogecoin"
         else:
-            w["signals"].append(sig("info", "Not the format of a Bitcoin, Ethereum, Tron, TON, Solana, XRP or Litecoin address. Check it was copied in full"))
+            w["signals"].append(sig("info", "Not the format of a Bitcoin, Ethereum, Tron, TON, Solana, XRP, Litecoin, Dogecoin, Cardano or Stellar address. Check it was copied in full"))
             return w
 
         def blockchair(chain):
@@ -1348,19 +1371,20 @@ def wallet_checks(case, extra=()):
             a = next(iter((d.get("data") or {}).values()), {}).get("address", {})
             txs = a.get("transaction_count") or 0
             # Its Ethereum answers can say 0 transactions for a wallet full of money, so a 0 is only believed for Bitcoin.
+            sure = chain == "bitcoin" or chain == "dogecoin" and a.get("balance_usd") is not None
             if txs or chain == "bitcoin":
                 w["facts"].append(fact("Transactions", f"{txs:,}"))
-            if a.get("received_usd") is not None and (txs or chain == "bitcoin"):
+            if a.get("received_usd") is not None and (txs or sure):
                 w["facts"].append(fact("Total received", usd(a["received_usd"])))
-            if a.get("balance_usd") is not None and chain == "bitcoin":   # for Ethereum, Blockscout says it better
+            if a.get("balance_usd") is not None and sure:   # for Ethereum, Blockscout says it better
                 w["facts"].append(fact("Balance now", usd(a["balance_usd"])))
             first = parse_date((a.get("first_seen_receiving") or "").replace(" ", "T"))
             if first:
                 w["facts"].append(fact("First used", f"{iso_day(first)} ({age_text(first)})"))
                 w["first_used"] = iso_day(first)
-            if txs == 0 and chain == "bitcoin":
+            if txs == 0 and sure and not a.get("received_usd"):
                 w["signals"].append(sig("info", "This wallet has never been used"))
-            elif txs == 0:
+            elif txs == 0 and not sure:
                 w["signals"].append(sig("info", "Its activity isn't in the free data. Open it on Etherscan to see it"))
             if txs > 50 and (a.get("balance_usd") or 0) < 0.05 * (a.get("received_usd") or 0):
                 w["signals"].append(sig("info", HIGH_TURNOVER))
@@ -1417,8 +1441,10 @@ def wallet_checks(case, extra=()):
         elif w["chain"].startswith("Ethereum"):
             jobs.append(("Blockchair ETH", lambda: blockchair("ethereum")))
             w["links"].append({"label": "Etherscan", "url": "https://etherscan.io/address/" + addr})
-        elif w["chain"] in ("Litecoin", "XRP", "Solana"):
-            name, page = {"Litecoin": ("Litecoin explorer", "https://litecoinspace.org/address/"), "XRP": ("XRPScan", "https://xrpscan.com/account/"), "Solana": ("Solscan", "https://solscan.io/account/")}[w["chain"]]
+        elif w["chain"] == "Dogecoin":
+            jobs.append(("Dogecoin wallet", lambda: blockchair("dogecoin")))
+        elif w["chain"] in ("Litecoin", "XRP", "Solana", "Cardano", "Stellar"):
+            name, page = {"Cardano": ("Cardanoscan", "https://cardanoscan.io/address/"), "Stellar": ("StellarExpert", "https://stellar.expert/explorer/public/account/"), "Litecoin": ("Litecoin explorer", "https://litecoinspace.org/address/"), "XRP": ("XRPScan", "https://xrpscan.com/account/"), "Solana": ("Solscan", "https://solscan.io/account/")}[w["chain"]]
             w["links"].append({"label": name, "url": page + addr})
         elif w["chain"] == "TON":
             w["links"].append({"label": "Tonviewer", "url": "https://tonviewer.com/" + addr})
@@ -1445,13 +1471,18 @@ def wallet_checks(case, extra=()):
 
 
 @offline_ok
-def iban_checks(case):
-    out = []
+def iban_checks(case, found=None):
+    """The accounts they typed in, and with found (what the chat has, by kind) the ones from the chat."""
+    found = found or {}
     loc_country = country_of(case.get("location", ""))
-    for raw in (case.get("ibans") or [])[:8]:
-        iban = re.sub(r"[^A-Za-z0-9]", "", raw).upper()
+    mine = [re.sub(r"[^A-Za-z0-9]", "", raw).upper() for raw in case.get("ibans") or []]
+    # In a chat, letters and digits can look like an IBAN by accident. Those fail the checksum.
+    theirs = [i for i in dict.fromkeys(re.sub(r"[^A-Za-z0-9]", "", raw).upper() for raw in found.get("ibans", [])) if i not in mine and len(i) == IBAN_LEN.get(i[:2]) and int("".join(str(int(ch, 36)) for ch in i[4:] + i[:4])) % 97 == 1]
+    out, more = money.bank_numbers(case, found)
+    numbers, out = out, []
+    for iban in (mine + theirs)[:8]:
         cc = iban[:2]
-        r = {"iban": " ".join(iban[i:i + 4] for i in range(0, len(iban), 4)), "country": country_name(cc), "cc": cc, "valid": False, "signals": []}
+        r = {"iban": " ".join(iban[i:i + 4] for i in range(0, len(iban), 4)), "country": country_name(cc), "cc": cc, "valid": False, "signals": [], "source": "chat" if iban in theirs else "you"}
         out.append(r)
         if cc not in IBAN_LEN:
             r["signals"].append(sig("info", f"\"{cc}\" isn't a country code we know for IBANs. The US, Canada, Australia and much of "
@@ -1468,8 +1499,8 @@ def iban_checks(case):
             r["signals"].append(sig("info", f"Valid format. The account is held in {the_country(cc)}"))
             if loc_country and loc_country != cc:
                 r["signals"].append(sig("warn", f"The account is in {the_country(cc)}, but they say they live in {the_country(loc_country)}", "place"))
-    run_parallel([(f"Bank of {r['iban'][:9]}", lambda r=r: traces.bank(r)) for r in out if r["valid"]], workers=3)
-    return out
+    run_parallel([(f"Bank of {r['iban'][:9]}", lambda r=r: traces.bank(r)) for r in out if r["valid"]] + more, workers=3)
+    return out + numbers
 
 
 # ---------------------------------------------------------------- documents & MRZ
@@ -1491,6 +1522,30 @@ def _doc_time(s):
     return dt, bool(tz)
 
 
+def document_text(path):
+    """The words in a PDF. A scanned one has none, so then its first two pages are read as pictures."""
+    if not shutil.which("pdftotext"):
+        return ""
+    text = subprocess.run(["pdftotext", "-l", "10", path, "-"], capture_output=True, timeout=30).stdout.decode("utf-8", "replace")
+    if len(re.findall(r"[A-Za-z]{3,}", text)) >= 6 or not (shutil.which("pdftoppm") and shutil.which("tesseract")):
+        return text[:200_000]
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(["pdftoppm", "-l", "2", "-r", "150", "-png", path, os.path.join(tmp, "p")], capture_output=True, timeout=60)
+        return "\n".join(subprocess.run(["tesseract", os.path.join(tmp, f), "-"], capture_output=True, timeout=60).stdout.decode("utf-8", "replace") for f in sorted(os.listdir(tmp)))
+
+
+def read_document(d, text):
+    """What the words of a document say: phrases from invented papers, and the addresses, numbers and links in it."""
+    d["signals"] += clues.paper(text)
+    clean = lambda kind, flags=0: list(dict.fromkeys(h.rstrip(".,;:!?") for h in re.findall(chat.FOUND[kind], text[:50_000], flags)))   # noqa: E731
+    mails, phones = clean("emails", re.I)[:4], [p for p in clean("phones") if p.startswith("+") and 9 <= len(re.sub(r"\D", "", p)) <= 15][:4]
+    d["urls"] = [u for u in clean("links", re.I) if re.match(r"https?://|www\.", u, re.I)][:5]
+    d["facts"] += [fact(label, ", ".join(found)) for label, found in (("Email addresses in it", mails), ("Phone numbers in it", phones), ("Links in it", d["urls"])) if found]
+    free = next((m for m in mails if m.rsplit("@", 1)[1].lower() in FREE_MAIL), "")
+    if free and clues.BIG_NAMES.search(text):
+        d["signals"].append(sig("bad", f"It speaks for a large organisation, but the address in it is {free}. Real ones write from their own address, never from a free one", "edited"))
+
+
 @offline_ok
 def document_checks(case_dir):
     doc_dir = os.path.join(case_dir, "documents")
@@ -1506,6 +1561,11 @@ def document_checks(case_dir):
             meta = {}
     with open(os.path.join(case_dir, "case.json"), encoding="utf-8") as f:
         claimed = json.load(f).get("name", "")
+    try:
+        with open(os.path.join(case_dir, "results", "photos.json"), encoding="utf-8") as f:   # pictures of documents have been read already
+            pictured = json.load(f).get("read") or {}
+    except (OSError, ValueError, AttributeError):
+        pictured = {}
     out = []
     for name in files:
         m = meta.get(name)
@@ -1554,6 +1614,18 @@ def document_checks(case_dir):
                 d["signals"].append(sig("info", f"The file's author field says \"{author}\". That is whoever's software saved it", "name"))
         if not d["facts"]:
             d["signals"].append(sig("info", "No metadata (removed, or a plain scan or screenshot)"))
+        if name.lower().endswith(".pdf"):
+            with open(path, "rb") as f:
+                blob = f.read(32 << 20)
+            saves = blob.count(b"%%EOF") - (b"/Linearized" in blob[:2048])
+            if saves >= 2:
+                d["signals"].append(sig("info", f"The file was saved in {saves} steps, so something was added after it was first made. Signing or filling in a form does that too"))
+            try:
+                read_document(d, document_text(path))
+            except (OSError, subprocess.SubprocessError):
+                d["signals"].append(sig("info", "The words in it couldn't be read"))
+        elif isinstance(pictured, dict) and isinstance(pictured.get(d["sha256"]), dict):
+            read_document(d, str(pictured[d["sha256"]].get("text") or ""))
         out.append(d)
     return out
 
@@ -1673,13 +1745,13 @@ def phone_checks(case):
 # ---------------------------------------------------------------- main
 
 def chat_found(case_dir):
-    """Links and wallets the other person wrote in the chat, so nothing has to be retyped."""
+    """{kind: [what they wrote]} for the links, wallets, bank numbers and so on in the chat, so nothing has to be retyped."""
     try:
         with open(os.path.join(case_dir, "results", "chat.json"), encoding="utf-8") as f:
             found = json.load(f).get("found") or {}
+        return {k: [str(x["value"]) for x in rows if isinstance(x, dict) and x.get("value")] for k, rows in found.items() if isinstance(rows, list)}
     except (OSError, ValueError, AttributeError):
-        return [], [], []
-    return tuple([x["value"] for x in found.get(k, [])] for k in ("links", "wallets", "addresses"))
+        return {}
 
 
 def photo_links(case_dir):
@@ -1722,9 +1794,9 @@ def main():
         case["usernames"].insert(0, case["username"])
     os.makedirs(os.path.join(case_dir, "images"), exist_ok=True)
     os.makedirs(os.path.join(case_dir, "results"), exist_ok=True)
-    chat_links, chat_wallets, chat_places = chat_found(case_dir)
-    if chat_places and not case.get("address"):
-        case["address"] = chat_places[0]
+    wrote = chat_found(case_dir)
+    if wrote.get("addresses") and not case.get("address"):
+        case["address"] = wrote["addresses"][0]
     LIMITS.clear()
     SAVED.update(dir=os.path.join(case_dir, "results", "answers"), used=set())
     os.makedirs(SAVED["dir"], mode=0o700, exist_ok=True)
@@ -1734,20 +1806,21 @@ def main():
     if headers:
         check("Email origin IP", header_geo, headers)
         check("StopForumSpam address", header_reputation, headers)
-    links = check("Links", offline_ok(link_checks), case, chat_links, photo_links(case_dir)) or []
+    papers = check("Documents", document_checks, case_dir) or []
+    links = check("Links", offline_ok(link_checks), case, wrote.get("links", []), photo_links(case_dir) + [u for d in papers for u in d.get("urls", [])]) or []
     out = {
         "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
         "email": email_checks(case, case_dir),
         "headers": headers,
         "phone": phone_checks(case),
         "profiles": profile_checks(case, case_dir),
-        "story": check("Story", offline_ok(story_checks), case, [f for f in chat_part(case_dir, "flights") if re.fullmatch(r"\w{2}\d{1,4}", str(f.get("value")))]),
+        "story": check("Story", offline_ok(story_checks), case, [f for f in chat_part(case_dir, "flights") if re.fullmatch(r"\w{2}\d{1,4}", str(f.get("value")))], [s for s in chat_part(case_dir, "ships") if s.get("value")]),
         "links": links,
         "wayback": wayback_checks(case, links),
         "weather": check("Weather", traces.weather, case, chat_weather(case_dir)) if chat_weather(case_dir) else None,
-        "wallets": check("Wallets", offline_ok(wallet_checks), case, chat_wallets) or [],
-        "ibans": check("IBAN", iban_checks, case) or [],
-        "documents": check("Documents", document_checks, case_dir) or [],
+        "wallets": check("Wallets", offline_ok(wallet_checks), case, wrote.get("wallets", [])) or [],
+        "ibans": check("IBAN", iban_checks, case, wrote) or [],
+        "documents": papers,
         "mrz": check("MRZ", mrz_checks, case),
     }
     out["offline"] = OFFLINE
@@ -1769,7 +1842,7 @@ def main():
           + (f", {saved} using an earlier answer" if saved else "") + note)
 
 
-sources.E = traces.E = sites.E = records.E = sys.modules[__name__]   # they share one connection check, one cache and one run list
+sources.E = traces.E = sites.E = records.E = money.E = sys.modules[__name__]   # they share one connection check, one cache and one run list
 fetch_list = sources.fetch_list
 
 if __name__ == "__main__":

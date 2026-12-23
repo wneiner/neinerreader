@@ -25,7 +25,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import quote_plus
 
 import clues
-from common import fold, home_zone, load_case, name_tokens, write_atomic
+from common import COUNTRY, fold, home_zone, load_case, name_tokens, write_atomic
 
 try:
     from zoneinfo import ZoneInfo
@@ -104,10 +104,13 @@ FOUND = {
     "links": r"\bhttps?://[^\s<>\"')\]]{1,2000}|(?<![\w@.-])(?:[a-z0-9-]{1,63}\.){1,5}"
              r"(?:(?:com|net|org|io|xyz|top|vip|site|online|club|shop|cc)\b(?:/[^\s<>\"')\]]{0,2000})?"
              r"|(?:co|app|live|pro|info|me|ly|link)/[^\s<>\"')\]]{1,2000})(?!@)",
-    "wallets": r"\b(?:bc1[a-z0-9]{20,80}|[13][a-km-zA-HJ-NP-Z1-9]{25,34}|0x[0-9a-fA-F]{40}|T[1-9A-HJ-NP-Za-km-z]{33}|ltc1[a-z0-9]{20,80}|r[1-9A-HJ-NP-Za-km-z]{27,34}|(?:EQ|UQ)[A-Za-z0-9_-]{46})(?![\w-])",
+    "wallets": r"\b(?:bc1[a-z0-9]{20,80}|[13][a-km-zA-HJ-NP-Z1-9]{25,34}|0x[0-9a-fA-F]{40}|T[1-9A-HJ-NP-Za-km-z]{33}|ltc1[a-z0-9]{20,80}|r[1-9A-HJ-NP-Za-km-z]{27,34}|(?:EQ|UQ)[A-Za-z0-9_-]{46})(?![\w-])|\baddr1[a-z0-9]{50,110}\b|\bG[A-Z2-7]{55}\b",
     "emails": r"(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,5}\b",
     "phones": r"(?<![\w/])\+?\d[\d ().-]{8,16}\d(?!\w)",
     "addresses": clues.STREET.pattern,
+    "routings": r"(?i:\brouting|\baba)\b[^\d\n]{0,30}(\d{9})\b(?!\d)",
+    "sortcodes": r"(?i:\bsort ?code)\b[^\d\n]{0,20}(\d\d[- ]?\d\d[- ]?\d\d)\b(?![- ]?\d)",
+    "swifts": r"(?i:\bswift|\bbic)\b(?i:[ /:.#-]|code|number|is|bic|swift){0,25}\b([A-Z]{4}(?:" + "|".join(COUNTRY) + r")[A-Z0-9]{2}(?:[A-Z0-9]{3})?)\b",   # the country in the middle keeps words out
     "ibans": r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b",
 }
 
@@ -386,7 +389,7 @@ def analyse(messages, case, phone_tz=""):
     my_tz = zone(case.get("my_timezone")) or system_zone()[0]
     home = zone(case.get("their_timezone")) or zone(home_zone(case.get("location", "")))
     extra, out["told"], out["weather"] = clues.read_chat(messages, them, case, home, my_tz, stamp)
-    out["flights"] = clues.flights(theirs, stamp)
+    out["flights"], out["ships"] = clues.flights(theirs, stamp), clues.ships(theirs, stamp)
     out["signals"] += extra
     read_words(theirs, messages[0]["at"], out)
     out["signals"].sort(key=lambda s: {"bad": 0, "warn": 1}.get(s["level"], 2))

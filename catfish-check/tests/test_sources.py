@@ -106,8 +106,21 @@ ACCOUNTS.update({
     "GitLab": {"https://gitlab.com/": page([{"username": "markw", "name": "Mark Webb", "avatar_url": "https://secure.gravatar.com/avatar/x"}])},
     "Earlier X names": {"https://api.memory.lol/": page({"accounts": [{"id": 1, "screen_names": {"kpopfan_99": ["2015-01-01", "2020-02-02"], "markw": ["2024-05-05", "2026-07-15"]}}]})},
 })
-NO_NAME = {"Hacker News", "Reddit archive", "Speedrun", "Twitch", "DateInAsia", "Kick", "Earlier X names"}
-NO_DATE = {"InterPals", "DateInAsia", "Threads", "Letterboxd", "Clubhouse", "Spotify", "GitLab", "Earlier X names", "Gravatar", "SoundCloud", "about.me", "Calendly", "eToro", "Vivino", "Pinterest", "PayPal.Me"}   # these don't say when the account was made
+OSU = {"user": {"username": "markw", "join_date": "2015-01-27T09:56:00+00:00", "location": "Leeds", "occupation": "Welder", "country_code": "GB", "website": None, "twitter": "mw", "avatar_url": "https://a.ppy.sh/1?2.jpeg"}}
+ACCOUNTS.update({
+    "Disqus": {"https://disqus.com/": page({"code": 0, "response": {"username": "markw", "name": "Mark Webb", "joinedAt": "2010-10-17T03:38:14", "location": "Leeds, UK", "about": "Hiker", "url": "", "numPosts": 7, "avatar": {"isCustom": False}}})},
+    "Gettr": {"https://api.gettr.com/": page({"rc": "OK", "result": {"data": {"username": "markw", "nickname": "Mark Webb", "cdate": "1625097600000", "location": "Leeds", "dsc": "Hiker"}}})},
+    "WordPress": {"https://public-api.wordpress.com/": page({"ID": 1, "name": "Mark&#039;s blog", "description": "Hikes", "URL": "https://markw.wordpress.com"}), "https://public-api.wordpress.com/rest/v1.1/sites/markw.wordpress.com/posts": page({"posts": [{"date": "2009-05-05T10:00:00+00:00"}]})},
+    "Imgur": {"https://api.imgur.com/": page({"id": 1, "username": "markw", "bio": "Hiker", "created_at": "2013-09-19T22:16:09Z"})},
+    "DeviantArt": {"https://www.deviantart.com/": page('<script>x={\\"joinDate\\":\\"2004-05-06T10:11:12-0700\\",\\"countrycode\\":\\"GB\\",\\"age\\":45,\\"tagline\\":\\"Hiker\\"}</script>')},
+    "Tumblr": {"https://www.tumblr.com/": page('<meta property="og:title" content="Mark Webb (@markw) on Tumblr"><meta property="og:description" content="Hiker"><meta property="og:image" content="https://64.media.tumblr.com/x.png">')},
+    "osu!": {"https://osu.ppy.sh/": page('<div data-initial-data="' + json.dumps(OSU).replace('"', "&quot;") + '"></div>')},
+    "Untappd": {"https://untappd.com/": page('<meta property="og:title" content="Mark Webb"><p class="location">Leeds, UK</p>')},
+    "TradingView": {"https://www.tradingview.com/": page('{"date_joined":1262304000,"last_login":1790000000,"ideas_total":3}')},
+    "Farcaster": {"https://api.warpcast.com/": page({"result": {"user": {"fid": 3, "username": "markw", "displayName": "Mark Webb", "pfp": {"url": "https://i.example/x.png"}, "profile": {"bio": {"text": "Hiker"}, "location": {"description": "Leeds"}}, "connectedAccounts": [{"platform": "x", "username": "mw"}]}, "extras": {"ethWallets": ["0x1"]}}})},
+})
+NO_NAME = {"WordPress", "Imgur", "DeviantArt", "osu!", "TradingView", "Hacker News", "Reddit archive", "Speedrun", "Twitch", "DateInAsia", "Kick", "Earlier X names"}
+NO_DATE = {"Tumblr", "Untappd", "Farcaster", "InterPals", "DateInAsia", "Threads", "Letterboxd", "Clubhouse", "Spotify", "GitLab", "Earlier X names", "Gravatar", "SoundCloud", "about.me", "Calendly", "eToro", "Vivino", "Pinterest", "PayPal.Me"}   # these don't say when the account was made
 
 
 class Profiles(unittest.TestCase):
@@ -541,6 +554,9 @@ class Report(unittest.TestCase):
             os.makedirs(os.path.join(d, "images"))
             case = {"name": "Mark Webb", "usernames": ["markw"], "email": "mark@proton.me", "phone": "+14155550132", "region": "US", "links": ["https://shop.example"], "employer": "Acme Widgets",
                     "wallets": ["0x742d35Cc6634C0532925a3b844Bc454e4438f44e", "TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE", "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", "EQCD39VS5jcptHL8vMjEXrzGaRcCVYto7HUn4bpAOg8xqB2N"]}
+            case["wallets"] += ["GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN", "addr1vpu5vlrf4xkxv2qpwngf6cjhtw542ayty80v8dyr49rf5eg0yu80w", "DH5yaieqoZN36fDVciNyRueRGvGLR3mr7L"]
+            enrich.iban_checks(case, {"routings": ["061120000"], "swifts": ["DEUTDEFF500"], "sortcodes": ["04-00-04"]})
+            enrich.story_checks(dict(case, occupation="engineer", location="Houston, TX", records=True), ships=[{"value": "Ever Given", "n": 1}])
             enrich.email_checks(case, d), enrich.phone_checks(case), enrich.profile_checks(case, d), enrich.link_checks(case), enrich.wallet_checks(case), enrich.wayback_checks(dict(case, profile_url="https://x.com/markw"), [])
             for job, place in (("doctor", "Denver, CO"), ("lawyer", "New York, NY"), ("stock broker", "Miami, FL"), ("professor", "Leeds, UK")):
                 enrich.story_checks(dict(case, occupation=job, location=place))

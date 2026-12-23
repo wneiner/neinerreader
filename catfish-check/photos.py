@@ -112,7 +112,7 @@ def read_picture(path):
         mark = WATERMARKS.search(text)
         out["mark"] = mark.group(1).title() if mark else ""
         best = max(seen or [""], key=lambda t: len(re.findall(r"[A-Za-z']{3,}", t)))
-        out["text"] = " ".join(best.split())[:600] if len(re.findall(r"[A-Za-z']{3,}", best)) >= 6 else ""   # a few stray words in a landscape are nothing
+        out["text"] = " ".join(best.split())[:2000] if len(re.findall(r"[A-Za-z']{3,}", best)) >= 6 else ""   # a few stray words in a landscape are nothing
     return out
 
 

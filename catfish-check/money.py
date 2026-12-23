@@ -1,0 +1,198 @@
+"""Bank numbers and tokens: whose bank a routing number, SWIFT code or sort code belongs to, and whether a coin can be sold again.
+
+enrich.py calls bank_numbers() for what was written in the chat, and jobs() for every crypto address.
+"""
+
+import json
+import re
+
+from common import country_name, country_of, plural, the_country
+from sources import got, kept
+from traces import routing
+
+E = None   # enrich.py puts itself here
+
+# ---------------------------------------------------------------- bank numbers
+
+APPS = (("sutton bank", "Cash App"), ("bancorp bank", "Chime and PayPal"), ("stride bank", "Chime"), ("green dot", "Go2bank and prepaid cards from the supermarket"), ("community federal", "Wise"), ("choice financial", "Mercury and Current"), ("column", "Mercury"),
+        ("pathward", "prepaid cards"), ("metabank", "prepaid cards"), ("evolve bank", ""), ("lead bank", ""), ("coastal community", ""), ("cross river", ""), ("thread bank", ""), ("varo", ""), ("sofi", ""), ("lincoln savings", ""))
+SORT_CODES = {"040004": "Monzo", "608371": "Starling", "040075": "Revolut"}
+SORT_RANGES = {"20": "Barclays", "30": "Lloyds", "40": "HSBC", "60": "NatWest", "09": "Santander", "07": "Nationwide", "77": "Lloyds", "87": "TSB", "11": "Halifax", "80": "Bank of Scotland"}
+QUICK = "That is an account someone can open online in minutes, also with papers that aren't theirs"
+
+
+def nice(name):
+    name = " ".join(str(name).split()).title() if str(name).isupper() else " ".join(str(name).split())
+    name = re.sub(r"\bJpmorgan\b", "JPMorgan", name)
+    return re.sub(r"\b(Na|N\.a\.?|Fcu|Fsb|Usa|Plc|Ag|Sa|Nv|Hsbc|Ing|Tsb|Td|Pnc|Bmo|Ssb|Llc|Cu)\b", lambda m: m.group(0).upper(), name)
+
+
+def us_banks():
+    """{routing number: bank}, from an open copy of the Federal Reserve's directory."""
+    def tidy(body):
+        found = {r[:9]: r[35:71].strip() for r in body.decode("latin-1").splitlines() if re.match(r"\d{9}", r) and len(r) > 130}
+        if len(found) < 5000:
+            raise RuntimeError("the list has a new layout, so it wasn't used")
+        return json.dumps(found)
+    with open(kept("routing.json", "https://raw.githubusercontent.com/moov-io/fed/master/data/FedACHdir.txt", tidy), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def swift_banks(country):
+    """{first eight letters: bank} for one country."""
+    def tidy(body):
+        found = {str(r.get("swift_code"))[:8]: str(r.get("bank") or "") for r in json.loads(body).get("list") or [] if r.get("swift_code")}
+        if not found:
+            raise RuntimeError("the list has a new layout, so it wasn't used")
+        return json.dumps(found)
+    with open(kept(f"swift-{country}.json", f"https://raw.githubusercontent.com/PeterNotenboom/SwiftCodes/master/AllCountries/{country}.json", tidy), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def place(r, cc, home):
+    if home and home != cc:
+        r["signals"].append(E.sig("warn", f"The account is in {the_country(cc)}, but they say they live in {the_country(home)}", "place"))
+
+
+def us_number(r, home):
+    if not routing(r["iban"]):
+        r["signals"].append(E.sig("warn", "This can't be a US routing number, because the check digit is wrong. Compare it with the message, digit by digit"))
+        return
+    r["valid"] = True
+    hit = us_banks().get(r["iban"])
+    if not hit:
+        r["signals"].append(E.sig("info", "The number has the right form, but it isn't in the open copy of the Federal Reserve's list. New numbers and ones that only take wires are missing there"))
+        return
+    r["bank"] = nice(hit)
+    app = next((a for key, a in APPS if key in hit.lower()), None)
+    r["signals"].append(E.sig("warn" if app is not None else "info", f"The account is at {r['bank']}" + (f". This bank stands behind {app or 'money apps and prepaid cards'}. {QUICK}" if app is not None else "")))
+    place(r, "US", home)
+
+
+def swift(r, home):
+    code, cc = r["iban"], r["cc"]
+    hit = swift_banks(cc).get(code[:8])
+    if not hit:
+        r["signals"].append(E.sig("info", "This SWIFT code isn't on an open list of banks. The list isn't complete, so look the code up before you believe it"))
+        return
+    r["valid"], r["bank"] = True, nice(hit)
+    r["signals"].append(E.sig("info", f"A SWIFT code of {r['bank']}, {country_name(cc)}"))
+    place(r, cc, home)
+
+
+def sort_code(r, home):
+    digits = re.sub(r"\D", "", r["iban"])
+    quick, name = SORT_CODES.get(digits), SORT_RANGES.get(digits[:2])
+    if quick or name:
+        r["valid"], r["bank"] = True, quick or name
+        r["signals"].append(E.sig("warn" if quick else "info", f"The account is at {quick}. {QUICK}" if quick else f"The first two digits belong to {name}"))
+        place(r, "GB", home)
+    else:
+        r["signals"].append(E.sig("info", "A British sort code. The bank isn't one this tool knows from the number"))
+
+
+def bank_numbers(case, found):
+    """Entries for the bank numbers in the chat, in the form iban_checks() makes, and the lookups that fill them in. found: {"routings": [...], ...}"""
+    home, out, jobs = country_of(case.get("location", "")), [], []
+    for key, what, look in (("routings", "US routing number", us_number), ("swifts", "SWIFT code", swift), ("sortcodes", "UK sort code", sort_code)):
+        for value in found.get(key, [])[:4]:
+            cc = {"routings": "US", "sortcodes": "GB"}.get(key) or value[4:6]
+            r = {"iban": value, "what": what, "country": country_name(cc), "cc": cc, "valid": False, "signals": [], "source": "chat"}
+            out.append(r)
+            jobs.append((f"{what} {value[:8]}", lambda r=r, look=look: look(r, home)))
+    return out, jobs
+
+
+# ---------------------------------------------------------------- tokens
+
+USDC_STELLAR = "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"   # Circle, the only one whose USDC is real
+REAL = {"USDT": ("0xdac17f958d2ee523a2206206994597c13d831ec7", "0x55d398326f99059ff775485246999027b3197955"), "USDC": ("0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d")}
+CHAINS = (("1", "Ethereum"), ("56", "BNB Chain"))
+
+
+def token(w):
+    """Whether the address is a coin of its own, and whether you can get out of it again."""
+    for chain, name in CHAINS:
+        d = got(f"https://api.gopluslabs.io/api/v1/token_security/{chain}?contract_addresses={w['address'].lower()}")
+        if not isinstance(d, dict) or d.get("code") not in (1, "1"):
+            raise RuntimeError("the service didn't give an answer")
+        t = (d.get("result") or {}).get(w["address"].lower()) if isinstance(d.get("result"), dict) else None
+        if isinstance(t, dict) and t.get("token_symbol"):
+            judge(w, t, name)
+            return
+
+
+def share(value):
+    try:
+        return float(value or 0)
+    except ValueError:
+        return 0.0
+
+
+def judge(w, t, chain):
+    symbol, holders = str(t["token_symbol"])[:20], str(t.get("holder_count") or "")
+    w["facts"].append(E.fact("This is a coin, not a wallet", f"{str(t.get('token_name') or symbol)[:40]} ({symbol}) on {chain}" + (f", {plural(int(holders), 'owner')}" if holders.isdigit() else "")))
+    letters = re.sub(r"[^A-Z]", "", symbol.upper())
+    fake = next((s for s in REAL if letters in (s, s + "E") or (s == "USDT" and str(t.get("token_name") or "").lower().startswith("tether"))), "")
+    if fake and w["address"].lower() not in REAL[fake]:
+        w["signals"].append(E.sig("bad", f"It calls itself {fake}, but it isn't the real one. Fake dollars show up in your wallet and can't be spent", "reports"))
+    elif fake:
+        w["signals"].append(E.sig("warn", f"This is the address of the real {fake} itself, not of a person's wallet. Money sent to it is lost"))
+    if any(str(t.get(k)) == "1" for k in ("is_honeypot", "cannot_sell_all")):
+        w["signals"].append(E.sig("bad", "You can buy this coin but not sell it again. It was made as a trap", "reports"))
+    elif str(t.get("honeypot_with_same_creator")) == "1":
+        w["signals"].append(E.sig("bad", "Whoever made this coin has made others that can't be sold", "reports"))
+    tax = share(t.get("sell_tax"))
+    if tax >= 0.2:
+        w["signals"].append(E.sig("bad", f"Selling it costs {round(tax * 100)}% of your money, which goes to whoever made it", "reports"))
+    if holders.isdigit() and int(holders) < 100 and not fake:
+        w["signals"].append(E.sig("warn", f"Only {plural(int(holders), 'wallet')} in the world {'has' if holders == '1' else 'have'} it. Its price can be anything its maker wants"))
+    if str(t.get("is_open_source")) == "0":
+        w["signals"].append(E.sig("warn", "Its code is hidden, so nobody can see what it does with your money"))
+
+
+# ---------------------------------------------------------------- other coins
+
+def bitcoin_reports(w):
+    """What visitors of Bitcoin Who's Who wrote about it. Anyone can report there, so it is a caution."""
+    status, page, _ = E.look("https://www.bitcoinwhoswho.com/address/" + w["address"], as_json=False, timeout=20)
+    if status != 200 or "BITCOIN ADDRESS REPORT" not in str(page):
+        raise RuntimeError(f"HTTP {status}" if status != 200 else "the page has a new layout")
+    m = re.search(r"reported as fraudulent \((\d+) times?\)", page)
+    if m:
+        w["signals"].append(E.sig("warn", f"People reported it {plural(int(m.group(1)), 'time')} as a scam on Bitcoin Who's Who", "reports"))
+        w["links"].append({"label": "Read the reports", "url": "https://www.bitcoinwhoswho.com/address/" + w["address"]})
+
+
+def stellar(w):
+    status, d, _ = E.look("https://horizon.stellar.org/accounts/" + w["address"])
+    E.answered(status, 200, 404)
+    if status == 404:
+        w["signals"].append(E.sig("info", "Stellar has no record of this wallet ever being used"))
+        return
+    rows = {str(b.get("asset_code") or "XLM"): share(b.get("balance")) for b in (d or {}).get("balances") or [] if isinstance(b, dict) and (b.get("asset_type") == "native" or b.get("asset_issuer") == USDC_STELLAR)}
+    w["facts"].append(E.fact("Balance now", ", ".join(f"{v:,.2f} {k}" for k, v in list(rows.items())[:3]) or "nothing"))
+
+
+def cardano(w):
+    d = ask_list("https://api.koios.rest/api/v1/address_info", {"_addresses": [w["address"]]})
+    row = d[0] if d and isinstance(d[0], dict) else None
+    if not row:
+        w["signals"].append(E.sig("info", "Cardano has no record of this wallet ever being used"))
+        return
+    w["facts"].append(E.fact("Balance now", f"{share(row.get('balance')) / 1e6:,.2f} ADA"))
+
+
+def ask_list(url, body):
+    status, d, _ = E.look(url, headers={"Content-Type": "application/json"}, method="POST", data=json.dumps(body))
+    if status != 200 or not isinstance(d, list):
+        raise RuntimeError(f"HTTP {status}")
+    return d
+
+
+def jobs(w):
+    """Extra lookups for one crypto address, by its kind."""
+    out = {"Bitcoin": [("Bitcoin Who's Who", bitcoin_reports)], "Stellar": [("Stellar wallet", stellar)], "Cardano": [("Cardano wallet", cardano)]}.get(w["chain"], [])
+    if w["chain"].startswith("Ethereum"):
+        out = [("Is it a coin", token)]
+    return [(f"{name} {w['address'][:8]}", lambda fn=fn: fn(w)) for name, fn in out]

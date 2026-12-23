@@ -65,7 +65,7 @@ function extLink(url, label, cls) {
 }
 const badge = (level, text, tip) => el("span", { class: "badge " + level, "data-tip": tip, text });
 const signalList = (signals, style) => signals && signals.length
-  ? el("div", { class: "flags", style }, signals.map((f) => el("div", { class: "flag " + f.level }, el("span", { text: f.text })))) : null;
+  ? el("div", { class: "flags", style }, signals.map((f) => el("div", { class: "flag " + f.level }, el("span", { text: f.text }, safeUrl(f.url) ? " " : null, safeUrl(f.url) ? extLink(f.url, f.label || "Look") : null)))) : null;
 const factList = (facts) => facts && facts.length
   ? el("dl", { class: "kv" }, facts.flatMap((f) => [el("dt", { text: f.label }), el("dd", null, safeUrl(f.value) ? extLink(f.value) : f.value)])) : null;
 const pills = (links) => links && links.length ? el("div", { class: "pill-links" }, links.filter((l) => safeUrl(l.url)).map((l) => extLink(l.url, l.label))) : null;

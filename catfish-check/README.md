@@ -17,13 +17,14 @@ contact the person. Use it on profiles that are talking to you, not to track peo
 | Check | How | Cost |
 |---|---|---|
 | Username footprint | Sherlock, WhatsMyName and Maigret, several handles per case, optional spelling variants | Free |
-| Profile details | Age, name, place, bio and picture from 48 sites, such as X, TikTok, Threads, YouTube, Pinterest, Flickr, Steam, Freelancer, PayPal.Me and Telegram | Free |
+| Profile details | Age, name, place, bio and picture from 58 sites, such as X, TikTok, Threads, YouTube, Pinterest, Flickr, Tumblr, Steam, Freelancer, Disqus, TradingView, PayPal.Me and Telegram | Free |
 | Dating profiles | Age, photo, job, place and start date from the public pages of Tinder, InterPals and DateInAsia, compared with what they told you. Twelve dating sites are searched for the username | Free |
 | Earlier X names | What an X account was called before | Free |
 | How it all connects | Works out which accounts belong together and why, and lists new usernames, emails, numbers and sites they lead to | Free, offline |
 | Posting hours | Which time zone an account seems to live in, from the hours it posts (Bluesky, Mastodon, Lichess, Chess.com, GitHub) | Free |
 | Photo metadata | ExifTool (camera, dates, GPS, editing software) | Free |
 | Where a photo file came from | Names and marks left by Facebook, stock sites, AI tools, screenshots; phones that didn't exist yet; the camera's time zone and owner; the day a picture was put on X; many different cameras | Free, offline |
+| Photos scammers use | Every photo is compared with 66,898 pictures from fake profiles that Scamhaters United has published since 2016. It finds the same picture, also made smaller, saved again or mirrored, and never another picture of the person | Free, offline |
 | Writing in photos | QR codes, watermarks, @usernames, links and numbers in the pictures (Tesseract, ZBar) | Free, offline |
 | Faces | Whether their photos show one person, and whether a profile picture shows the same one, with `--faces`. Nobody is looked up by their face | Free, offline, opt-in |
 | AI-generated photos | IPTC/C2PA markers, generator names, Stable Diffusion settings, StyleGAN sizes; optional local detector model | Free |
@@ -31,27 +32,27 @@ contact the person. Use it on profiles that are talking to you, not to track peo
 | Reverse image search | Google Lens, Bing, Yandex, TinEye buttons per photo | Free, one click each |
 | Automatic image search | Web pages that use their photos, with `--image-search` | Opt-in, Google key, 1,000 photos a month free |
 | Photo places | The town a photo was taken in, when the file says | Free |
-| Phone | Validity, type, region, which company the number block belongs to, FTC and FCC complaints, SpamCalls.net for other countries, public throwaway numbers, anonymous numbers sold by Telegram. With `--twilio`: real line type (VoIP), carrier, caller name | Free / ~$0.02 |
+| Phone | Validity, type, region, which company the number block belongs to, FTC and FCC complaints, SpamCalls.net for other countries, public throwaway numbers, anonymous numbers sold by Telegram, numbers that only exist in films. With `--twilio`: real line type (VoIP), carrier, caller name | Free / ~$0.02 |
 | Email services | Holehe, password-reset modules disabled | Free, opt-in |
 | Cross-case matching | Same photo (even resized, re-saved or mirrored), phone, email, handle, profile URL, wallet, bank account or link | Free |
 | Evidence | SHA-256 of every image and result file | Free |
-| Their job | NPI Registry (doctors, nurses), FINRA BrokerCheck (brokers), ORCID and OpenAlex (academics), New York lawyers, licence registers of six states, and of nurses, doctors, insurance and real-estate agents, contractors, accountants and hairdressers in Texas, New York, Colorado, Washington and Oregon; links for military, pilots, lawyers, engineers, companies, ships | Free |
+| Their job | NPI Registry (doctors, nurses), FINRA BrokerCheck (brokers), ORCID and OpenAlex (academics), New York lawyers, licence registers of six states, and of nurses, doctors, insurance and real-estate agents, contractors, accountants and hairdressers in Texas, New York, Colorado, Washington and Oregon, and professional engineers in Texas; links for military, pilots, lawyers, engineers, companies, ships | Free |
 | Their employer | Company registers of New York, Texas, Colorado, Connecticut, the UK, Australia, Singapore, Estonia, Norway, Finland, Czechia and France, and the international one (GLEIF) | Free |
-| Court and prison records | US federal prisons, and Justice Department cases about romance scams, under their name, with `--records`. Leads only, never a red flag | Free, opt-in |
-| Flights they named | Where that flight number really goes | Free |
-| Links they send | Short-link expansion, IP-logger detection, domain age, hosting country, urlscan.io, regulator scam lists (DFPI, CFTC, SEC), official lists from Poland, Singapore, Hong Kong, Switzerland and Malaysia, fake banks and couriers (Artists Against 419), real US banks (FDIC), eleven volunteer scam lists, copies of the same site, the safety filters of Cisco, Control D and Cloudflare, Google's safety page, how well known the site is, names that imitate a brand, whether a trading site is a known exchange, first security certificate. The link is never opened | Free |
+| Court and prison records | US federal prisons, Texas state prisons, and Justice Department cases about romance scams, under their name, with `--records`. Leads only, never a red flag | Free, opt-in |
+| Flights and ships they named | Where that flight number really goes, and whether a ship of that name exists and what kind it is | Free |
+| Links they send | Short-link expansion, IP-logger detection, domain age, hosting country, urlscan.io, regulator scam lists (DFPI, CFTC, SEC), official lists from Poland, Singapore, Hong Kong, Switzerland, France, Belgium and Malaysia, fake banks and couriers (Artists Against 419), real US banks (FDIC), eleven volunteer scam lists, copies of the same site, the safety filters of Cisco, Control D, Cloudflare, Norton and SURBL, Google's safety page, how well known the site is, names that imitate a brand, whether a trading site is a known exchange, first security certificate, the day a linked post was made. The link is never opened | Free |
 | Invite and app links | What is behind Discord, Telegram, WhatsApp, Viber, KakaoTalk and LINE invites, App Store and Google Play apps, TestFlight, PayPal.Me and Monzo links | Free |
-| Crypto wallets | Where the money went next and which exchange can name the owner, wallets frozen by Tether or Circle, activity on Ethereum, BNB Chain, Tron, Bitcoin and others, total received, collection-wallet pattern, US sanctions list, wallets seized by Israel or named by the FBI, ransom wallets, scam-wallet lists, GoPlus, names and accounts tied to it | Free |
-| Bank accounts | IBAN checksum, country and bank, and whether it is one that opens accounts online in minutes | Free |
+| Crypto wallets | Where the money went next and which exchange can name the owner, wallets frozen by Tether or Circle, activity on Ethereum, BNB Chain, Tron, Bitcoin and seven others, fake dollars and coins that can be bought but not sold, total received, collection-wallet pattern, US sanctions list, wallets seized by Israel or named by the FBI, ransom wallets, scam-wallet lists, GoPlus, names and accounts tied to it | Free |
+| Bank accounts | The bank behind an IBAN, US routing number, SWIFT code or UK sort code, also when it is only written in the chat, and whether it is one that opens accounts online in minutes | Free |
 | Their name | How many Americans share it, and whether someone well known has it | Free |
 | An address they gave | Whether it exists, and whether it is a home, a hotel or a parcel depot | Free |
 | Reports | Posts on r/Scams, Scamhaters United (fake profiles and stolen photos since 2016) and public Telegram groups that mention their number, email, username or wallet | Free |
-| Documents | Author, software and edit history of PDFs and images they send | Free, offline |
+| Documents | Author, software and edit history of PDFs and images they send, the words of papers that only exist in scams ("fund release order"), an office with a free email address, and the links in them | Free, offline |
 | Passports / IDs | Check digits of the machine-readable lines, name and expiry | Free, offline |
 | Videos | Frames extracted and treated as photos | Free, offline |
 | Email extras | How long it has been in known data leaks, code published with it, Gravatar name, photo and accounts, throwaway providers, domain age, mail servers, whether an Outlook or Hotmail address exists, which university it belongs to, Proton creation date, StopForumSpam | Free |
 | Email headers | Real sending server, IP location, Tor, VPN and hosting addresses, spoofing checks, sender's clock | Free |
-| Chat export or screenshots | Scam patterns, active hours and "good morning"s against their claimed time zone, messages with template blanks or somebody else's name in them, pasted text, copied love quotes, parcel numbers that can't be real, stories that change, reused-script search | Free, offline |
+| Chat export or screenshots | Scam patterns, active hours, "good morning"s and "it's 6 pm here" against their claimed time zone, amounts in another country's money, messages with template blanks or somebody else's name in them, pasted text, copied love quotes, parcel numbers that can't be real, stories that change, reused-script search | Free, offline |
 | The weather they described | Compared with what it was where they say they live | Free |
 | Chat review by Claude | Tactics, contradictions, what counts in their favour, next steps | Opt-in, Anthropic API key |
 
@@ -355,7 +356,7 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 python3 -m unittest discover -s tests
 ```
 
-285 tests cover the offline logic directly, every online service through canned responses in
+316 tests cover the offline logic directly, every online service through canned responses in
 `tests/mock_services.py`, how accounts are joined, and regression cases for false positives (innocent chat messages,
 accented names, foreign phone numbers, common job titles). They don't prove the live services still answer in that format.
 

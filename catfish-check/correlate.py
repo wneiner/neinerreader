@@ -24,7 +24,9 @@ SITES = {
     "lichess.org": ("Lichess", r"/@/([^/]+)"), "gravatar.com": ("Gravatar", r"/([^/]+)"), "vk.com": ("VK", r"/([^/]+)"), "discord.gg": ("Discord", r"/([^/]+)"), "hub.docker.com": ("Docker Hub", r"/u/([^/]+)"),
     "codeforces.com": ("Codeforces", r"/profile/([^/]+)"), "tinder.com": ("Tinder", r"/@([^/]+)"), "interpals.net": ("InterPals", r"/([^/]+)/?$"), "dateinasia.com": ("DateInAsia", r"/([^/]+)/?$"),
     "flickr.com": ("Flickr", r"/(?:people|photos)/([^/]+)"), "letterboxd.com": ("Letterboxd", r"/([^/]+)/?$"), "clubhouse.com": ("Clubhouse", r"/@([^/]+)"), "kick.com": ("Kick", r"/([^/]+)/?$"),
-    "open.spotify.com": ("Spotify", r"/user/([^/]+)"), "gitlab.com": ("GitLab", r"/([^/]+)/?$"), "monzo.me": ("Monzo", r"/([^/]+)")}
+    "open.spotify.com": ("Spotify", r"/user/([^/]+)"), "gitlab.com": ("GitLab", r"/([^/]+)/?$"), "monzo.me": ("Monzo", r"/([^/]+)"),
+    "disqus.com": ("Disqus", r"/by/([^/]+)"), "gettr.com": ("Gettr", r"/user/([^/]+)"), "imgur.com": ("Imgur", r"/user/([^/]+)"), "deviantart.com": ("DeviantArt", r"/([^/]+)/?$"), "tumblr.com": ("Tumblr", r"/([^/]+)/?$"),
+    "untappd.com": ("Untappd", r"/user/([^/]+)"), "tradingview.com": ("TradingView", r"/u/([^/]+)"), "farcaster.xyz": ("Farcaster", r"/([^/]+)/?$"), "warpcast.com": ("Farcaster", r"/([^/]+)/?$")}
 NOT_A_NAME = {"share", "sharer", "intent", "home", "p", "reel", "reels", "explore", "watch", "channel", "hashtag", "search", "pages", "groups", "profile.php", "login", "company", "status", "stories", "music", "playlist", "about", "legal", "help"}
 IN_WORDS = re.compile(r"(?<![\w@])(instagram|insta|ig|snapchat|snap|sc|tiktok|tik tok|tt|twitter|telegram|tg|youtube|yt|facebook|fb|threads|twitch|onlyfans|cash ?app|venmo|paypal)(?:\s*[:\-–>|]+\s*[@$]?|\s+is\s+@|\s*[@$])(?!https?:|www\.)([A-Za-z0-9_][\w.]{2,29})", re.I)
 WORD_SITE = {"ig": "Instagram", "insta": "Instagram", "instagram": "Instagram", "snap": "Snapchat", "sc": "Snapchat", "snapchat": "Snapchat", "tt": "TikTok", "tiktok": "TikTok", "tik tok": "TikTok", "twitter": "X",

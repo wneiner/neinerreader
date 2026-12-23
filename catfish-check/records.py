@@ -11,7 +11,7 @@ import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
 import clues
-from common import names_match, plural
+from common import names_match, plural, us_state
 from sources import day, got, kept, plain
 
 E = None   # enrich.py puts itself here
@@ -45,7 +45,25 @@ def prison(first, last, item):
         return " · ".join(x for x in (f"age {r['age']} now" if str(r.get("age") or "").isdigit() else "", f"released {out}" if out else ("being moved" if where.upper() == "IN TRANSIT" else f"in {where}") + (f" until {until}" if re.search(r"\d", until) else "") if where else "") if x)
     rows.sort(key=lambda r: bool(str(r.get("actRelDate") or "").strip()))
     item("Federal prison records", "found", f"{plural(len(rows), 'person', 'people')} with this name {'is' if len(rows) == 1 else 'are'} or {'was' if len(rows) == 1 else 'were'} in a US federal prison. {worth(first, last)}{E.THIRD_PARTY}.",
-         [{"label": " ".join(str(r.get(k) or "") for k in ("nameFirst", "nameMiddle", "nameLast")).title(), "sub": about(r), "url": page} for r in rows[:8]], badge="Same name")
+         [{"label": " ".join(str(r[k]) for k in ("nameFirst", "nameMiddle", "nameLast") if r.get(k)).title(), "sub": about(r), "url": page} for r in rows[:8]], badge="Same name")
+
+
+def texas(first, last, item):
+    """Who is in a Texas state prison now. Race and sex are in the answer too, and aren't used."""
+    form = {"page": "index", "lastName": last, "firstName": first, "tdcj": "", "sid": "", "gender": "ALL", "race": "ALL", "btnSearch": "Search"}
+    status, page, _ = E.look("https://inmate.tdcj.texas.gov/InmateSearch/search.action", headers={"Content-Type": "application/x-www-form-urlencoded"}, as_json=False, method="POST", data=urllib.parse.urlencode(form), timeout=25)
+    links = [{"label": "Search yourself", "url": "https://inmate.tdcj.texas.gov/InmateSearch/start"}]
+    if status != 200 or not re.search(r"tdcj_table|(?i:no matches found|no (?:offender|inmate|record))", str(page)):
+        raise RuntimeError(f"HTTP {status}" if status != 200 else "the page has a new layout")
+    rows = []
+    for row in re.findall(r"(?s)<tr\b.*?</tr>", page):
+        cells = [plain(c) for c in re.findall(r"(?s)<t[dh]\b.*?</t[dh]>", row)]
+        if len(cells) >= 7 and "," in cells[0] and names_match(" ".join(reversed(cells[0].split(",", 1))), f"{first} {last}") is True:
+            rows.append({"label": " ".join(x.strip() for x in reversed(cells[0].split(",", 1))).title(), "sub": " · ".join(x for x in (f"age {cells[6]}" if cells[6].isdigit() else "", f"in {cells[5].title()}" if cells[5] else "", f"until {cells[4]}" if re.match(r"\d{4}-", cells[4]) else "") if x), "url": links[0]["url"]})
+    if rows:
+        item("Texas prison records", "found", f"{plural(len(rows), 'person', 'people')} with this name {'is' if len(rows) == 1 else 'are'} in a Texas state prison now. {worth(first, last)}{E.THIRD_PARTY}.", rows[:8], badge="Same name")
+    else:
+        item("Texas prison records", "not_found", f"Nobody called \"{first} {last}\" is in a Texas state prison now. County jails and people who were released aren't in it.", links=links)
 
 
 def announcements():
@@ -100,6 +118,8 @@ def jobs(case, first, last, item):
     if not (case.get("records") and first and last):
         return []
     out = [("Federal prison records", lambda: prison(first, last, item)), ("Justice Department cases", lambda: press(first, last, case, item))]
+    if us_state(case.get("location", "")) == "TX":
+        out.append(("Texas prison records", lambda: texas(first, last, item)))
     if os.environ.get("COURTLISTENER_KEY"):
         out.append(("Federal court cases", lambda: court(first, last, item)))
     return out

@@ -52,6 +52,8 @@ def ask(url, body):
 def frozen(w):
     """Whether Tether has frozen the wallet, from its own contract. It does so at the request of the police or a court."""
     addr = w["address"]
+    if addr.lower() == USDT_ETH.lower():   # the coin itself, which is on its own list
+        return
     if w["chain"] == "Tron":
         d = ask("https://api.trongrid.io/wallet/triggerconstantcontract", {"owner_address": "T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb", "contract_address": USDT_TRON, "function_selector": "isBlackListed(address)",
                                                                           "parameter": tron_hex(addr).rjust(64, "0"), "visible": True})
@@ -457,9 +459,12 @@ def paypal(name, r, case):
 
 # ---------------------------------------------------------------- sites
 
+NOT_THEIRS = {"mail.com", "protonmail.com", "tuta.com", "tutanota.com", "pm.me", "gmx.fr", "aol.com", "calendly.com", "amf-france.org", "email.pandadoc.net", "fsma.be"}   # named in the lists of France and Belgium for what someone did with them
 OFFICIAL = (("CERT Polska, Poland's national computer security team", "official-certpl.txt", "https://hole.cert.pl/domains/v2/domains.txt"),
             ("Singapore's financial regulator (MAS)", "official-mas.txt", "https://www.mas.gov.sg/api/v1/ialsearch?wt=json&rows=3000&q=*:*&fl=website_s"),
             ("Switzerland's financial regulator (FINMA)", "official-finma.txt", "https://data.opensanctions.org/datasets/latest/ch_finma_warnings/entities.ftm.json"),
+            ("France's financial regulator (AMF)", "official-france.txt", "https://www.data.gouv.fr/api/1/datasets/listes-noires-des-entites-non-autorisees-a-proposer-des-produits-ou-services-financiers-en-france/"),
+            ("Belgium's financial regulator (FSMA)", "official-belgium.txt", "https://www.fsma.be/en/warnings/de-companies-operating-unlawfully-in-belgium?page&_format=csv"),
             ("Malaysia's securities regulator (SC), as not licensed there", "official-malaysia.txt", "https://data.opensanctions.org/datasets/latest/my_investor_alert_list/entities.ftm.json"),
             ("Hong Kong's bank regulator (HKMA), as a fake bank site", "official-hkma.txt", "https://api.hkma.gov.hk/public/bank-svf-info/fraudulent-bank-scams?lang=en&pagesize=1000"))
 FDIC = "https://api.fdic.gov/banks/institutions?filters=ACTIVE:1&fields=NAME,WEBADDR&limit=10000&format=json"
@@ -477,7 +482,11 @@ def official_lists(targets):
 
     def tidy(body):
         text = body.decode("utf-8", "replace")
-        if '"ftm' in text[:400] or '"schema":' in text[:2000]:   # a list by OpenSanctions, one record per line
+        if text.lstrip().startswith("{") and '"resources"' in text:   # where today's French list is
+            text = E.fetch_list(next(x["url"] for x in json.loads(text)["resources"] if str(x.get("format")).lower() == "csv")).decode("utf-8", "replace")
+        if text.lstrip("\ufeff").startswith(("Title;", '"nom";')):   # the lists of Belgium and France. The second also has email addresses scammers used
+            found = {h.removeprefix("www.") for h in re.findall(r"(?<![\w.-])(?:[a-z0-9-]+\.)+[a-z]{2,24}(?![\w-])", re.sub(r"[^\s\";,]+@", " ", text.lower()))} - MAJOR_SITES - SHARED_SITES - E.FREE_MAIL - NOT_THEIRS
+        elif '"ftm' in text[:400] or '"schema":' in text[:2000]:   # a list by OpenSanctions, one record per line
             found = {h for line in text.splitlines() if '"website"' in line for x in json.loads(line)["properties"].get("website") or [] for h in hosts_in(x)} - MAJOR_SITES - SHARED_SITES
         elif text.lstrip().startswith("{"):
             d = json.loads(text)
@@ -759,6 +768,27 @@ def name_jobs(case, first, last, kinds, item):
                 else f"Fewer than 5 people in the US are likely to be called {first} {last}. A record under this name is probably about the same person."
             item("How common the name is", "found", text + " An estimate from Census and Social Security figures.", badge="Estimate")
 
+    def on_screen():
+        """The same question to IMDb, for actors and presenters, when Wikipedia has nothing or gives no answer."""
+        d = got("https://v3.sg.media-imdb.com/suggestion/x/" + urllib.parse.quote(f"{first} {last}".lower()) + ".json")
+        if not isinstance((d or {}).get("d"), list):
+            raise RuntimeError("the service didn't give an answer")
+        hit = next((r for r in d["d"] if isinstance(r, dict) and str(r.get("id")).startswith("nm") and 0 < int(r.get("rank") or 0) <= 5000 and names_match(r.get("l"), f"{first} {last}") is True), None)
+        if hit:
+            item("Someone well known has this name", "found", f"{hit['l']}: {hit.get('s') or 'known from film and television'}. Fake profiles often borrow well-known names and pictures. Compare the photos.",
+                 [{"label": hit["l"], "sub": str(hit.get("s") or ""), "url": f"https://www.imdb.com/name/{hit['id']}/"}])
+
+    def well_known():
+        try:
+            if known():
+                return
+        except E.Offline:
+            raise
+        except Exception:
+            on_screen()
+            raise
+        on_screen()
+
     def known():
         d = got("https://en.wikipedia.org/api/rest_v1/page/summary/" + urllib.parse.quote(f"{first} {last}".replace(" ", "_")))
         if not d or d.get("type") != "standard" or names_match(d.get("title"), f"{first} {last}") is not True:
@@ -770,7 +800,8 @@ def name_jobs(case, first, last, kinds, item):
         same = any(w[:6] in fold(f"{about} {text[:300]}") for w in re.findall(r"[a-z]{5,}", job))
         item("Someone well known has this name", "found", f"{d.get('title')}: {about or text[:140]}. " + ("The job fits too. Scammers often pose as real officers, doctors and actors, and those people never message strangers." if same else
              "Fake profiles often borrow well-known names and pictures. Compare the photos."), [{"label": d.get("title"), "sub": about, "url": ((d.get("content_urls") or {}).get("desktop") or {}).get("page")}], level="warn" if same else "info", badge="Same name")
-    return jobs + [("Wikipedia", known)]
+        return True
+    return jobs + engineers(case, first, last, kinds, item) + [("Well-known people", well_known)]
 
 
 COMPANY_FORMS = r"\b(ltd|limited|llc|inc|corp|co|company|plc|gmbh|as|asa|oy|oyj|ab|a\.?s\.?|s\.?r\.?o\.?|sas|sarl|sa)\b\.?"
@@ -848,6 +879,51 @@ def flights(said, item):
             item(f"Flight {code}", "not_found", f"They named this flight ({when}), but it isn't in an open list of routes. New and rare flights are missing there, so look it up on the airline's page.",
                  links=[{"label": "Look it up", "url": "https://www.google.com/search?q=" + urllib.parse.quote_plus(f"flight {code}")}])
     return [(f"Flight {f['value']}", lambda f=f: one(f["value"], str(f.get("when") or f"message {f.get('n')}"))) for f in said[:3]]
+
+
+def ships(said, item):
+    """Whether a ship they named exists, and what kind it is. From VesselFinder, which follows nearly every large ship."""
+    def one(name, when):
+        page_url = "https://www.vesselfinder.com/vessels?name=" + urllib.parse.quote_plus(name)
+        status, page, _ = E.look(page_url, as_json=False, timeout=20)
+        if status != 200 or not re.search(r"<tbody|No results", str(page)):
+            raise RuntimeError(f"HTTP {status}" if status != 200 else "the page has a new layout")
+        rows = []
+        for row in re.findall(r"(?s)<tr>.*?</tr>", page):
+            bit = lambda rx, row=row: plain(next(iter(re.findall(rx, row)), ""))   # noqa: E731
+            if fold(bit(r'(?s)class="slna">(.*?)<')) == fold(name):
+                year, flag = bit(r'class="v3[^"]*">(\d{4})<'), bit(r'title="([^"]+)"')
+                rows.append({"label": bit(r'(?s)class="slna">(.*?)<'), "sub": " · ".join(x for x in (bit(r'(?s)class="slty">(.*?)<'), f"built {year}" if year else "", "flag of " + flag if flag else "") if x),
+                             "url": "https://www.vesselfinder.com" + bit(r'href="(/vessels/details/\d+)"')})
+        if rows:
+            item(f"Ship \"{name}\"", "found", f"They named this ship ({when}). {plural(len(rows), 'ship has', 'ships have')} this name. Compare the kind of ship with what they told you, and open {'it' if len(rows) == 1 else 'them'} to see where {'it is' if len(rows) == 1 else 'they are'} now.", rows[:6], badge="Ship")
+        else:
+            item(f"Ship \"{name}\"", "not_found", f"They named this ship ({when}), but VesselFinder has none called that. It follows nearly every large ship in the world. Ask how the name is spelled.", links=[{"label": "Look it up", "url": page_url}], level="warn")
+    return [(f"Ship {s['value']}", lambda s=s: one(str(s["value"]), str(s.get("when") or f"message {s.get('n')}"))) for s in said[:3]]
+
+
+TEXAS_PE = "https://qrqyjzdil7.execute-api.us-east-1.amazonaws.com/eng-roster-pels-pro/pe"   # what the search page of pels.texas.gov asks
+
+
+def engineers(case, first, last, kinds, item):
+    """The Texas roster of professional engineers, for people who say they are an engineer there."""
+    if not (first and last and ("engineer" in kinds or "oil" in kinds or "engineer" in fold(case.get("occupation", ""))) and us_state(case.get("location", "")) == "TX"):
+        return []
+
+    def one():
+        d = ask(TEXAS_PE, {"lName": fold(last), "fName": fold(first)})
+        if not isinstance(d.get("results"), list):
+            raise RuntimeError("the service didn't give an answer")
+        rows = [r for r in d["results"] if isinstance(r, dict) and names_match(f"{r.get('f_name')} {r.get('l_name')}", f"{first} {last}") is True]
+        rows.sort(key=lambda r: "active" not in fold(str(r.get("pe_status"))) or "inactive" in fold(str(r.get("pe_status"))))
+        page = [{"label": "Search the roster", "url": "https://pels.texas.gov/roster/pesearch.html"}]
+        if rows:
+            item("Texas professional engineers", "found", f"{plural(len(rows), 'engineer')} with this name {'is' if len(rows) == 1 else 'are'} on the state's roster. A matching name is not confirmation, so compare the kind of work and the employer. {E.THIRD_PARTY}.",
+                 [{"label": " ".join(str(r[k]) for k in ("f_name", "m_name", "l_name") if r.get(k)).title(), "sub": " · ".join(str(x) for x in (r.get("disc_1"), str(r.get("pe_status") or "").capitalize(), r.get("employer1"), f"since {str(r.get('granted_on'))[-4:]}" if re.search(r"\d{4}$", str(r.get("granted_on") or "")) else "") if x),
+                   "url": page[0]["url"]} for r in rows[:6]])
+        else:
+            item("Texas professional engineers", "not_found", f"Nobody called \"{first} {last}\" is on the state's roster. Many engineers at oil companies work without that licence, so this alone means little. Someone who signs plans or runs a firm of their own has to have it.", links=page)
+    return [("Texas engineers", one)]
 
 
 PLACES = {"post_office": "a post office", "parcel_locker": "a parcel locker", "storage": "a storage or freight building", "warehouse": "a warehouse", "hotel": "a hotel", "motel": "a motel", "hostel": "a hostel", "prison": "a prison", "vacant": "an empty lot",

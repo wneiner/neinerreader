@@ -1,4 +1,4 @@
-"""What others say about a website: the safety filters of three companies, Google's own safety page, how many people visit it, whether the name imitates a
+"""What others say about a website: the safety filters of five companies, Google's own safety page, how many people visit it, whether the name imitates a
 well-known brand, and whether a trading site is a known exchange.
 
 enrich.py runs these for every link, with the same rules as sources.py: no answer raises, so it shows as not checked.
@@ -21,7 +21,7 @@ E = None   # enrich.py puts itself here
 
 FILTERS = (   # free name services that refuse to lead people to dangerous sites, and how each says no
     ("Cisco OpenDNS", "https://doh.opendns.com/dns-query", lambda ips: any(ip.startswith("146.112.61.") for ip in ips)),
-    ("Control D", "https://freedns.controld.com/p1", lambda ips: bool(ips) and set(ips) == {"0.0.0.0"}))   # sources.py asks Cloudflare, the third one
+    ("Control D", "https://freedns.controld.com/p1", lambda ips: bool(ips) and set(ips) == {"0.0.0.0"}))   # sources.py asks Cloudflare; Norton and SURBL are further down
 
 
 def dns_question(host):
@@ -60,6 +60,23 @@ def filtered(host, name, url, says_no):
     status, body, _ = E.look(f"{url}?dns={dns_question(host)}", headers={"Accept": "application/dns-message"}, raw=True, timeout=7)
     E.answered(status, 200)
     return says_no(dns_answer(body))
+
+
+def norton(host):
+    """True if Norton Safe Web calls it bad. Its "good" also covers sites it doesn't know, so that is never passed on."""
+    d = got("https://safeweb.norton.com/safeweb/sites/v1/details?insert=0&url=" + urllib.parse.quote(host))
+    if (d or {}).get("rating") not in ("g", "w", "b", "u", "r"):
+        raise RuntimeError("the service didn't give an answer")
+    return d["rating"] in ("b", "r")
+
+
+def surbl(domain):
+    """True if the site is on SURBL, the list that mail filters use for links in spam and phishing. It answers in the form of an address."""
+    answers = [a for a in E.dns(f"{domain}.multi.surbl.org", "A") if a.startswith("127.0.0.")]
+    codes = [int(a.rsplit(".", 1)[1]) for a in answers]
+    if 1 in codes:   # it has had enough of whoever is asking
+        raise RuntimeError("the service refused the request")
+    return any(c & (8 | 16 | 64 | 128) for c in codes)
 
 
 def filter_signal(names, asked):

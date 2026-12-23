@@ -296,7 +296,7 @@ class Links(unittest.TestCase):
             self.assertIn(who, text_of(r), host)
             self.assertEqual("bad" in levels(r), host != "phish-3.example")
         self.assertNotIn("list", text_of(self.look("shop.example")))
-        self.assertIn(7, [int(f["value"]) for f in self.look("shop.example")["facts"] if f["label"] == "Official warning lists checked"])
+        self.assertIn(9, [int(f["value"]) for f in self.look("shop.example")["facts"] if f["label"] == "Official warning lists checked"])
 
     def test_fake_companies(self):
         row = "Quick Search Url Site Name Status https://www.{}.example Aurevanta Bank Aurevanta Bank active 2026-12-21 23:34 Records 1 to 1 of 1"
