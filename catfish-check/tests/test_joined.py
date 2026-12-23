@@ -607,6 +607,33 @@ class Registers(unittest.TestCase):
         self.assertEqual(dashboard.independent([{"source": "a", "handle": "mark_w99", "site": "X"}, {"source": "b", "handle": "mark.w99", "site": "Steam"}]), ["accounts called @mark_w99 (Steam, X)"])
 
 
+class RealCache(unittest.TestCase):
+    def test_made_up_lists_stay_out_of_it(self):
+        import mock_services
+        with mock.patch.object(enrich, "CACHE", "/real/cache"), mock.patch.object(enrich, "http"), mock.patch.object(enrich, "fetch_list"), mock.patch.object(enrich, "OFFLINE"):
+            mock_services.install(enrich)
+            self.assertNotEqual(enrich.CACHE, "/real/cache")
+
+
+class Keys(unittest.TestCase):
+    RX = (r"-----BEGIN (RSA |EC |OPENSSH |DSA |PGP |)PRIVATE KEY", r"AKIA[0-9A-Z]{16}", r"sk-(ant-|proj-)?[A-Za-z0-9_\-]{20,}", r"gh[pousr]_[A-Za-z0-9]{36}", r"xox[baprs]-[A-Za-z0-9-]{10,}", r"AIza[0-9A-Za-z_\-]{35}",
+          r"(?i)(api[_-]?key|secret|token|password|passwd)\s*[:=]\s*[\"']?[A-Za-z0-9_\-/+=]{16,}")
+
+    def test_nothing_that_looks_like_a_key_in_the_code(self):
+        root = os.path.dirname(HERE)
+        for folder in (root, HERE):   # a sync or a host that guards against leaked keys would hold the file back
+            for name in sorted(os.listdir(folder)):
+                if name.endswith((".py", ".sh", ".html", ".js", ".css", ".md", ".txt")):
+                    with open(os.path.join(folder, name), encoding="utf-8") as f:
+                        text = f.read()
+                    self.assertEqual([text[:m.start()].count("\n") + 1 for rx in self.RX for m in re.finditer(rx, text)], [], name)
+
+    def test_the_address_for_disqus_comes_from_the_list(self):
+        for sites_ in ([], [{"name": "Disqus", "uri_check": "https://elsewhere.example/{account}"}]):
+            with mock_net({"list:wmn-data.json": {"sites": sites_}}), self.assertRaises(RuntimeError):
+                profiles.disqus("markw")
+
+
 class SelfCheck(unittest.TestCase):
     def test_every_site_has_a_known_account(self):
         self.assertEqual({n for n, _ in (*sources.PROFILES, *profiles.MORE)}, set(selfcheck.KNOWN))

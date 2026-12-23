@@ -746,6 +746,9 @@ def fetch_list(url):
     return body
 
 
+WHATSMYNAME = "WebBreacher/WhatsMyName/main/wmn-data.json"   # used by whatsmyname.py, and for one address in profiles.py
+
+
 def kept(name, path, tidy=None):
     """The path of a list kept on this computer, fetched again once a week. An old copy is better than none."""
     folder = os.path.join(E.CACHE, "lists")

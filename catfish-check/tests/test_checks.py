@@ -42,14 +42,14 @@ HAS_PHONE = importlib.util.find_spec("phonenumbers") is not None
 @contextlib.contextmanager
 def mock_net(routes=None):
     """The canned services, with some answers replaced, and nothing left over from other tests."""
-    before = enrich.http, enrich.CACHE, enrich.OFFLINE
+    before = enrich.http, enrich.CACHE, enrich.OFFLINE, enrich.fetch_list
     with tempfile.TemporaryDirectory() as tmp:
         mock_services.install(enrich, routes)
         enrich.CACHE = tmp
         try:
             yield
         finally:
-            enrich.http, enrich.CACHE, enrich.OFFLINE = before
+            enrich.http, enrich.CACHE, enrich.OFFLINE, enrich.fetch_list = before
 
 
 def levels(obj):

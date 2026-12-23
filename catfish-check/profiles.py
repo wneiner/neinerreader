@@ -198,8 +198,12 @@ def x_names(u):
 
 
 def disqus(u):
-    """The comment system under news sites and blogs. Old accounts, often with a place. The key is the one its own page uses."""
-    status, d, _ = sources.E.look("https://disqus.com/api/3.0/users/details?api_key=E8Uh5l5fHZ6gD8U3KycjAIAk46f68Zw7C6eW8WSjZvCLXebZ7p0r1yrYDrLilk2F&user=username:" + urllib.parse.quote(u), also=(400,))
+    """The comment system under news sites and blogs. Old accounts, often with a place. The address its own page asks is in the WhatsMyName list, which is here anyway."""
+    with open(sources.kept("whatsmyname.json", sources.WHATSMYNAME), encoding="utf-8") as f:
+        ask = next((str(s.get("uri_check")) for s in json.load(f).get("sites") or [] if s.get("name") == "Disqus"), "")
+    if not ask.startswith("https://disqus.com/api/") or "{account}" not in ask:
+        raise RuntimeError("the WhatsMyName list no longer says how to ask Disqus")
+    status, d, _ = sources.E.look(ask.replace("{account}", urllib.parse.quote(u)), also=(400,))
     if status == 400 and "does not exist" in str((d or {}).get("response")):
         return None
     sources.E.answered(status, 200)

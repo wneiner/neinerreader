@@ -22,14 +22,13 @@ from concurrent.futures import ThreadPoolExecutor
 import enrich
 import sources
 
-LIST = "WebBreacher/WhatsMyName/main/wmn-data.json"
 TIMEOUT = 12
 WORKERS = 40
 SKIP = ("xx NSFW xx", "archived")
 
 
 def sites():
-    with open(sources.kept("whatsmyname.json", LIST), encoding="utf-8") as f:
+    with open(sources.kept("whatsmyname.json", sources.WHATSMYNAME), encoding="utf-8") as f:
         data = json.load(f)
     return [s for s in data["sites"] if s.get("cat") not in SKIP and s.get("valid") is not False and str(s.get("uri_check")).startswith(("http://", "https://")) and s.get("e_string")
             and not ("/api" in s["uri_check"] and not s.get("uri_pretty"))]   # a link to raw data is no use to anyone

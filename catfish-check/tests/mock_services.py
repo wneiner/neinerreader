@@ -6,12 +6,23 @@ one of the lists that are kept on this computer.
 
 import json
 import struct
+import tempfile
 import time
 
 NOW = int(time.time())
 
 
+class Folder(str):
+    made_up = True
+
+
+KEPT = []   # the folders below, removed when Python stops
+
+
 def install(enrich, overrides=None):
+    if not getattr(enrich.CACHE, "made_up", False):   # made-up lists must never end up among the real ones on this computer
+        KEPT.append(tempfile.TemporaryDirectory())
+        enrich.CACHE = Folder(KEPT[-1].name)
     routes = {**ROUTES, **(overrides or {})}
     order = sorted(routes, key=len, reverse=True)   # the most exact address wins
     pages, lists = {k: routes[k] for k in order if not k.startswith("list:")}, {k[5:]: routes[k] for k in order if k.startswith("list:")}
@@ -189,6 +200,7 @@ ROUTES = {
     "https://www.bitcoinwhoswho.com/": (200, "<h3>BITCOIN ADDRESS REPORT</h3>", {}), "https://horizon.stellar.org/": (404, {"status": 404}, {}), "https://api.koios.rest/": (200, [], {}),
     "https://api.gopluslabs.io/api/v1/token_security/": (200, {"code": 1, "message": "OK", "result": {}}, {}),
     # round five
+    "list:wmn-data.json": {"sites": [{"name": "Disqus", "uri_check": "https://disqus.com/api/3.0/users/details?user=username:{account}", "uri_pretty": "https://disqus.com/by/{account}/", "e_code": 200, "e_string": "x"}]},
     "list:free-email-domains": ["comcast.net", "btinternet.com", "bigpond.com"],
     "https://www.bandlab.com/": (404, {"errorCode": 404}, {}), "https://apiv3.fansly.com/": (200, {"success": True, "response": []}, {}), "https://audiomack.com/": (200, '<meta property="og:title" content="Audiomack - Music platform empowering artists">', {}), "https://myspace.com/": (404, "gone", {}),
     "https://www.openstreetmap.org/": (404, "gone", {}), "https://lemmy.world/": (404, {"error": "not_found"}, {}), "https://community.fandom.com/": (200, {"query": {"users": [{"name": "X", "missing": ""}]}}, {}), "https://www.instructables.com/": (404, "gone", {}), "https://www.strava.com/": (404, "gone", {}),
@@ -220,7 +232,6 @@ ROUTES = {
     "list:addresses-darklist.json": [{"address": "0x00000000000000000000000000000000000bad01", "comment": "Fake giveaway", "date": "2024-01-01"}],
     "list:ofac-sanctioned": "0x8589427373D6D84E98730D7795D8f6f8731FDA16\n1P5ZEDWTKTFGxQjZphgWPQUpe554WKDfHQ\n",
     "list:tor-exit-nodes": "198.51.100.7\n", "list:output/vpn/": "192.0.2.0/24\n", "list:output/datacenter/": "198.18.0.0/15\n",
-    "list:wmn-data.json": {"sites": []},
     "list:": "".join(f"known-scam-{i}.example\n" for i in range(200)),
     "https://t.me/markw_rig99": (200, '<div class="tgme_page_title">x</div><meta property="og:title" content="Engr Mark W.">'
                                       '<meta property="og:description" content="Offshore engineer. God first.">'
