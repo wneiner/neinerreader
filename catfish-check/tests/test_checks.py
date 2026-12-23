@@ -131,6 +131,14 @@ class Offline(unittest.TestCase):
         self.assertIn("quantum-fx-pro.com", got["domains"])
         self.assertNotIn("honest-firm.com", got["domains"])
 
+    def test_a_scam_page_on_a_shared_site_does_not_condemn_the_site(self):
+        """Seen live: California lists multiversx.zendesk.com and a page on gumroad.com."""
+        listed = enrich.domains_in("https://fake-help.zendesk.com https://gumroad.com/l/x m.scam-site.top")
+        self.assertEqual(listed, {"fake-help.zendesk.com", "scam-site.top"})
+        with mock_net():
+            r = enrich.link_checks({"links": ["https://zendesk.com", "https://gumroad.com/l/book"]})
+        self.assertEqual([[s["level"] for s in x["signals"]] for x in r], [["info"], ["info"]])
+
     def test_company_names_are_a_hint_not_a_verdict(self):
         with mock_net():
             r = enrich.link_checks({"links": ["https://24optionforex.com/x"]})[0]
@@ -397,6 +405,10 @@ class CrossChecks(unittest.TestCase):
         self.assertEqual(idx["short_links"], ["bit.ly/abc"])
         other = dashboard.build_index({"id": "b"}, [], None, {"rows": []}, {"links": [{"domain": "bit.ly", "input": "https://bit.ly/zzz", "expanded": False}]})
         self.assertEqual(dashboard.compare_index(idx, other), [])
+
+    def test_two_people_linking_to_the_same_shop_site_are_not_connected(self):
+        e = {"links": [{"domain": "etsy.com", "input": "etsy.com/shop/a", "expanded": True}, {"domain": "patreon.com", "input": "patreon.com/b", "expanded": True}]}
+        self.assertEqual(dashboard.build_index({"id": "a"}, [], None, {"rows": []}, e)["domains"], [])
 
     def test_flat_images_never_match(self):
         flat = "0" * 64

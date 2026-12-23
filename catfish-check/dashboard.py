@@ -25,7 +25,7 @@ import sys
 from datetime import datetime, timezone
 from urllib.parse import quote, quote_plus
 
-from common import (MAJOR_SITES, country_name, country_of, km_outside, looks_like_name, name_tokens, names_match, parse_gps, plural,
+from common import (MAJOR_SITES, SHARED_SITES, country_name, country_of, km_outside, looks_like_name, name_tokens, names_match, parse_gps, plural,
                     the_country, us_state)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1013,7 +1013,7 @@ def build_index(case, images, phone, accounts, enrich=None, chat=None):
     e = enrich or {}
     h = e.get("headers") or {}
     domains = {l.get("domain") for l in e.get("links", [])
-               if l.get("domain") and l.get("expanded", True) and l["domain"] not in MAJOR_SITES and l["domain"] not in SHORTENERS}
+               if l.get("domain") and l.get("expanded", True) and l["domain"] not in MAJOR_SITES | SHARED_SITES and l["domain"] not in SHORTENERS}
     short = {l["input"].lower().split("://")[-1].rstrip("/") for l in e.get("links", []) if not l.get("expanded", True)}
     scripts = {re.sub(r"\W+", " ", s["text"].lower()).strip() for s in (chat or {}).get("scripts", [])}
     return {

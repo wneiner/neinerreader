@@ -58,6 +58,10 @@ MAJOR_SITES = {"instagram.com", "facebook.com", "fb.com", "twitter.com", "x.com"
                "zoom.us", "yahoo.com", "outlook.com", "live.com", "icloud.com", "github.com", "tinder.com", "bumble.com",
                "hinge.co", "match.com", "binance.com", "coinbase.com", "kraken.com", "crypto.com", "blockchain.com"}
 
+# Shops, forms and pages that anyone can open under one address. A scam page there says nothing about the site itself.
+SHARED_SITES = {"gumroad.com", "medium.com", "notion.so", "linktr.ee", "ko-fi.com", "patreon.com", "etsy.com", "ebay.com", "eventbrite.com", "calendly.com",
+                "typeform.com", "jotform.com", "scribd.com", "issuu.com", "tumblr.com", "steamcommunity.com", "archive.org", "trustpilot.com", "change.org", "gofundme.com"}
+
 
 def fold(s):
     """Lowercase ASCII skeleton, so José matches JOSE and Müller matches MUELLER."""

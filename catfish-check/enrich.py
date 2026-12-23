@@ -36,7 +36,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-from common import (MAJOR_SITES, clean_person_name, country_name, country_of, fold, looks_like_name, names_match, plural,
+from common import (MAJOR_SITES, SHARED_SITES, clean_person_name, country_name, country_of, fold, looks_like_name, names_match, plural,
                     us_state, the_country)
 
 UA = "Mozilla/5.0 (compatible; catfish-check/3.0; personal safety research)"
@@ -66,7 +66,8 @@ IP_LOGGERS = {"grabify.link", "iplogger.org", "iplogger.com", "iplogger.ru", "2n
               "gamingfun.me", "catsnthing.com", "catsnthings.fun", "curiouscat.club", "joinmy.site",
               "fortnitechat.site", "fortnight.space", "stopify.co", "leancoding.co", "screenshare.host"}
 # Hosts where each customer gets a subdomain, so the subdomain is the "site".
-HOSTED = {"blogspot.com", "wordpress.com", "wixsite.com", "weebly.com", "github.io", "netlify.app", "vercel.app",
+HOSTED = {"zendesk.com", "freshdesk.com", "intercom.help", "gitbook.io", "notion.site", "substack.com", "bigcartel.com", "square.site", "teachable.com",
+          "blogspot.com", "wordpress.com", "wixsite.com", "weebly.com", "github.io", "netlify.app", "vercel.app",
           "web.app", "firebaseapp.com", "pages.dev", "herokuapp.com", "godaddysites.com", "square.site", "carrd.co",
           "webflow.io", "myshopify.com", "sites.google.com", "notion.site", "glitch.me", "repl.co", "onrender.com"}
 SECOND_LEVEL = {"co", "com", "net", "org", "ac", "gov", "edu", "or", "ne", "go", "gob", "mil", "nom", "sch", "ltd", "plc"}
@@ -850,7 +851,7 @@ def _cells(html):
 
 def domains_in(text):
     found = {registrable(h.lower().removeprefix("www.")) for h in re.findall(r"\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b", text, re.I)}
-    return {d for d in found if d not in MAJOR_SITES and not d.endswith((".gov", ".mil"))}
+    return {d for d in found if d not in MAJOR_SITES and d not in SHARED_SITES and d not in HOSTED and not d.endswith((".gov", ".mil"))}
 
 
 def company_key(name):
@@ -954,6 +955,9 @@ def link_checks(case, extra=()):
             return r
         if domain in MAJOR_SITES:
             r["signals"].append(sig("info", f"{domain} is a well-known site. The page on it could still be anything"))
+            return r
+        if domain in SHARED_SITES or domain in HOSTED:
+            r["signals"].append(sig("info", f"Anyone can open a page on {domain}, so the site being genuine says nothing about this page"))
             return r
         r["links"] = [{"label": "urlscan.io", "url": "https://urlscan.io/search/#" + urllib.parse.quote("page.domain:" + domain)},
                       {"label": "VirusTotal", "url": "https://www.virustotal.com/gui/domain/" + domain},
