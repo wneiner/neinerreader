@@ -257,6 +257,10 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 - The scam lists were run against the 100,000 most-visited sites in December 2026: none came up as
   serious, and two as a same-name hint. A page on a site anyone can post to, like Etsy or Zendesk,
   never counts against the site itself.
+- Some sites say yes to any username. About once a week the tool also searches for a nonsense one, and
+  leaves out every site that claims to have it. They're listed under the results.
+- A site that refuses to answer ("forbidden", "too many requests") counts as not checked, never as an
+  account found or missing.
 - Any name, number or account the checks turn up may belong to an unrelated person or a victim
   of the same scammer. The dashboard says so wherever one appears, and lookups about real people
   sit in a collapsed section with a warning.
@@ -267,7 +271,7 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 python3 -m unittest discover -s tests
 ```
 
-115 tests cover the offline logic directly, every online service through canned responses in
+118 tests cover the offline logic directly, every online service through canned responses in
 `tests/mock_services.py`, and regression cases for false positives (innocent chat messages,
 accented names, foreign phone numbers, common job titles). They don't prove the live services still answer in that format.
 

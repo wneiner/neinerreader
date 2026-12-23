@@ -91,6 +91,9 @@ def report(case_dir):
         for kind in kinds:
             c = coverage(results, tool, kind)
             if c:
+                fooled = load(os.path.join(results, tool, "decoy.json"))
+                if isinstance(fooled, dict) and isinstance(fooled.get("sites"), list):
+                    text += f"; {len(fooled['sites'])} sites say yes to any name"
                 text += f"; {kind + ' ' if len(kinds) > 1 else ''}answered {c['answered']}{'%' if c.get('percent') else ' of ' + str(c['total'])}"
         lines.append(text)
     enrich = load(os.path.join(results, "enrich.json")) or {}

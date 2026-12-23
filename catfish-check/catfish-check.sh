@@ -347,6 +347,22 @@ run_sherlock() {
   "${cmd[@]}" --local
 }
 
+run_maigret() { maigret "$1" -J simple --folderoutput "$2" --no-progressbar --no-recursion --timeout 15; }
+
+# Some sites say "yes" to any username. A nonsense one nobody can have shows which, about once a week.
+DECOY_DAYS=7
+decoy_scan() { # TOOL. Writes decoy.json if any site answered.
+  local tool="$1" dir="$TOOLS_HOME/decoy/$1" name
+  name="$(python3 -c 'import random; print("".join(random.SystemRandom().choice("bcdfghjkmnpqrstvwxz") for _ in range(11)))')" || return 1
+  rm -rf -- "$dir"; mkdir -p "$dir"
+  "run_$tool" "$name" "$dir" >"$dir/$name.log" 2>&1
+  "$(report_python)" "$SCRIPT_DIR/dashboard.py" --always-yes "$TOOLS_HOME/decoy" "$tool" "$name" >"$dir/decoy.tmp" 2>/dev/null || return 1
+  mv "$dir/decoy.tmp" "$dir/decoy.json"
+  # Mostly blocked: use what it did learn, but look again next time instead of in a week.
+  (( $(answered "$TOOLS_HOME/decoy" "$tool" "$name") > 0 )) || touch -d "30 days ago" "$dir/decoy.json"
+}
+decoy_fresh() { [[ -n "$(find "$TOOLS_HOME/decoy/$1/decoy.json" -mtime "-$DECOY_DAYS" 2>/dev/null)" ]]; }
+
 # scan_handles TOOL LABEL MINUTES HANDLE...  Uses R, refresh, skipped and done_steps from cmd_run.
 scan_handles() {
   local tool="$1" label="$2" mins="$3" u i=0 errs=0 blocked=0 t0; shift 3
@@ -355,21 +371,29 @@ scan_handles() {
     skipped+=("$label isn't installed; run setup"); log_run "$tool" skipped 0 "not installed"; return
   fi
   mkdir -p "$dir"; touch "$dir/.handles"
+  decoy_fresh "$tool" && cp "$TOOLS_HOME/decoy/$tool/decoy.json" "$dir/decoy.json"
   (( refresh )) && : >"$dir/.handles"
   for u in "$@"; do grep -qxF -- "$u" "$dir/.handles" || todo+=("$u"); done
   if (( ! ${#todo[@]} )); then ok "$label: nothing new to scan, reusing earlier results (--refresh redoes them)"; return; fi
   info "$label: checking ${#todo[@]} handle(s). About $(( ${#todo[@]} * mins )) minutes."
   t0=$(date +%s)
+  local decoy=""
+  if ! decoy_fresh "$tool"; then decoy_scan "$tool" 9>&- & decoy=$!; fi   # alongside the first handle, so it costs little time
   for u in "${todo[@]}"; do
     ((i++))
     rm -f "$dir/$u.csv" "$dir/report_${u}_simple.json"; : >"$dir/$u.log"
     if [[ $tool == sherlock ]]; then
       run_step "$label $i/${#todo[@]} @$u" "$dir/$u.log" run_sherlock "$u" "$dir"
     else
-      run_step "$label $i/${#todo[@]} @$u" "$dir/$u.log" maigret "$u" -J simple --folderoutput "$dir" --no-progressbar --no-recursion --timeout 15
+      run_step "$label $i/${#todo[@]} @$u" "$dir/$u.log" run_maigret "$u" "$dir"
     fi
     if (( STEP_RC != 0 )); then ((errs++)); elif (( $(answered "$R" "$tool" "$u") > 0 )); then printf '%s\n' "$u" >>"$dir/.handles"; else ((blocked++)); fi
   done
+  if [[ -n "$decoy" ]]; then
+    kill -0 "$decoy" 2>/dev/null && run_step "Finding sites that say yes to any name" "$dir/decoy.log" tail --pid="$decoy" -f /dev/null
+    wait "$decoy" && cp "$TOOLS_HOME/decoy/$tool/decoy.json" "$dir/decoy.json"
+    rm -f "$dir/decoy.log"
+  fi
   log_run "$tool" "$( (( errs + blocked )) && echo error || echo ok)" "$(( $(date +%s) - t0 ))" "${#todo[@]} handle(s), $errs failed, $blocked blocked"
   (( errs )) && skipped+=("$label failed for $errs handle(s); details in results/$tool. It will be tried again next time")
   (( blocked )) && skipped+=("$label was blocked by most sites for $blocked handle(s). It will be tried again next time")

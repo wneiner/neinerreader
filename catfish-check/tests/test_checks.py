@@ -884,6 +884,23 @@ class ProblemReport(unittest.TestCase):
             self.assertIn("No run log", problem_report.report(tmp))
 
 
+class Refusals(unittest.TestCase):
+    def test_a_site_that_refuses_is_neither_yes_nor_no(self):
+        """Seen live: GitLab said 429 (too many requests) and Sherlock reported an account."""
+        for exists, code, want in (("Claimed", "429", "unknown"), ("Available", "403", "unknown"), ("Available", "503", "unknown"), ("Claimed", "404", "unknown"),
+                                   ("Claimed", "200", "claimed"), ("Available", "404", "available"), ("Available", "302", "available"), ("Claimed", "", "claimed"), ("Illegal", "", "illegal")):
+            self.assertEqual(dashboard.sherlock_state({"exists": exists, "http_status": code}), want, (exists, code))
+
+    def test_rate_limited_sites_do_not_become_accounts(self):
+        with tempfile.TemporaryDirectory() as r:
+            os.makedirs(os.path.join(r, "sherlock"))
+            with open(os.path.join(r, "sherlock", "bob.csv"), "w") as f:
+                f.write("username,name,url_main,url_user,exists,http_status,response_time_s\nbob,GitLab,x,https://gitlab.com/bob,Claimed,429,1\nbob,Y,x,https://y.example/bob,Claimed,200,1\n")
+            acc = dashboard.build_accounts(r, {"usernames": ["bob"]})
+        self.assertEqual([x["site"] for x in acc["rows"]], ["Y"])
+        self.assertEqual(acc["coverage"]["sherlock"], {"answered": 1, "total": 2})
+
+
 class LiveSurprises(unittest.TestCase):
     """Answers seen from the real services that the made-up ones got wrong."""
 
@@ -1148,6 +1165,22 @@ class Script(unittest.TestCase):
             page = f.read()
         self.assertIn("https://gitlab.com/bob", page)
         self.assertIn("only 1 of 3 site checks got an answer", page)
+
+    def test_sites_that_say_yes_to_any_name_are_left_out(self):
+        bin_dir = os.path.join(self.tmp.name, ".local", "bin")
+        os.makedirs(bin_dir)
+        with open(os.path.join(bin_dir, "sherlock"), "w") as f:   # GitLab knows only bob, Apple Developer says yes to everyone
+            f.write('#!/bin/bash\nu=$1; echo x >>"$HOME/runs"; { echo "username,name,url_main,url_user,exists,http_status,response_time_s"\n'
+                    'echo "$u,Apple Developer,https://a.example/,https://a.example/$u,Claimed,200,1"\n'
+                    '[[ $u == bob ]] && s=Claimed || s=Available; echo "$u,GitLab,https://gitlab.com/,https://gitlab.com/$u,$s,200,1"; } >"$5/$u.csv"\n')
+        os.chmod(os.path.join(bin_dir, "sherlock"), 0o755)
+        for name in ("x", "y"):   # the second case reuses what the first one learned
+            self.sh("run", name, "--username", "bob", "--offline", "--quick", "--no-open")
+            acc = dashboard.build_accounts(os.path.join(self.home, name, "results"), {"usernames": ["bob"]})
+            self.assertEqual([r["site"] for r in acc["rows"]], ["GitLab"], name)
+            self.assertEqual([d["site"] for d in acc["doubtful"]], ["Apple Developer"], name)
+        with open(os.path.join(self.tmp.name, "runs")) as f:
+            self.assertEqual(len(f.readlines()), 3)
 
     def test_a_tool_that_no_longer_starts_is_reported(self):
         bin_dir = os.path.join(self.tmp.name, ".local", "bin")   # first on the script's PATH

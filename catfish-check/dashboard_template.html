@@ -642,6 +642,13 @@ const DATA = /*__CATFISH_DATA__*/null;
 
   // ---------- accounts
   const TOOL_TIP = "A tool that checks many websites for an account with this username";
+  function leftOut() {
+    const list = acc.doubtful || [];
+    return list.length ? el("details", { class: "more no-print", style: "margin-top:10px" },
+      el("summary", { text: "Left out: " + plural(list.length, "result") + " from sites that say yes to any name" }),
+      el("p", { class: "hint", style: "margin:6px 0", text: "The tool also searched for a nonsense username nobody has. These sites claimed to have it, so their answer means nothing either way." }),
+      el("ul", { class: "plain" }, list.map((d) => el("li", null, extLink(d.url, d.site), el("span", { class: "hint", text: " @" + d.username }))))) : null;
+  }
   function renderAccounts() {
     const box = $("accounts");
     const ran = acc.ran || {};
@@ -650,6 +657,7 @@ const DATA = /*__CATFISH_DATA__*/null;
       box.append(handles.length
         ? empty(ranAny && acc.reach !== "ok" ? (acc.reach === "blocked" ? "This couldn't be checked. " : "No accounts found, but this isn't a clear result. ") + reachNote(acc) + " Sites often block these tools; try again later." : ranAny ? "No public accounts found for " + (handles.length === 1 ? "this handle" : "these handles") + ". Scammers often use fresh handles, and so do private people." : "The username search didn't finish. Open the run log at the bottom of the page to see why.")
         : empty("No username yet. Add their handle from the app or from Instagram, Snapchat or Telegram.", D.command + " --username theirhandle", { case: C.id, at: "usernames" }));
+      box.append(leftOut() || "");
       return;
     }
     let handle = "";
@@ -676,6 +684,7 @@ const DATA = /*__CATFISH_DATA__*/null;
       el("thead", null, el("tr", null, el("th", { scope: "col" }, el("span", { class: "sr", text: "Starred" })), el("th", { scope: "col", text: "Site" }),
         showHandle ? el("th", { scope: "col", text: "Handle" }) : null, el("th", { scope: "col", text: "Profile" }), el("th", { scope: "col", text: "Found by" }))), tbody)));
     box.append(el("p", { class: "hint", style: "margin:10px 0 0", text: "A matching handle alone proves little: many people share usernames. Stars are your own bookmarks for accounts that look like the same person (same photos, bio or location). They don't change the score." }));
+    box.append(leftOut() || "");
 
     // Rows are built once and shown or hidden, so filtering 300+ rows stays instant.
     const rows = acc.rows.map((r) => {

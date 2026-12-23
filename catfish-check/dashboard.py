@@ -353,6 +353,18 @@ def _csv_rows(pattern):
             yield from csv.DictReader(f)
 
 
+def sherlock_state(row):
+    """claimed, available, illegal or unknown. Sherlock reads some refusals ("403 forbidden", "429 too many requests", server
+    errors) as yes or no, depending on the site. A refusal is no answer."""
+    state = (row.get("exists") or "").strip().lower()
+    code = str(row.get("http_status") or "").strip()
+    if code.isdigit() and state in ("claimed", "available"):
+        code = int(code)
+        if code in (401, 403, 407, 408, 429) or code >= 500 or (state == "claimed" and code >= 400):
+            return "unknown"
+    return state
+
+
 def holehe_is_for(path, address):
     """Holehe names its file holehe_<time>_<email>_results.csv. A file for an earlier address must not describe this one."""
     return not address or f"_{address.lower()}_results" in os.path.basename(path).lower()
@@ -362,7 +374,7 @@ def coverage(results, tool, kind="", address="", handle=""):
     """How many site checks a tool got an answer to, as {answered, total}, or None if it left no results.
     Sites block these tools all the time, and a blocked check must never read as "nothing found"."""
     if tool == "sherlock":
-        states = [(r.get("exists") or "").strip().lower() for r in _csv_rows(os.path.join(results, "sherlock", (glob.escape(handle) or "*") + ".csv"))]
+        states = [sherlock_state(r) for r in _csv_rows(os.path.join(results, "sherlock", (glob.escape(handle) or "*") + ".csv"))]
         states = [s for s in states if s != "illegal"]   # the site doesn't allow such a username, so there is nothing to check
         answered = sum(1 for s in states if s in ("claimed", "available"))
         return {"answered": answered, "total": len(states)} if states else None
@@ -427,8 +439,18 @@ def unchecked(accounts, email, enrich):
     return out
 
 
+def always_yes(results, tool, name):
+    """Sites that claimed to have a nonsense username, so their "yes" means nothing."""
+    if tool == "sherlock":
+        sites = [r.get("name") for r in _csv_rows(os.path.join(results, "sherlock", glob.escape(name) + ".csv")) if sherlock_state(r) == "claimed"]
+    else:
+        sites = list(load_json(os.path.join(results, "maigret", f"report_{name}_simple.json"), {}) or {})
+    return sorted({s for s in sites if s})
+
+
 def build_accounts(results, case):
-    accounts = {}
+    accounts, doubtful = {}, {}
+    fooled = {t.title(): set((load_json(os.path.join(results, t, "decoy.json"), {}) or {}).get("sites") or []) for t in ("sherlock", "maigret")}
     handles = case_usernames(case) + [v for v in case.get("variants", []) if v not in case_usernames(case)]
     current = {h.lower() for h in handles}
 
@@ -436,6 +458,9 @@ def build_accounts(results, case):
         if not url or username.lower() not in current:  # results for a handle since removed from the case
             return
         key = url.rstrip("/").lower()
+        if site in fooled.get(source, ()):
+            doubtful.setdefault(key, {"site": site, "url": url, "username": username})
+            return
         a = accounts.setdefault(key, {"site": site, "url": url, "username": username,
                                       "sources": [], "tags": []})
         if source not in a["sources"]:
@@ -450,7 +475,7 @@ def build_accounts(results, case):
         fallback = os.path.splitext(os.path.basename(path))[0]
         with open(path, newline="", encoding="utf-8", errors="replace") as f:
             for row in csv.DictReader(f):
-                if (row.get("exists") or "").strip().lower() == "claimed":
+                if sherlock_state(row) == "claimed":
                     add(row.get("name") or "", row.get("url_user") or "", "Sherlock",
                         row.get("username") or fallback)
 
@@ -478,7 +503,8 @@ def build_accounts(results, case):
     counts = {h: sum(1 for r in rows if r["username"].lower() == h.lower()) for h in handles}
     cov = {t: c for t in ("sherlock", "maigret", "socialscan") if (c := coverage(results, t, "username"))}
     ran["socialscan"] = "socialscan" in cov
-    return {"ran": ran, "rows": rows, "coverage": cov, "reach": combine(cov.values()),
+    left_out = sorted((d for k, d in doubtful.items() if k not in accounts), key=lambda d: (d["site"].lower(), d["username"].lower()))
+    return {"ran": ran, "rows": rows, "doubtful": left_out, "coverage": cov, "reach": combine(cov.values()),
             "handles": [{"name": h, "variant": h in case.get("variants", []), "hits": counts[h]}
                         for h in handles]}
 
@@ -1382,6 +1408,12 @@ def main():
         c = coverage(args[1], args[2], "email" if args[2] == "holehe" else "username",
                      handle=args[3] if len(args) == 4 else "")
         print(c["answered"] if c and combine([c]) != "blocked" else 0)
+        return
+    if len(args) == 4 and args[0] == "--always-yes":
+        c = coverage(args[1], args[2], "username", handle=args[3])
+        if not c or not c["answered"]:
+            sys.exit(1)
+        print(json.dumps({"sites": always_yes(args[1], args[2], args[3])}))
         return
     if len(args) != 1:
         sys.exit(__doc__)
