@@ -74,7 +74,8 @@ class PhotoFiles(unittest.TestCase):
         return images, dashboard.cross_checks({"location": location}, {}, None, None, images)
 
     def test_photo_clocks_and_many_cameras(self):
-        two = [{"DateTimeOriginal": "2025:06:14 18:22:05", "OffsetTimeOriginal": "+08:00"}] * 2
+        year = datetime.now().year - (datetime.now().month < 7)   # last summer
+        two = [{"DateTimeOriginal": f"{year}:06:14 18:22:05", "OffsetTimeOriginal": "+08:00"}] * 2
         _, out = self.case(*two)
         self.assertEqual([(c["tag"], c["level"]) for c in out], [("hours", "warn")])
         self.assertIn("UTC+8", out[0]["text"])
@@ -296,7 +297,7 @@ class Links(unittest.TestCase):
             self.assertIn(who, text_of(r), host)
             self.assertEqual("bad" in levels(r), host != "phish-3.example")
         self.assertNotIn("list", text_of(self.look("shop.example")))
-        self.assertIn(9, [int(f["value"]) for f in self.look("shop.example")["facts"] if f["label"] == "Official warning lists checked"])
+        self.assertIn(12, [int(f["value"]) for f in self.look("shop.example")["facts"] if f["label"] == "Official warning lists checked"])
 
     def test_fake_companies(self):
         row = "Quick Search Url Site Name Status https://www.{}.example Aurevanta Bank Aurevanta Bank active 2026-12-21 23:34 Records 1 to 1 of 1"

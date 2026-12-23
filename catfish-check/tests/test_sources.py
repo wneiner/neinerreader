@@ -119,8 +119,22 @@ ACCOUNTS.update({
     "TradingView": {"https://www.tradingview.com/": page('{"date_joined":1262304000,"last_login":1790000000,"ideas_total":3}')},
     "Farcaster": {"https://api.warpcast.com/": page({"result": {"user": {"fid": 3, "username": "markw", "displayName": "Mark Webb", "pfp": {"url": "https://i.example/x.png"}, "profile": {"bio": {"text": "Hiker"}, "location": {"description": "Leeds"}}, "connectedAccounts": [{"platform": "x", "username": "mw"}]}, "extras": {"ethWallets": ["0x1"]}}})},
 })
-NO_NAME = {"WordPress", "Imgur", "DeviantArt", "osu!", "TradingView", "Hacker News", "Reddit archive", "Speedrun", "Twitch", "DateInAsia", "Kick", "Earlier X names"}
-NO_DATE = {"Tumblr", "Untappd", "Farcaster", "InterPals", "DateInAsia", "Threads", "Letterboxd", "Clubhouse", "Spotify", "GitLab", "Earlier X names", "Gravatar", "SoundCloud", "about.me", "Calendly", "eToro", "Vivino", "Pinterest", "PayPal.Me"}   # these don't say when the account was made
+ACCOUNTS.update({
+    "BandLab": {"https://www.bandlab.com/": page({"username": "markw", "name": "Mark Webb", "createdOn": "2016-10-06T23:08:28Z", "place": {"name": "Leeds, UK"}, "about": "Hiker", "picture": {"isDefault": False, "url": "https://images.cdn.bandlab.com/x/"}, "links": {}})},
+    "Fansly": {"https://apiv3.fansly.com/": page({"success": True, "response": [{"id": "1", "username": "MarkW", "displayName": "Mark Webb", "about": "ig: mw", "location": "Leeds", "followCount": 3, "lastSeenAt": 1798046897000, "profileSocials": []}]})},
+    "Audiomack": {"https://audiomack.com/": page('<meta property="og:title" content="Mark Webb - Listen Free on Audiomack"><script type="application/ld+json">{"@type":"MusicGroup","name":"Mark Webb","location":{"@type":"Place","name":"Leeds, UK"},"sameAs":["https://x.com/mw"]}</script>'
+        '<script>\\"created\\":\\"1535589213\\" \\"created\\":\\"1551462027\\"</script><span>Member Since:</span><span class="v"> <!-- -->Mar &#x27;19</span>')},
+    "Myspace": {"https://myspace.com/": page('<title>Mark Webb (markw) on Myspace</title><div class="location_white location " data-display-text="Leeds, UK"></div><div id="aboutMe" class=""><div class="" data-x="1"> Hiker </div></div><meta property="og:image" content="https://content.myspacecdn.com/x.jpg">')},
+    "OpenStreetMap": {"https://www.openstreetmap.org/": page("<title>markw | OpenStreetMap</title><dt>Mapper since:</dt> <dd class='x'>August 24, 2008</dd>"),
+        "https://api.openstreetmap.org/": page({"changesets": [{"min_lat": 53.8, "max_lat": 53.81, "min_lon": -1.55, "max_lon": -1.54, "created_at": "2026-12-01T10:00:00Z"}] * 6 + [{"min_lat": -80, "max_lat": 80, "min_lon": -170, "max_lon": 170}]}),
+        "https://nominatim.openstreetmap.org/reverse": page({"address": {"city": "Leeds", "country": "United Kingdom", "country_code": "gb"}})},
+    "Lemmy": {"https://lemmy.world/": page({"person_view": {"person": {"name": "markw", "display_name": "Mark Webb", "published": "2023-06-01T07:01:45.388375Z", "bio": "Hiker"}}})},
+    "Fandom": {"https://community.fandom.com/": page({"query": {"users": [{"userid": 8, "name": "Markw", "editcount": 12, "registration": "2012-09-01T23:24:42Z"}]}}), "https://services.fandom.com/": page({"users": {"8": {"name": "Mark Webb", "location": "Leeds, UK", "occupation": "Welder", "twitter": "mw"}}})},
+    "Instructables": {"https://www.instructables.com/": page('<meta property="og:title" content="markw"/><meta property="og:description" content="Hiker"/><script>{"socialHandles":[{"handle":"mw","title":"Instagram"}],"location":"Leeds, UK","followersCount":1}</script>')},
+    "Strava": {"https://www.strava.com/": page('<script id="__NEXT_DATA__">{"props":{"pageProps":{"athlete":{"id":"3002368","firstName":"mark","lastName":"webb","profileImageUrl":"https://d.example/large.png","hasDefaultProfileImage":true,"badge":{"badgeType":"Free"},"location":{"city":"Leeds","country":"United Kingdom"}},"x":1}}}</script>')},
+})
+NO_NAME = {"OpenStreetMap", "Instructables", "WordPress", "Imgur", "DeviantArt", "osu!", "TradingView", "Hacker News", "Reddit archive", "Speedrun", "Twitch", "DateInAsia", "Kick", "Earlier X names"}
+NO_DATE = {"Fansly", "Myspace", "Instructables", "Strava", "Tumblr", "Untappd", "Farcaster", "InterPals", "DateInAsia", "Threads", "Letterboxd", "Clubhouse", "Spotify", "GitLab", "Earlier X names", "Gravatar", "SoundCloud", "about.me", "Calendly", "eToro", "Vivino", "Pinterest", "PayPal.Me"}   # these don't say when the account was made
 
 
 class Profiles(unittest.TestCase):
@@ -555,7 +569,8 @@ class Report(unittest.TestCase):
             case = {"name": "Mark Webb", "usernames": ["markw"], "email": "mark@proton.me", "phone": "+14155550132", "region": "US", "links": ["https://shop.example"], "employer": "Acme Widgets",
                     "wallets": ["0x742d35Cc6634C0532925a3b844Bc454e4438f44e", "TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE", "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", "EQCD39VS5jcptHL8vMjEXrzGaRcCVYto7HUn4bpAOg8xqB2N"]}
             case["wallets"] += ["GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN", "addr1vpu5vlrf4xkxv2qpwngf6cjhtw542ayty80v8dyr49rf5eg0yu80w", "DH5yaieqoZN36fDVciNyRueRGvGLR3mr7L"]
-            enrich.iban_checks(case, {"routings": ["061120000"], "swifts": ["DEUTDEFF500"], "sortcodes": ["04-00-04"]})
+            case["wallets"].append("9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM")
+            enrich.iban_checks(case, {"ifscs": ["SBIN0000001"], "routings": ["061120000"], "swifts": ["DEUTDEFF500"], "sortcodes": ["04-00-04"]})
             enrich.story_checks(dict(case, occupation="engineer", location="Houston, TX", records=True), ships=[{"value": "Ever Given", "n": 1}])
             enrich.email_checks(case, d), enrich.phone_checks(case), enrich.profile_checks(case, d), enrich.link_checks(case), enrich.wallet_checks(case), enrich.wayback_checks(dict(case, profile_url="https://x.com/markw"), [])
             for job, place in (("doctor", "Denver, CO"), ("lawyer", "New York, NY"), ("stock broker", "Miami, FL"), ("professor", "Leeds, UK")):

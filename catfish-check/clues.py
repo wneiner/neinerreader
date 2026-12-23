@@ -12,6 +12,7 @@ import base64
 import binascii
 import hashlib
 import os
+import math
 import re
 import unicodedata
 from collections import Counter
@@ -166,7 +167,7 @@ NOT_NAMES = {"dear", "love", "angel", "honey", "sunday", "monday", "god", "joy",
 FULL_WIDTH = re.compile(r"[，。！？：；（）「」、～]")
 BRITISH = re.compile(r"\b(colou?r|favou?rite|neighbou?rs?|behaviou?r|humou?r|honou?r|mum|mummy|centre|theatre|programme|realis(?:e|ed|ing)|organis(?:e|ed|ing|ation)|apologis(?:e|ed)|recognis(?:e|ed)|cheque|tyres?|grey|jewellery|pyjamas|petrol|lorry|flatmate|whilst)\b", re.I)
 AMERICAN_TOO = {"color", "favorite", "neighbor", "neighbors", "behavior", "humor", "honor", "theatre", "grey", "centre"}
-AGE = re.compile(r"\bi(?:'?m| am| just turned| turned| will be| turn)\s+(?:now |only |already )?(\d{2})(?:\s*(?:years?(?: old)?|yrs?(?: old)?|y/?o)\b|\s*(?:now|this year|next (?:month|week|year)|and (?:single|divorced|widowed|never))\b|\s*[.!,]|\s*$)", re.I)
+AGE = re.compile(r"(?<!when )(?<!after )(?<!since )(?<!before )\bi(?:'?m| am| just turned| turned| will be| turn)\s+(?:now |only |already )?(\d{2})(?:\s*(?:years?(?: old)?|yrs?(?: old)?|y/?o)\b|\s*(?:now|this year|next (?:month|week|year)|and (?:single|divorced|widowed|never))\b|\s*[.!,]|\s*$)", re.I)
 BORN = re.compile(r"\bi was born (?:in|on)\b[^.\n]{0,24}\b(19[3-9]\d|200[0-8])\b", re.I)
 TOLD = (   # (what it is about, pattern)
     ("Age", AGE.pattern + "|" + BORN.pattern),
@@ -186,6 +187,10 @@ OPPOSITES = (   # things that can't both be true of the same person
 )
 WEATHER = (("snow", r"\b(?:it'?s|it is|still|been|we have|so much|heavy) (?:snowing|snow)\b(?! ?white)"), ("rain", r"\b(?:it'?s|it is|still|been) (?:raining|pouring)\b|\bheavy rain (?:here|today|now)\b|\brainy (?:day|here|today)\b"),
            ("hot", r"\b(?:it'?s|it is) (?:so |very |really |too )?(?:hot|boiling)(?: here| today| outside| out| now)\b"), ("cold", r"\b(?:it'?s|it is) (?:so |very |really |too )?(?:cold|freezing)(?: here| today| outside| out| now)\b"))
+SUN = (("sunset", r"\b(?:watching|enjoying|look at|such a beautiful|beautiful|lovely) (?:the |this |a )?sunset\b|\bthe sun is (?:just |already )?(?:setting|going down)\b"), ("sunrise", r"\b(?:watching|enjoying|beautiful|lovely) (?:the |this |a )?sunrise\b|\bthe sun is (?:just |already )?(?:rising|coming up)\b"),
+       ("dark", r"\bit'?s already (?:so |very |pitch )?dark(?: here| outside| out)?\b|\bit'?s (?:pitch )?dark outside\b"), ("bright", r"\bthe sun is (?:shining|out)\b(?! (?:in|on|when|for|from) (?:my|your|me|you|us|we))"))
+HOLIDAY = re.compile(r"\b(?:today|it)(?:'s| is) (?:a |our )?(?:public|national|bank) holiday\b|\b(?:public|national|bank) holiday (?:here )?today\b|\btoday is (?:a )?holiday (?:here|in my country)\b", re.I)
+NOT_THIS_MOMENT = re.compile(r"\b(?:earlier|this morning|later|could|would|should|let'?s|we go|after|tonight we|miss|remember|love (?:to|watching)|want to|wish|imagine|with you|you sent|on my|my favou?rite|pictures?|photos?|videos?|song|movie|cinema|theat(?:er|re)|room|tunnel|storm|rain\w*|cloud\w*|heart|soul|life|we had|had|was|when we|one day|someday)\b", re.I)
 # A house number, a street and what follows it, as people write them in the US, the UK, Canada and Australia.
 STREET = re.compile(r"\b\d{1,6}[A-Za-z]? (?:[NSEW]\.? |North |South |East |West )?(?:[A-Z0-9][\w.'-]*\.? ){1,4}(?:Street|St|Avenue|Ave|Road|Rd|Drive|Dr|Lane|Ln|Boulevard|Blvd|Court|Ct|Way|Place|Pl|Terrace|Parkway|Pkwy|Highway|Hwy|Circle|Cir)\b\.?[^\n!?]{0,60}")
 NOT_NOW = re.compile(r"\b(?:yesterday|tomorrow|last (?:night|week|year)|when i|used to|will be|going to|if it|your (?:side|end|place|city)|there\?|is it)\b|\?", re.I)
@@ -195,7 +200,9 @@ NOT_NOW = re.compile(r"\b(?:yesterday|tomorrow|last (?:night|week|year)|when i|u
 
 CARGO = re.compile(r"\b(parcel|package|track\w*|ship\w*|deliver\w*|courier|consignment|customs|box|mail(?:ed)?|sent you)\b", re.I)
 UPS, POST, USPS = re.compile(r"\b1Z[0-9A-Z]{16}\b", re.I), re.compile(r"\b([A-Z]{2})(\d{8})(\d)([A-Z]{2})\b"), re.compile(r"(?<!\d)9[1-5]\d{2}(?:[ -]?\d{4}){4}[ -]?\d{2}(?!\d)")
-FLIGHT = re.compile(r"\b([A-Z]{2}|[A-Z]\d|\d[A-Z])[ -]?(\d{2,4})\b")
+AIRLINES = set("AA DL UA WN B6 AS NK F9 HA G4 SY MX AC WS PD TS F8 AM Y4 VB CM AV LA AR G3 AD JA BA VS LH AF KL EI IB VY UX I2 TP AZ LX OS SN SK AY DY D8 FR U2 W6 W9 LS BY X3 DE EW LO OK RO BT PS SU S7 U6 TK PC XQ JU OU A3 LG FI WK HV TO"
+               " EK QR EY FZ G9 WY GF KU SV XY RJ ME LY IZ MS AT TU AH ET KQ SA FA WB TC DT W3 P4 QI AW VK AI IX 6E SG QP UK PK PA PF UL BG BS 8M SQ TR CX UO HX KA MH AK D7 OD TG FD PG VZ VN VJ QH GA QZ ID JT PR 5J Z2 CA MU CZ HU ZH MF 3U 9C HO FM CI BR IT JL NH MM GK KE OZ 7C LJ TW BX ZE QF VA JQ NZ FJ SB PX MK MD UU HM".split())
+FLIGHT = re.compile(r"\b([A-Z]{2}|[A-Z]\d|\d[A-Z])[ -]?(\d{2,4})\b(?!\s?(?:st|nd|rd|th|[ap]\.?m|%|min|hour|hrs?|days?|weeks?|months?|years?|km|miles|usd|dollars|euros?|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b|\s?(?:january|february|march|april|june|july|august|september|october|november|december)\b)", re.I)
 FLYING = re.compile(r"\b(flight|fly(?:ing)?|boarding|plane|airport|gate|landed|landing|departure|layover)\b", re.I)
 
 
@@ -230,17 +237,41 @@ def parcels(theirs):
     return out[:4]
 
 
-SHIP = re.compile(r"\b(?:M/?V|M/T|MSC(?! (?:Cruise|Shipping|Mediterranean|Degree|Student|Program))|vessel(?: is)?(?: called| named)?|ship(?: is)?(?: called| named)|tanker(?: called| named)?|rig(?: is)?(?: called| named))\s+[\"'“]?((?:[A-Z][A-Za-z0-9'-]+)(?: [A-Z][A-Za-z0-9'-]+){0,3})")
+# "vessel" alone is not enough: "the vessel I'll join" and "I joined the vessel Monday" name nothing.
+SHIP = re.compile(r"\b(?:(?:M/?V|M/T)\s+(?!Agusta)|(?:vessel|ship|tanker|boat|rig|(?:oil|gas|drilling|production) platform)(?:'s name)?(?: is)?(?: called| named)\s+|(?:aboard|on board|on) the (?:M/?V|vessel|ship|tanker)\s+)[\"'“]?((?:[A-Z][A-Za-z0-9-]+)(?: [A-Z][A-Za-z0-9-]+){0,3})")
+MSC = re.compile(r"\b(MSC(?: [A-Z][A-Za-z-]+){1,2})\b")
+AT_SEA = re.compile(r"\b(?:vessel|ship|container|captain|crew|sail\w*|on board|aboard|port|deck|voyage)\b", re.I)
 
 
 def ships(theirs, stamp):
     """Ships and rigs they named, for enrich.py to look up."""
     found = {}
     for i, m in theirs:
-        for name in SHIP.findall(m["text"][:3000]):
-            if len(name) >= 4 and name.lower() not in ("captain", "company", "there", "here"):
+        text = m["text"][:3000]
+        line = [n for n in MSC.findall(text) if n.split()[1] not in ("Cruises", "Cruise", "Shipping", "Mediterranean", "Degree", "Economics", "Finance", "Science", "Student", "Programme", "Program")] if AT_SEA.search(text) else []
+        for name in SHIP.findall(text) + line:
+            if len(name) >= 4 and name.lower() not in ("captain", "company", "there", "here", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"):
                 found.setdefault(name.upper(), {"value": name, "at": stamp(m), "n": i + 1, "when": when(m, i)})
     return list(found.values())[:3]
+
+
+PAYEE = re.compile(r"((?i:\b(?:account (?:holder|name)|name on (?:the )?account|beneficiary(?: name)?|recipient(?:'?s)? name|receiver(?:'?s)? name|in the name of|payable to)))(?i:[ :.-]|is|name){1,8}([A-Z][a-zA-Z'-]+(?: [A-Z][a-zA-Z.'-]*){1,3})")
+PAYING = re.compile(r"\b(?:bank|routing|iban|swift|zelle|sort code|account (?:number|no)|wire|deposit|western union|money ?gram|ria|transfer|che(?:ck|que)|send (?:it|the money|the funds))\b|\b\d{8,}\b", re.I)
+NO_PERSON = re.compile(r"\b(?:Jesus|God|Christ|Lord|Allah|Love|Holy|Father|Bank|Ltd|Limited|Inc|LLC|Company|Corp|Hospital|Clinic|Church|University|College|School|Court|Services?|Group|Foundation|Cross|Trust|Steam|Customs|Department|Agency|Insurance|Mister|The|Big|Little|Global|Coinbase|Binance|Kraken|Exchange|Capital|Trading|Invest\w*|International|Enterprises?|Ventures|Store|Shop|Holdings?|Solutions|Express|Zelle|Paypal|PayPal)\b")
+
+
+def payees(theirs, senders, stamp):
+    """People whose account the money should go to. Only where the message is about paying, and never the user's own name."""
+    found, mine = {}, [s for s in senders]
+    for i, m in theirs:
+        text = m["text"][:3000]
+        for how, name in PAYEE.findall(text) if PAYING.search(text) else []:
+            name = name.strip(" .'-")
+            if how.lower() == "in the name of" and not re.search(r"\d{6,}|\bIBAN\b", text):   # people also say that of a house, or of their late wife's account
+                continue
+            if looks_like_name(name) and not NO_PERSON.search(name) and not any(names_match(name, s) is True for s in mine if s != m["sender"]):
+                found.setdefault(name, {"value": name, "at": stamp(m), "n": i + 1})
+    return list(found.values())[:10]
 
 
 def flights(theirs, stamp):
@@ -249,7 +280,7 @@ def flights(theirs, stamp):
     for i, m in theirs:
         if FLYING.search(m["text"]) and len(m["text"]) < 1500:
             for a, n in FLIGHT.findall(m["text"]):
-                if a not in ("AM", "PM", "US", "ID", "NO", "TV", "OK", "GB", "MB", "KM", "KG", "MM", "CM") and not re.search(rf"[$€£]\s?{n}\b", m["text"]):
+                if a in AIRLINES and not re.fullmatch(r"A[23]\d\d", a + n) and not re.search(rf"[$€£]\s?{n}\b", m["text"]):
                     found.setdefault(f"{a}{int(n)}", {"value": f"{a}{int(n)}", "at": stamp(m), "n": i + 1, "when": when(m, i)})
     return list(found.values())[:5]
 
@@ -260,13 +291,13 @@ CLOCK_HERE = re.compile(r"\b(?:it'?s|it is|its)\s+(?:already |now |just |almost 
                         r"|\b(?:here (?:it'?s|it is)|(?:my|local) time(?: here)?(?: is|:)?)\s*(?:already |now |just |about |around )?(\d{1,2})(?:[:.](\d{2}))?\s?([ap])\.?m\b|\b(?:it'?s|it is|its)\s+(?:already |now |just |almost |past )?(midnight|noon|midday)\s+(?:over |right |now )*here\b", re.I)
 
 
-def clock_here(theirs, their_tz, my_tz):
-    """What "it's 10 pm here" says about their time zone. A direct statement, so two that agree are enough."""
+def clock_statements(theirs, their_tz, my_tz):
+    """[(hours from UTC, the same where they say they live, their words, day, time there)] for every "it's 10 pm here"."""
     seen = []
     for i, m in theirs:
         hit = CLOCK_HERE.search(m["text"]) if m["at"] and len(m["text"]) < 400 else None
-        if not hit:
-            continue
+        if not hit or re.search(r"\b(?:when(?:ever)?|if|until|till|once|by the time|before|after|unless|say|imagine|since)\b[^.!?]{0,12}$", m["text"][:hit.start()], re.I) or re.search(r"\b(?:in|from|at|to) (?!the )[A-Z][a-z]+", m["text"]):
+            continue   # "call me when it's 8 pm here" is not about now, and "it's 7 pm here in London" names the place itself
         h, mm, half = (hit.group(1), hit.group(2), hit.group(3)) if hit.group(1) else (hit.group(4), hit.group(5), hit.group(6))
         if hit.group(7):
             hour = 0.0 if hit.group(7).lower() == "midnight" else 12.0
@@ -280,6 +311,12 @@ def clock_here(theirs, their_tz, my_tz):
         off = round(off * 2) / 2 if (hit.group(2) or hit.group(5)) else round(off + 0.2)   # "it's 6 pm" is mostly said a little after six
         claimed = here.astimezone(their_tz).utcoffset().total_seconds() / 3600 if their_tz else None
         seen.append((off, claimed, quote(m["text"], hit, 20), when(m, i), here.astimezone(their_tz) if their_tz else None))
+    return seen
+
+
+def clock_here(theirs, their_tz, my_tz):
+    """What "it's 10 pm here" says about their time zone. A direct statement, so two that agree are enough."""
+    seen = clock_statements(theirs, their_tz, my_tz)
     if not seen:
         return []
     apart = [s for s in seen if s[1] is not None and abs((s[0] - s[1] + 12) % 24 - 12) >= 2]
@@ -289,6 +326,8 @@ def clock_here(theirs, their_tz, my_tz):
         return [{"level": "info", "text": f"They wrote \"{text}\" ({day}). That puts them in a time zone around {zone}"}]
     if not apart:
         return [{"level": "info", "text": f"They wrote \"{text}\" ({day}), which fits the time where they say they live"}]
+    if len(apart) * 2 <= len(seen) and len(seen) > 2:
+        return [{"level": "info", "text": f"{len(seen) - len(apart)} of the {len(seen)} times they said what time it was, it fits where they say they live. On {day} they wrote \"{text}\", which fits a place around {zone}. A trip explains that"}]
     return [{"level": "bad" if len(apart) >= 2 else "warn", "tag": "hours", "text": f"They wrote \"{text}\" ({day}), when it was {there:%H:%M} where they say they live. That fits a place around {zone}" + (f". It happened {len(apart)} times" if len(apart) > 1 else ". A trip, a joke or a typing mistake explains one of these")}]
 
 
@@ -343,21 +382,30 @@ def shortcode(code):
 
 # ---- documents
 
-FAKE_PAPERS = re.compile(r"\b(?:anti[- ]?terroris[mt] (?:certificate|clearance)|(?:fund|payment) release (?:order|form|certificate)|certificate of deposit of consignment|beneficiary (?:fund|payment) (?:release|order)|(?:diplomatic|consignment) (?:courier|box|delivery|agent)|"
-                         r"non[- ]inspection (?:fee|certificate)|(?:leave|vacation|marriage) (?:request|application) (?:form|fee)|next of kin claim|inheritance (?:fund|claim|certificate)|atm (?:master)?card (?:payment|department)|"
-                         r"(?:clearance|release|delivery|activation) (?:fee|charge)s?(?= (?:of|is|must)\b))\b", re.I)
+# Papers and fees that only exist in scams. "Delivery fee" and "leave request form" are on honest receipts and forms, so they don't count.
+FAKE_PAPERS = re.compile(r"\b(?:anti[- ]?terroris[mt] (?:certificate|clearance)|(?:fund|payment) release (?:order|form|certificate|code)|certificate of deposit of consignment|consignment (?:box|trunk) (?:delivery|release)|diplomatic (?:courier|box|consignment|delivery|agent)|"
+                         r"non[- ]inspection (?:fee|certificate)|(?:leave|vacation|marriage) (?:request |application |permit |processing )?fee|(?:leave|vacation) (?:request|application) form for (?:sgt|sergeant|general|captain|major|colonel)|next of kin claim|inheritance (?:fund|claim|release)|"
+                         r"unclaimed inheritance|atm (?:master)?card (?:payment|department|delivery)|yellow tag (?:fee|certificate)|ownership certificate fee|certificate of (?:clean money|money laundering clearance)|money laundering clearance)\b", re.I)
 BIG_NAMES = re.compile(r"\b((?i:United Nations|Federal Bureau of Investigation|Interpol|Internal Revenue Service|World Bank|International Monetary Fund|Department of the Army|Pentagon|Central Bank of [a-z]+|Homeland Security|Customs (?:and|&) Border)|U\.?N\.? (?:Peace|Head)\w*|FBI|IMF|IRS)\b")
+
+
+def sender_of(text):
+    """The large organisation a document says it is from: one of its first lines starts with the name. A résumé that mentions the World Bank isn't from the World Bank."""
+    lines = [x for x in str(text or "")[:5000].splitlines() if x.strip()]
+    m = next((m for m in (re.match(r"\W*(?i:(?:the|u\.?s\.?|united states|from|office of|confidential|official|subject|federal|department of)\W+){0,3}" + BIG_NAMES.pattern[2:], x) for x in lines[:4]) if m), None)
+    name = " ".join(m.group(1).split()) if m else ""
+    return name if len(name) <= 3 else name.title().replace(" Of ", " of ").replace(" And ", " and ").replace(" The ", " the ")
 
 
 def paper(text):
     """What the words of a document say, as signals."""
-    out, papers, names = [], sorted({" ".join(m.group(0).lower().split()) for m in FAKE_PAPERS.finditer(text)}), sorted({(n if len(n) <= 3 else n.title().replace(" Of ", " of ").replace(" And ", " and ")) for n in (" ".join(m.group(1).split()) for m in BIG_NAMES.finditer(text))})
+    papers, name = sorted({" ".join(m.group(0).lower().split()) for m in FAKE_PAPERS.finditer(text)}), sender_of(text)
     if papers:
-        sure, said = len(papers) > 1 or bool(names), " and ".join(f'"{p}"' for p in papers[:3])
-        out.append({"level": "bad" if sure else "warn", "tag": "edited", "text": f"It talks about {said}" + (f" and mentions {names[0]}" if names else "") + ". Papers like that are invented for scams: no army, bank, court or customs office asks a private person for them"})
-    elif names:
-        out.append({"level": "info", "text": f"It mentions {' and '.join(names[:2])}. Offices like that don't send papers through somebody you met online. Call them on a number you find yourself"})
-    return out
+        said = " and ".join(f'"{p}"' for p in papers[:3])
+        return [{"level": "bad" if len(papers) > 1 or name else "warn", "tag": "edited", "text": f"It talks about {said}" + (f" and says it is from {name}" if name else "") + ". Papers like that are invented for scams: no army, bank, court or customs office asks a private person for them"}]
+    if name:
+        return [{"level": "info", "text": f"It says it is from {name}. Offices like that don't send papers through somebody you met online. Call them on a number you find yourself"}]
+    return []
 
 
 # ---- phone numbers from films
@@ -547,6 +595,48 @@ def tell(theirs, stamp):
                 if hit:
                     weather.append({"at": m["at"].isoformat(), "kind": kind, "text": quote(m["text"], hit, 25), "n": i + 1})
     return told, weather[:40]
+
+
+# The message itself names a place or another day, so it says nothing about home and now.
+ELSEWHERE = re.compile(r"\b(?:in|from|at|to|near|over) (?!the )[A-Z][a-z]+|(?i:\b(?:on |next |this |last )?(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\b(?:next|this) (?:week|month)\b|\b(?:plane|flight|airport|cruise|vacation|holidays|trip|beach)\b)")
+
+
+def the_sky(theirs, my_tz):
+    """What they wrote about the sun and about holidays, with the exact moment, for enrich.py to compare with the place they say they live."""
+    out = []
+    for i, m in theirs:
+        if m["at"] and len(m["text"]) < 200 and not NOT_NOW.search(m["text"]) and not ELSEWHERE.search(m["text"]):
+            for kind, rx in (*SUN, ("holiday", HOLIDAY)):
+                hit = re.search(rx, m["text"], 0 if kind == "holiday" else re.I)
+                if hit and (kind == "holiday" or not NOT_THIS_MOMENT.search(m["text"])):
+                    out.append({"at": m["at"].isoformat(), "utc": m["at"].replace(tzinfo=my_tz).astimezone(timezone.utc).isoformat(), "kind": kind, "text": quote(m["text"], hit, 25), "n": i + 1})
+                    break
+    return out[:20]
+
+
+def sun_height(lat, lon, at):
+    """How many degrees the sun stands above the horizon, below zero at night, and whether it is climbing. Good to about half a degree."""
+    def height(t):
+        n = (t - datetime(2000, 1, 1, 12, tzinfo=timezone.utc)).total_seconds() / 86400
+        mean, far = math.radians((280.460 + 0.9856474 * n) % 360), math.radians((357.528 + 0.9856003 * n) % 360)
+        path, tilt = mean + math.radians(1.915 * math.sin(far) + 0.020 * math.sin(2 * far)), math.radians(23.439 - 0.0000004 * n)
+        up, across = math.asin(math.sin(tilt) * math.sin(path)), math.atan2(math.cos(tilt) * math.sin(path), math.cos(path))
+        turn = math.radians((280.46061837 + 360.98564736629 * n + lon) % 360) - across
+        return math.degrees(math.asin(math.sin(math.radians(lat)) * math.sin(up) + math.cos(math.radians(lat)) * math.cos(up) * math.cos(turn)))
+    now = height(at)
+    return now, height(at + timedelta(minutes=10)) > now
+
+
+def sun_verdict(kind, height, climbing):
+    """True if it fits, False if it can't be, None in between. Wide limits: people are slow to write, and hills hide the sun."""
+    if kind == "dark":
+        return True if height < -3 else False if height > 10 else None
+    if kind == "bright":
+        return True if height > 0 else False if height < -8 else None
+    right_way = climbing == (kind == "sunrise")
+    if -8 <= height <= 14:
+        return True if right_way else None
+    return False if height > 25 or height < -18 else None
 
 
 def weather_verdict(said, day):

@@ -319,13 +319,149 @@ def farcaster(u):
     tied = ["https://x.com/" + a["username"] for a in who.get("connectedAccounts") or [] if isinstance(a, dict) and a.get("platform") == "x" and a.get("username")]
     wallets = [w for k in ("ethWallets", "solanaWallets") for w in more.get(k) or [] if isinstance(w, str)]
     return dict(url="https://farcaster.xyz/" + u.lower(), name=who.get("displayName"), place=(about.get("location") or {}).get("description"), bio=(about.get("bio") or {}).get("text"), image=(who.get("pfp") or {}).get("url"), links=[about.get("url")], proven=tied,
-                facts=[("Their wallets", ", ".join(wallets[:4]))])
+                wallets=wallets, facts=[("Their wallets", ", ".join(wallets[:4]))])
 
 
-MORE = (("Disqus", disqus), ("Gettr", gettr), ("WordPress", wordpress), ("Imgur", imgur), ("DeviantArt", deviantart), ("Tumblr", tumblr), ("osu!", osu), ("Untappd", untappd), ("TradingView", tradingview), ("Farcaster", farcaster),
+def bandlab(u):
+    """Where people record and share their own music."""
+    d = got("https://www.bandlab.com/api/v1.3/users/" + urllib.parse.quote(u.lower()))
+    if not d:
+        return None
+    if not d.get("username"):
+        raise RuntimeError("the answer couldn't be read")
+    place = d.get("place")
+    return dict(url="https://www.bandlab.com/" + u.lower(), name="" if str(d.get("name")).lower() == u.lower() else d.get("name"), created=sources.E.parse_date(d.get("createdOn")), place=place.get("name") if isinstance(place, dict) else place, bio=d.get("about"),
+                image="" if (d.get("picture") or {}).get("isDefault") else str((d.get("picture") or {}).get("url") or ""), links=list(d["links"].values()) if isinstance(d.get("links"), dict) else [])
+
+
+def fansly(u):
+    """A site where people sell pictures of themselves. Fake profiles are often made with pictures from there, so the links back to the real person matter."""
+    d = got("https://apiv3.fansly.com/api/v1/account?ngsw-bypass=true&usernames=" + urllib.parse.quote(u))
+    if not isinstance((d or {}).get("response"), list):
+        raise RuntimeError("the service didn't give an answer")
+    who = next((x for x in d["response"] if isinstance(x, dict) and str(x.get("username")).lower() == u.lower()), None)
+    if not who:
+        return None
+    social = [s.get("handle") for s in who.get("profileSocials") or [] if isinstance(s, dict)]
+    return dict(url="https://fansly.com/" + u, name=who.get("displayName"), place=who.get("location"), bio=who.get("about"), links=[x for x in social if str(x).startswith("http")], facts=[("What the site is for", "Selling pictures and videos of oneself"), ("Followers", who.get("followCount")), ("Last seen", sources.E.iso_day(day(who.get("lastSeenAt"))) if day(who.get("lastSeenAt")) else "")])
+
+
+def audiomack(u):
+    """Music, with most of its people in Nigeria and Ghana."""
+    def pick(html):
+        rows = [r for r in (sources.loads(plain(x)) for x in re.findall(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)) if isinstance(r, dict) and r.get("@type") in ("MusicGroup", "Person", "ProfilePage")]
+        since = (re.search(r"Member Since:</span>.{0,120}?([A-Z][a-z]{2}) (?:&#x27;|')(\d\d)<", html, re.S) or ["", "", ""])
+        month = f"{since[1]} 20{since[2]}" if since[1] else ""
+        exact = next((s for s in re.findall(r'\\"created\\":\\"(\d{9,10})', html) if day(s) and day(s).strftime("%b %Y") == month), "")
+        town = (re.search(r'\\"hometown\\":\\"([^"\\]*)', html) or ["", ""])[1]
+        return json.dumps([meta(html, "og:title"), rows[0] if rows else {}, exact, town])
+    text = got("https://audiomack.com/" + urllib.parse.quote(u.lower()), as_json=False, timeout=20, pick=pick)
+    if text is None:
+        return None
+    title, who, since, town = json.loads(text)
+    if title.startswith("Audiomack"):   # it shows its front page for names nobody has
+        return None
+    if " - Listen" not in title:
+        raise RuntimeError("the page came without a profile in it")
+    name, place = title.split(" - Listen")[0], who.get("location")
+    return dict(url="https://audiomack.com/" + u.lower(), name="" if name.lower() == u.lower() else name, created=day(since) if since else None, place=(place.get("name") if isinstance(place, dict) else "") or town, bio=who.get("description"), links=[x for x in who.get("sameAs") or [] if isinstance(x, str)] if isinstance(who.get("sameAs"), list) else [],
+                image=who.get("image"))
+
+
+def myspace(u):
+    """Old pages, often forgotten: a name, a town and a picture from years ago."""
+    text = got("https://myspace.com/" + urllib.parse.quote(u.lower()), as_json=False, timeout=20, pick=lambda h: json.dumps([plain((re.search(r"<title>(.*?)</title>", h, re.S) or ["", ""])[1]), (re.search(r'class="location[^>]*data-display-text="([^"]*)"', h) or ["", ""])[1],
+        plain((re.search(r'id="aboutMe".*?<div[^>]*>(.*?)</div>', h, re.S) or ["", ""])[1]), meta(h, "og:image")]))
+    if text is None:
+        return None
+    title, place, about, photo = json.loads(text)
+    m = re.match(r"(.*?) \(([^)]*)\) on Myspace", title)
+    if not m:
+        raise RuntimeError("the page came without a profile in it")
+    return dict(url="https://myspace.com/" + u.lower(), name="" if m.group(1).lower() == u.lower() else m.group(1), place=plain(place), bio="" if about.startswith("Write something") else about, image=photo)
+
+
+def openstreetmap(u):
+    """People who draw the open map do it mostly where they live, though many volunteers draw countries they help from home, so dashboard.py counts it as weak. The page says since when, the list of edits where and at which hours."""
+    text = got("https://www.openstreetmap.org/user/" + urllib.parse.quote(u), as_json=False, pick=lambda h: json.dumps([plain((re.search(r"Mapper since:</dt>\s*<dd[^>]*>(.*?)</dd>", h, re.S) or ["", ""])[1]), "OpenStreetMap" in h]))
+    if text is None:
+        return None
+    since, real = json.loads(text)
+    if not since:
+        raise RuntimeError("the page came without a profile in it")
+    rows = [c for c in (got("https://api.openstreetmap.org/api/0.6/changesets.json?limit=100&display_name=" + urllib.parse.quote(u)) or {}).get("changesets") or [] if isinstance(c, dict)]
+    spots = [((c["min_lat"] + c["max_lat"]) / 2, (c["min_lon"] + c["max_lon"]) / 2) for c in rows if all(isinstance(c.get(k), (int, float)) for k in ("min_lat", "max_lat", "min_lon", "max_lon")) and c["max_lat"] - c["min_lat"] < 1]
+    place, country = "", ""
+    if len(spots) >= 5:
+        near = lambda a: [b for b in spots if abs(a[0] - b[0]) < 0.5 and abs(a[1] - b[1]) < 0.7]   # noqa: E731
+        home = max(spots, key=lambda a: len(near(a)))
+        if len(near(home)) >= len(spots) * 0.6:
+            spot = got(f"https://nominatim.openstreetmap.org/reverse?format=json&zoom=10&accept-language=en&lat={home[0]:.2f}&lon={home[1]:.2f}") or {}
+            where = spot.get("address") or {}
+            town = next((where[k] for k in ("city", "town", "village", "municipality", "county", "state") if where.get(k)), "")
+            place, country = ", ".join(x for x in (town, where.get("country")) if x), str(where.get("country_code") or "").upper()
+    return dict(url="https://www.openstreetmap.org/user/" + urllib.parse.quote(u), created=sources.written_day(since, "%B %d, %Y"), place=place, country=country, facts=[("Draws the map mostly around", place), ("Map edits", "100 or more" if len(rows) >= 100 else len(rows))])
+
+
+def lemmy(u):
+    """The largest server of Lemmy, a Reddit without a company."""
+    d = got("https://lemmy.world/api/v3/user?limit=1&username=" + urllib.parse.quote(u))
+    who = ((d or {}).get("person_view") or {}).get("person")
+    if d and not isinstance(who, dict):
+        raise RuntimeError("the answer couldn't be read")
+    return who and dict(url="https://lemmy.world/u/" + u, name=who.get("display_name"), created=sources.E.parse_date(who.get("published")), bio=who.get("bio"), image=who.get("avatar"))
+
+
+def fandom(u):
+    """Wikis about films, games and series. People fill in where they live and what they do."""
+    d = got("https://community.fandom.com/api.php?action=query&list=users&usprop=registration%7Ceditcount&format=json&ususers=" + urllib.parse.quote(u))
+    if not isinstance(((d or {}).get("query") or {}).get("users"), list):
+        raise RuntimeError("the service didn't give an answer")
+    who = next((x for x in d["query"]["users"] if isinstance(x, dict) and x.get("userid")), None)
+    if not who:
+        return None
+    said = ((got(f"https://services.fandom.com/user-attribute/user/bulk?id={int(who['userid'])}") or {}).get("users") or {}).get(str(who["userid"])) or {}
+    return dict(url="https://community.fandom.com/wiki/User:" + urllib.parse.quote(str(who.get("name") or u)), name=said.get("name"), created=sources.E.parse_date(who.get("registration")), place=said.get("location"), bio=plain(said.get("bio")), image=said.get("avatar"),
+                links=[said.get("website"), said.get("twitter") and "https://x.com/" + str(said["twitter"]).rstrip("/").split("/")[-1].lstrip("@"), said.get("fbPage") and "https://www.facebook.com/" + str(said["fbPage"]).rstrip("/").split("/")[-1]], facts=[("Job", said.get("occupation")), ("Edits", who.get("editcount"))])
+
+
+def instructables(u):
+    """How-to pages by people who make things."""
+    def pick(html):
+        m = re.search(r'"socialHandles":(\[[^\]]*\]),"location":"((?:[^"\\]|\\.)*)"', html)
+        return json.dumps([meta(html, "og:title"), meta(html, "og:description"), meta(html, "og:image"), sources.loads(m.group(1)) if m else [], m.group(2) if m else ""])
+    text = got(f"https://www.instructables.com/member/{urllib.parse.quote(u)}/", as_json=False, timeout=20, pick=pick)
+    if text is None:
+        return None
+    title, about, photo, social, place = json.loads(text)
+    if title.lower() != u.lower():
+        raise RuntimeError("the page came without a profile in it")
+    at = {"Instagram": "https://www.instagram.com/", "Facebook": "https://www.facebook.com/", "X": "https://x.com/", "Twitter": "https://x.com/", "TikTok": "https://www.tiktok.com/@", "YouTube": "https://www.youtube.com/@"}
+    return dict(url=f"https://www.instructables.com/member/{u}/", place=place, bio=about, image=photo, links=[at[s["title"]] + str(s.get("handle")) for s in social or [] if isinstance(s, dict) and s.get("title") in at])
+
+
+def strava(u):
+    """Running and cycling. The page shows a full name and a place, also to people without an account."""
+    def pick(html):
+        m = re.search(r'"athlete":(\{"id":"?\d+"?,"firstName".{0,900}?"location":(?:\{[^{}]*\}|null)\})', html)
+        return json.dumps(sources.loads(m.group(1)) if m else None)
+    text = got("https://www.strava.com/athletes/" + urllib.parse.quote(u), as_json=False, timeout=20, pick=pick)
+    if text is None:
+        return None
+    who = json.loads(text)
+    if not isinstance(who, dict):
+        raise RuntimeError("the page came without a profile in it")
+    where = who.get("location") if isinstance(who.get("location"), dict) else {}
+    return dict(url="https://www.strava.com/athletes/" + u, name=f"{who.get('firstName') or ''} {who.get('lastName') or ''}".strip().title(), place=", ".join(str(where[k]) for k in ("city", "state", "country") if where.get(k)), image="" if who.get("hasDefaultProfileImage") else who.get("profileImageUrl"))
+
+
+MORE = (("BandLab", bandlab), ("Fansly", fansly), ("Audiomack", audiomack), ("Myspace", myspace), ("OpenStreetMap", openstreetmap), ("Lemmy", lemmy), ("Fandom", fandom), ("Instructables", instructables), ("Strava", strava),
+        ("Disqus", disqus), ("Gettr", gettr), ("WordPress", wordpress), ("Imgur", imgur), ("DeviantArt", deviantart), ("Tumblr", tumblr), ("osu!", osu), ("Untappd", untappd), ("TradingView", tradingview), ("Farcaster", farcaster),
         ("Tinder", tinder), ("InterPals", interpals), ("DateInAsia", date_in_asia), ("Threads", threads), ("Flickr", flickr), ("Letterboxd", letterboxd), ("Clubhouse", clubhouse), ("Kick", kick), ("Spotify", spotify),
         ("GitLab", gitlab), ("Earlier X names", x_names))
 ALPHABET = {"Tinder": r"[a-z0-9._-]{3,30}", "InterPals": r"[a-z0-9_-]{2,30}", "DateInAsia": r"[a-z0-9_-]{2,30}", "Threads": r"[a-z0-9_.]{1,30}", "Flickr": r"[a-z0-9_-]{3,40}", "Letterboxd": r"[a-z0-9_]{2,15}", "Clubhouse": r"[a-z0-9_.]{2,20}",
             "Kick": r"[a-z0-9_-]{3,25}", "Spotify": r"[a-z0-9_.-]{3,30}", "GitLab": r"[a-z0-9_.-]{2,60}", "Disqus": r"[a-z0-9_-]{2,40}", "Gettr": r"[a-z0-9_]{3,30}", "WordPress": r"[a-z0-9]{4,50}", "Imgur": r"[a-z0-9]{4,63}", "DeviantArt": r"[a-z0-9-]{3,20}", "Tumblr": r"[a-z0-9-]{1,32}",
-            "osu!": r"[a-z0-9_\[\]-]{3,15}", "Untappd": r"[a-z0-9_.-]{3,30}", "TradingView": r"[a-z0-9_-]{3,30}", "Farcaster": r"[a-z0-9.-]{1,20}", "Earlier X names": r"[a-z0-9_]{1,15}"}
+            "osu!": r"[a-z0-9_\[\]-]{3,15}", "Untappd": r"[a-z0-9_.-]{3,30}", "TradingView": r"[a-z0-9_-]{3,30}", "Farcaster": r"[a-z0-9.-]{1,20}", "Earlier X names": r"[a-z0-9_]{1,15}",
+            "BandLab": r"[a-z0-9_.-]{3,40}", "Fansly": r"[a-z0-9_-]{4,30}", "Audiomack": r"[a-z0-9_-]{3,50}", "Myspace": r"[a-z0-9_.-]{3,40}", "OpenStreetMap": r"[^/;?#]{3,60}", "Lemmy": r"[a-z0-9_]{3,20}", "Fandom": r"[a-z0-9_.-]{3,40}",
+            "Instructables": r"[a-z0-9_.-]{3,40}", "Strava": r"[a-z0-9_.-]{3,40}"}
 DATING = {"Tinder", "InterPals", "DateInAsia"}

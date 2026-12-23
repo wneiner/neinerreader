@@ -47,8 +47,8 @@ import records
 import sites
 import sources
 import traces
-from common import (MAJOR_SITES, SHARED_SITES, SHORTENERS, clean_person_name, country_name, country_of, fold, host_of, load_case, looks_like_name, names_match, plural, registry_spelling, sha256,
-                    us_state, the_country, write_atomic)
+from common import (IBAN_LEN, MAJOR_SITES, SHARED_SITES, SHORTENERS, clean_person_name, country_name, country_of, fold, host_of, load_case, looks_like_name, names_match, plural, registry_spelling, sha256,
+                    true_iban, us_state, the_country, write_atomic)
 
 UA = "Mozilla/5.0 (compatible; catfish-check/3.0; personal safety research)"
 CACHE = os.path.join(os.environ.get("CATFISH_TOOLS", os.path.expanduser("~/.local/share/catfish-check")), "cache")
@@ -91,20 +91,11 @@ MAIL_RELAYS = re.compile(r"google\.com|googlemail\.com|outlook\.com|protection\.
 WATCHLISTS = [
     ("California DFPI Crypto Scam Tracker", "https://dfpi.ca.gov/consumers/crypto/crypto-scam-tracker/"),
     ("CFTC RED list", "https://www.cftc.gov/LearnAndProtect/Resources/Check/redlist.htm?items_per_page=All"),
-    ("SEC PAUSE list", "https://www.sec.gov/enforcement-litigation/public-alerts-unregistered-soliciting-entities"),
+    ("SEC PAUSE list", ""),   # read from a copy, see traces.sec_list
 ]
 WATCHLIST_MIN = 50   # fewer entries than this means the page wasn't read properly
 DOC_EDITORS = ("photoshop", "illustrator", "canva", "gimp", "ilovepdf", "smallpdf", "sejda", "pdfescape",
                "pixelmator", "affinity", "inkscape", "pdffiller", "dochub", "online2pdf")
-IBAN_LEN = {"AD": 24, "AE": 23, "AL": 28, "AT": 20, "AZ": 28, "BA": 20, "BE": 16, "BG": 22, "BH": 22, "BI": 27,
-            "BR": 29, "BY": 28, "CH": 21, "CR": 22, "CY": 28, "CZ": 24, "DE": 22, "DJ": 27, "DK": 18, "DO": 28,
-            "EE": 20, "EG": 29, "ES": 24, "FI": 18, "FK": 18, "FO": 18, "FR": 27, "GB": 22, "GE": 22, "GI": 23,
-            "GL": 18, "GR": 27, "GT": 28, "HR": 21, "HU": 28, "IE": 22, "IL": 23, "IQ": 23, "IS": 26, "IT": 27,
-            "JO": 30, "KW": 30, "KZ": 20, "LB": 28, "LC": 32, "LI": 21, "LT": 20, "LU": 20, "LV": 21, "LY": 25,
-            "MC": 27, "MD": 24, "ME": 22, "MK": 19, "MN": 20, "MR": 27, "MT": 31, "MU": 30, "NI": 28, "NL": 18,
-            "NO": 15, "OM": 23, "PK": 24, "PL": 28, "PS": 29, "PT": 25, "QA": 29, "RO": 24, "RS": 22, "RU": 33,
-            "SA": 24, "SC": 31, "SD": 18, "SE": 24, "SI": 19, "SK": 24, "SM": 27, "SO": 23, "ST": 25, "SV": 28,
-            "TL": 23, "TN": 24, "TR": 26, "UA": 29, "VA": 22, "VG": 24, "XK": 20}
 THIRD_PARTY = "This may be an unrelated person, or someone whose details were stolen. Don't contact them"
 
 
@@ -440,7 +431,14 @@ def drop_old_pictures(case_dir, case):
 
 
 def rdap_domain(domain):
-    status, data, _ = look(f"https://rdap.org/domain/{urllib.parse.quote(domain)}", timeout=15)
+    status, data, ending = 0, None, domain.rsplit(".", 1)[-1]
+    if ending in ("com", "net"):   # straight to the registry, which is quicker and never busy
+        try:
+            status, data, _ = look(f"https://rdap.verisign.com/{ending}/v1/domain/{urllib.parse.quote(domain)}")
+        except Exception:   # also when offline: the other service's answer may have been kept
+            status = 0
+    if status not in (200, 404):
+        status, data, _ = look(f"https://rdap.org/domain/{urllib.parse.quote(domain)}", timeout=15)
     if status == 404:
         return {"unknown": True}  # not every domain ending publishes registration data
     if status != 200 or not isinstance(data, dict):
@@ -663,7 +661,7 @@ def _read_headers(msg):
             if off is not None:
                 hours = off.total_seconds() / 3600
                 out["facts"].append(fact("Sender clock", f"UTC{hours:+g} ({d.strftime('%Y-%m-%d %H:%M')})"))
-                out["utc_offset"] = hours
+                out["utc_offset"] = hours if hours else None   # Yahoo, Outlook.com and Proton write UTC for everyone, so zero says nothing
                 out["date"] = d.astimezone(timezone.utc).date().isoformat()
         except (TypeError, ValueError):
             pass
@@ -1028,7 +1026,7 @@ def story_checks(case, flights=(), ships=()):
             {"label": "Search name + job", "url": "https://www.google.com/search?q=" + q(f'"{full}" {case.get("occupation", "")}')}])
     jobs += sources.story_jobs(case, kinds, first, last, item)
     jobs += traces.name_jobs(case, first, last, kinds, item) + traces.foreign_register(case, item) + traces.address(case, item) + traces.reddit_reports(case, item)
-    jobs += traces.scam_haters(case, first, last, item) + traces.telegram_posts(case, item) + traces.flights(flights, item) + traces.ships(ships, item) + records.jobs(case, first, last, item)
+    jobs += traces.scam_haters(case, first, last, item) + traces.telegram_posts(case, item) + traces.flights(flights, item) + traces.ships(ships, item) + traces.fake_firm(case, item) + records.jobs(case, first, last, item)
     run_parallel(jobs)
     order = {"found": 0, "not_found": 0, "manual": 1}
     out["items"].sort(key=lambda i: (order.get(i["status"], 2), i["badge"] == "Estimate", i["title"] if i["status"] != "manual" else ""))
@@ -1086,14 +1084,14 @@ def load_dfpi(name, url):
     return {"domains": set().union(*(domains_in(r[col]) for r in rows if len(r) > col and r is not head)), "names": {}}
 
 
-def load_names(name, urls, only=()):
+def load_names(name, urls):
     """Lists of company names. A site matches when its address is the name, so this is a hint, not proof."""
     with ThreadPoolExecutor(max_workers=4) as pool:
         pages = list(pool.map(lambda iu: cached_text(f"{name}_{iu[0]}.html", iu[1], good=has_table), enumerate(urls)))
     out = {"domains": set(), "names": {}}
     for row in (r for p in pages for r in _cells(p)):
         shown = next((c for c in row if c and not re.fullmatch(r"\d\d/\d\d/\d{4}", c)), "")
-        if len(row) < 2 or not shown or row[0] in ("Date Entered", "Name") or len(shown) > 120 or (only and not row[1].startswith(only)):
+        if len(row) < 2 or not shown or row[0] in ("Date Entered", "Name") or len(shown) > 120:
             continue
         out["domains"] |= domains_in(shown)
         if len(company_key(shown)) >= 6:
@@ -1105,9 +1103,9 @@ def load_watchlist(name, url):
     key = re.sub(r"\W+", "_", name) + "_v2"
     if "DFPI" in name:
         got = load_dfpi(key, url)
-    elif "SEC" in name:   # its third category lists the genuine firms being imitated
-        last = max([int(n) for n in re.findall(r"[?&]page=(\d+)", cached_text(key + "_0.html", url, good=has_table))] or [0])
-        got = load_names(key, [url] + [f"{url}?page={n}" for n in range(1, min(last, 40) + 1)], only=("Unregistered Soliciting", "Fictitious"))
+    elif "SEC" in name:
+        listed = traces.sec_list()
+        got = {"domains": set(listed["domains"]), "names": listed["names"]}
     else:
         got = load_names(key, [url])
     if len(got["domains"]) + len(got["names"]) < WATCHLIST_MIN:   # a cut-off or redesigned page must not pass for "not on the list"
@@ -1132,7 +1130,8 @@ def foreign_letters(host):
     return sig("info", f"The address has letters outside a to z: {shown}. Normal for sites in many languages. Check it isn't a copy of a name you know")
 
 
-def link_checks(case, extra=(), pictured=()):
+def link_checks(case, extra=(), pictured=(), case_dir="", mailed=()):
+    """Every link they sent, the ones in the chat (extra) and in pictures and documents (pictured), and the site behind their email address (mailed)."""
     watch, scam, official, opened, lists_read, official_read = {}, {}, {}, {}, 0, 0
 
     def load_one(name, url):
@@ -1239,10 +1238,11 @@ def link_checks(case, extra=(), pictured=()):
             total, days = d.get("total", 0), d.get("search_date_limit_days")
             since = f" in the last {plural(days, 'day')}" if isinstance(days, int) and days > 0 else ""
             r["facts"].append(fact("urlscan.io scans", f"{total}{since}"))
-            title = next((str(x["page"]["title"]) for x in d.get("results") or [] if isinstance(x, dict) and (x.get("page") or {}).get("title") and domain in str(x["page"].get("domain"))), "")
+            title = next((str(x["page"]["title"]) for x in d.get("results") or [] if isinstance(x, dict) and (x.get("page") or {}).get("title") and ("." + str(x["page"].get("domain"))).endswith("." + domain)), "")
             if title:
                 r["facts"].append(fact("Page title", title[:90]))
-            traces.scan_tags(d.get("results") or [], r)
+            r["scans"] = d.get("results") or []
+            check(f"Screenshot {domain}", sites.picture, domain, d.get("results") or [], r, case_dir)
             check(f"Copies of {domain}", traces.copies, domain, title, r)
             check(f"FDIC banks {domain}", traces.real_bank, domain, title, r)
             r["title"] = title
@@ -1270,7 +1270,13 @@ def link_checks(case, extra=(), pictured=()):
         jobs += [(f"{name} safety filter {domain}", lambda name=name, url=url, no=no: blocked(name, lambda: sites.filtered(host, name, url, no))) for name, url, no in sites.FILTERS]
         run_parallel(jobs, workers=6)
         r["signals"] += sites.filter_signal(sorted(blocks), len(asked))
+        scans = r.pop("scans", [])
+        if not (r.get("rank") or 10**9) <= 200_000:   # strangers mark banks and big shops too
+            traces.scan_tags(scans, r)
+        check(f"Licensed crypto firms {domain}", sites.licence, host, domain, r)
         fake = sites.imitates(host, domain)
+        if fake and (r.get("rank") or (r["registered"] and days_since(parse_date(r["registered"])) > 8 * 365)):   # fakes are new and nobody visits them
+            fake = None if fake["level"] == "warn" else sig("warn", fake["text"] + ". It is " + ("one of the million most visited sites" if r.get("rank") else "an old site") + ", so it may be a firm of its own", "copies")
         if fake:
             r["signals"].append(fake)
         check(f"Known exchanges {domain}", sites.exchange, host, domain, r.pop("title", ""), r)
@@ -1289,6 +1295,9 @@ def link_checks(case, extra=(), pictured=()):
             if (r.get("rank") or 10**9) <= 100_000:   # regulators also list one bad page on a site everyone uses
                 r["signals"].append(sig("warn", f"On the warning list of {name}. It is also one of the 100,000 most visited sites, so the warning may be about one page on it, or about a service that isn't licensed there", "reports"))
                 continue
+            if "rank" not in r and not (r["registered"] and days_since(parse_date(r["registered"])) < 5 * 365):   # couldn't see how well known it is
+                r["signals"].append(sig("warn", f"On the warning list of {name}. How well known the site is couldn't be checked, and regulators sometimes list one bad page on a site everyone uses", "reports"))
+                continue
             r["signals"].append(sig("warn", f"On the warning list of {name}. Large companies that are licensed in other countries are on it too", "reports") if name.startswith("Malaysia") else sig("bad", f"On the warning list of {name}", "reports"))
         on = sorted(set(scam.get(host, []) + scam.get(domain, [])))
         if on:
@@ -1301,6 +1310,8 @@ def link_checks(case, extra=(), pictured=()):
     if len(others) > room:
         LIMITS.append(f"{plural(len(others) - room, 'more link')} from the chat {'was' if len(others) - room == 1 else 'were'} not checked. Add the ones that matter yourself")
     todo = [(l, "you") for l in mine] + [(l, "photo") for l in pictured if l not in mine and l not in others][:MAX_LINKS] + [(l, "chat") for l in others[:room]]
+    there = {registrable(host_of(l if re.match(r"^https?://", l, re.I) else "http://" + l)) for l, _ in todo}
+    todo += [(d, "email") for d in mailed if registrable(d) not in there]
     if todo:
         run_parallel([(f"Watchlist: {n}", lambda n=n, u=u: load_one(n, u)) for n, u in WATCHLISTS], workers=3)
         hosts = {l: host_of(l if re.match(r"^https?://", l, re.I) else "http://" + l) for l, _ in todo}
@@ -1477,7 +1488,7 @@ def iban_checks(case, found=None):
     loc_country = country_of(case.get("location", ""))
     mine = [re.sub(r"[^A-Za-z0-9]", "", raw).upper() for raw in case.get("ibans") or []]
     # In a chat, letters and digits can look like an IBAN by accident. Those fail the checksum.
-    theirs = [i for i in dict.fromkeys(re.sub(r"[^A-Za-z0-9]", "", raw).upper() for raw in found.get("ibans", [])) if i not in mine and len(i) == IBAN_LEN.get(i[:2]) and int("".join(str(int(ch, 36)) for ch in i[4:] + i[:4])) % 97 == 1]
+    theirs = [i for i in dict.fromkeys(map(true_iban, found.get("ibans", []))) if i and i not in mine]
     out, more = money.bank_numbers(case, found)
     numbers, out = out, []
     for iban in (mine + theirs)[:8]:
@@ -1539,11 +1550,12 @@ def read_document(d, text):
     d["signals"] += clues.paper(text)
     clean = lambda kind, flags=0: list(dict.fromkeys(h.rstrip(".,;:!?") for h in re.findall(chat.FOUND[kind], text[:50_000], flags)))   # noqa: E731
     mails, phones = clean("emails", re.I)[:4], [p for p in clean("phones") if p.startswith("+") and 9 <= len(re.sub(r"\D", "", p)) <= 15][:4]
+    d["emails"], d["phones"] = [m.lower() for m in mails], ["+" + re.sub(r"\D", "", p) for p in phones]
     d["urls"] = [u for u in clean("links", re.I) if re.match(r"https?://|www\.", u, re.I)][:5]
     d["facts"] += [fact(label, ", ".join(found)) for label, found in (("Email addresses in it", mails), ("Phone numbers in it", phones), ("Links in it", d["urls"])) if found]
     free = next((m for m in mails if m.rsplit("@", 1)[1].lower() in FREE_MAIL), "")
-    if free and clues.BIG_NAMES.search(text):
-        d["signals"].append(sig("bad", f"It speaks for a large organisation, but the address in it is {free}. Real ones write from their own address, never from a free one", "edited"))
+    if free and (office := clues.sender_of(text)):
+        d["signals"].append(sig("bad", f"It says it is from {office}, but the address in it is {free}. Real ones write from their own address, never from a free one", "edited"))
 
 
 @offline_ok
@@ -1608,7 +1620,7 @@ def document_checks(case_dir):
                 d["signals"].append(sig("warn" if gap >= 86400 else "info",
                                         f"Saved again {when}. Scanning or re-saving does this, and so does editing"))
         author = next((str(m[k]) for k in ("Author", "Artist") if m.get(k)), "")
-        if looks_like_name(author):
+        if looks_like_name(author) and not re.search(r"\b(?:user|admin\w*|department|dept|office|scanner|owner|guest|default|system|service|support|team|author|unknown|microsoft|windows|adobe|canva|apple|hp|dell|lenovo|acer|asus|canon|epson|xerox|ricoh|payroll|accounting|human resources)\b", author, re.I):
             d["author"] = author
             if claimed and names_match(author, claimed) is False:
                 d["signals"].append(sig("info", f"The file's author field says \"{author}\". That is whoever's software saved it", "name"))
@@ -1754,6 +1766,24 @@ def chat_found(case_dir):
         return {}
 
 
+def own_site(case):
+    """The site behind their email address, unless it is one that gives an address to everyone."""
+    domain = str(case.get("email") or "").lower().partition("@")[2].strip()
+    if not host_of("http://" + domain) or registrable(domain) in FREE_MAIL or re.match(r"(?:hotmail|live|outlook|yahoo|ymail|rocketmail|gmx|msn|aol|icloud|proton|tutanota|mail|email|web|relay|privaterelay)\.", domain):
+        return []
+    with open(sources.kept("free-mail.json", "https://raw.githubusercontent.com/Kikobeats/free-email-domains/master/domains.json"), encoding="utf-8") as f:   # without the list there is no telling, and a big provider mustn't pass for their own site
+        everyone = set(json.load(f))
+    return [] if domain in everyone or registrable(domain) in everyone else [domain]
+
+
+def tidy_sites(case_dir, links):
+    """Pictures of sites that are no longer in the case go, so nobody wonders where they belong."""
+    folder, wanted = os.path.join(case_dir, "sites"), {os.path.basename(l["shot"]) for l in links if l.get("shot")}
+    for f in os.listdir(folder) if os.path.isdir(folder) else []:
+        if f.endswith(".png") and f not in wanted:
+            os.remove(os.path.join(folder, f))
+
+
 def photo_links(case_dir):
     """Links in QR codes and in writing on the pictures they sent."""
     try:
@@ -1776,6 +1806,11 @@ def chat_part(case_dir, part):
 def chat_weather(case_dir):
     """What the other person wrote about the weather, with dates."""
     return [s for s in chat_part(case_dir, "weather") if isinstance(s, dict) and re.match(r"\d{4}-\d\d-\d\d", str(s.get("at")))]
+
+
+def chat_sky(case_dir):
+    """What they wrote about the sun and holidays, with the moment."""
+    return [s for s in chat_part(case_dir, "sky") if all(isinstance(s.get(k), str) for k in ("at", "utc", "kind", "text")) and isinstance(s.get("n"), int) and re.match(r"\d{4}-\d\d-\d\dT\d\d:\d\d", s["at"]) and parse_date(s["utc"])]
 
 
 def main():
@@ -1807,7 +1842,9 @@ def main():
         check("Email origin IP", header_geo, headers)
         check("StopForumSpam address", header_reputation, headers)
     papers = check("Documents", document_checks, case_dir) or []
-    links = check("Links", offline_ok(link_checks), case, wrote.get("links", []), photo_links(case_dir) + [u for d in papers for u in d.get("urls", [])]) or []
+    behind = check("Site behind their email address", own_site, case) or []
+    answer = check("Links", offline_ok(link_checks), case, wrote.get("links", []), photo_links(case_dir) + [u for d in papers for u in d.get("urls", [])], case_dir, behind)
+    links = answer or []
     out = {
         "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
         "email": email_checks(case, case_dir),
@@ -1817,12 +1854,15 @@ def main():
         "story": check("Story", offline_ok(story_checks), case, [f for f in chat_part(case_dir, "flights") if re.fullmatch(r"\w{2}\d{1,4}", str(f.get("value")))], [s for s in chat_part(case_dir, "ships") if s.get("value")]),
         "links": links,
         "wayback": wayback_checks(case, links),
-        "weather": check("Weather", traces.weather, case, chat_weather(case_dir)) if chat_weather(case_dir) else None,
+        "weather": check("Weather", traces.weather, case, chat_weather(case_dir), chat_sky(case_dir)) if chat_weather(case_dir) or chat_sky(case_dir) else None,
         "wallets": check("Wallets", offline_ok(wallet_checks), case, wrote.get("wallets", [])) or [],
         "ibans": check("IBAN", iban_checks, case, wrote) or [],
         "documents": papers,
         "mrz": check("MRZ", mrz_checks, case),
+        "listed": check("SEC list, their contacts", offline_ok(traces.on_sec_list), case, wrote, papers) or [],
     }
+    if answer is not None:   # not after a check that broke off
+        tidy_sites(case_dir, links)
     out["offline"] = OFFLINE
     out["network_down"] = OFFLINE and not asked_offline
     # Wrapper entries only matter when they fail; the per-lookup entries carry the detail.

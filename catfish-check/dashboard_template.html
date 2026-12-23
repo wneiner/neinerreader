@@ -203,6 +203,16 @@ button.fold { display: none; }
   .viz-head, .bars { break-after: avoid; } .bars { break-inside: avoid; }
 }
 .chainlinks { display: flex; flex-wrap: wrap; gap: var(--s2); margin: var(--s3) 0; }
+.claims .item { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: var(--s2) var(--s4); }
+.claims .item .head { display: block; margin: 0; }
+.claims .said { font-weight: 600; overflow-wrap: anywhere; }
+.claims .item.good { border-left: 3px solid var(--good); }
+.claims ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: var(--fs-md); }
+.claims li { padding-left: 22px; position: relative; overflow-wrap: anywhere; }
+.claims li::before { position: absolute; left: 0; font-weight: 700; }
+.claims li.fits::before { content: "✓"; color: var(--good); } .claims li.against::before { content: "✗"; color: var(--bad); } .claims li.open { color: var(--muted); } .claims li.open::before { content: "–"; }
+@media (max-width: 640px) { .claims .item { grid-template-columns: minmax(0, 1fr); } }
+.shot { margin: var(--s3) 0 0; } .shot img { display: block; width: 100%; max-width: 420px; max-height: 260px; object-fit: cover; object-position: top; border: 1px solid var(--border); border-radius: var(--r-sm); }
 ul.why { margin: 0 0 var(--s3); padding-left: 18px; font-size: var(--fs-md); }
 .item.tied { border-left: 3px solid var(--accent); }
 </style>
@@ -257,6 +267,14 @@ ul.why { margin: 0 0 var(--s3); padding-left: 18px; font-size: var(--fs-md); }
           <span class="hint">The same evidence under different profiles is one of the strongest scam signals.</span>
         </header>
         <div class="links-list" id="linked"></div>
+      </section>
+
+      <section class="card" id="claims-card" hidden>
+        <header>
+          <h2>Claim by claim</h2>
+          <span class="hint">What they told you, with every finding that fits it and every one that doesn't.</span>
+        </header>
+        <div class="items claims" id="claims"></div>
       </section>
 
       <section class="card" id="cross-card" hidden>
@@ -413,6 +431,7 @@ const DATA = /*__CATFISH_DATA__*/null;
   const hoursIssue = cross.find((c) => c.tag === "hours") || (chat && (chat.signals || []).find((x) => x.tag === "hours"));
   const reportHits = hasTag([email, phone, ...sentAll], "reports");
   const storyMiss = story ? (story.items || []).filter((i) => i.status === "not_found" && i.level === "warn") : [];
+  const storyHits = story ? (story.items || []).filter((i) => i.status === "found" && (i.level === "bad" || i.level === "warn")) : [];
   const isVoip = !!(phone && phone.voip);
 
   // ---------- header
@@ -426,7 +445,7 @@ const DATA = /*__CATFISH_DATA__*/null;
 
   // ---------- checklist. auto() returns {text, card} when the checks spotted this item.
   const CHECKS = [
-    { id: "photo_other", w: 2, text: "A photo of theirs appears elsewhere under a different name", auto: () => (images.some((im) => state.photos[im.file] === "match") && { text: "You marked a photo as found under another name", card: "photos-card" }) || (cross.some((c) => c.tag === "faces" && c.level === "warn") && { text: "Their photos don't seem to show one person", card: "photos-card" }) || (hasTag(images, "stolen") && { text: "A photo is on the list of photos that scammers use", card: "photos-card" }) || (hasTag(images, "elsewhere") && { text: "Google found a photo on other pages. Look whose name is with it", card: "photos-card" }) },
+    { id: "photo_other", w: 2, text: "A photo of theirs appears elsewhere under a different name", auto: () => (images.some((im) => state.photos[im.file] === "match") && { text: "You marked a photo as found under another name", card: "photos-card" }) || (cross.some((c) => c.tag === "faces" && c.level === "warn") && { text: "Their photos don't seem to show one person", card: "photos-card" })  || (hasTag(images, "stolen") && { text: "A photo is on the list of photos that scammers use", card: "photos-card" }) || (hasTag(images, "elsewhere") && { text: "Google found a photo on other pages. Look whose name is with it", card: "photos-card" }) },
     { id: "photo_stock", w: 2, text: "A photo of theirs is a stock, model or AI-generated image", auto: () => (images.some((im) => state.photos[im.file] === "stock") && { text: "You marked a photo as stock or AI", card: "photos-card" }) || (hasTag(images, "stock") && { text: "Google found a photo on a stock photo site", card: "photos-card" }) || (aiFlagged.length && { text: plural(aiFlagged.length, "photo") + (aiFlagged.length === 1 ? " carries" : " carry") + " an AI label", card: "photos-card" }) || (aiWarn.length && { text: plural(aiWarn.length, "photo") + (aiWarn.length === 1 ? " has" : " have") + " weaker signs of AI", card: "photos-card" }) },
     { id: "linked", w: 2, text: "The same photo, phone, email or handle shows up in another case", auto: () => linked.length && { text: "Matches " + plural(linked.length, "other case"), card: "linked-card" } },
     { id: "bio", w: 2, text: "A major part of their story doesn't hold up (name, job, location, age)", auto: () => (nameIssues.length && { text: "A different name turned up in the checks", card: cross.some((c) => c.tag === "name") ? "cross-card" : "contact-card" }) || (placeIssues.length && { text: "Several findings point to another country", card: "cross-card" }) || (chat && hasTag([chat], "story") && { text: "Things they said about themselves don't fit together", card: "chat-card" }) || (chat && hasTag([chat], "weather") && { text: "The weather they described wasn't there", card: "chat-card" }) || (storyMiss.length && { text: "No record found for the registration they would need", card: "story-card" }) },
@@ -436,7 +455,7 @@ const DATA = /*__CATFISH_DATA__*/null;
     { id: "hours", w: 1, text: "Their active hours don't fit where they say they live", auto: () => hoursIssue && { text: "Their clock points to another time zone", card: cross.some((c) => c.tag === "hours") ? "cross-card" : "chat-card" } },
     { id: "offapp", w: 1, text: "They pushed to move off the app quickly (WhatsApp, Telegram, text)", auto: () => pat("offplatform") && { text: pat("offplatform").first_day ? "Came up on day " + pat("offplatform").first_day + " of the chat" : "Came up in the chat", card: "chat-card" } },
     { id: "voip", w: 1, text: "Their phone number is an app (internet) number", auto: () => (isVoip && { text: phone.twilio ? "Confirmed by the phone lookup" : "The number is in an internet-phone range", card: "contact-card" }) || (phone && phone.voip_block && { text: "The number comes from " + phone.voip_block + ", which supplies app numbers. Twilio can say for sure", card: "contact-card" }) },
-    { id: "reports", w: 1, text: "Their phone, email, username, link or photos appear in scam reports", auto: () => reportHits && { text: "A reputation list or regulator list has an entry", card: hasTag(sentAll, "reports") ? "sent-card" : "contact-card" } },
+    { id: "reports", w: 1, text: "Their phone, email, username, link or photos appear in scam reports", auto: () => (reportHits && { text: "A reputation list or regulator list has an entry", card: hasTag(sentAll, "reports") ? "sent-card" : "contact-card" }) || storyHits.some((i) => i.badge === "Reported") && { text: "People warn about it on a public list or forum", card: "story-card" } },
     { id: "handles", w: 1, text: "Their username belongs to accounts with other identities or places", auto: () => (D.profiles || []).some((p) => (p.signals || []).some((s) => s.tag === "famous")) && { text: "It is a well-known person's account", card: "accounts-card" } },
     { id: "abroad", w: 1, text: "They claim a job overseas (oil rig, military, doctor abroad, ship)", auto: () => (story && (story.kinds || []).some((k) => ["military", "oil", "sea"].includes(k)) && { text: "The job they gave is one scammers often claim", card: "story-card" }) || (pat("persona") && { text: "Mentioned in the chat", card: "chat-card" }) },
     { id: "script", w: 1, text: "Their messages look copied, or meant for somebody else", auto: () => chat && hasTag([chat], "script") && { text: "See the notes on the conversation", card: "chat-card" } },
@@ -488,6 +507,7 @@ const DATA = /*__CATFISH_DATA__*/null;
     for (const s of (D.identity || {}).signals || []) if (s.level !== "info") add(s.level, s.text.split(". ")[0], "identity-card");
     if (isVoip) add("warn", "Their phone number is an app (internet) number", "contact-card");
     for (const s of [...((email || {}).flags || []), ...((phone || {}).flags || [])]) if (s.level === "bad") add("bad", s.text.split(". ")[0], "contact-card");
+    for (const i of storyHits) add(i.level, i.title.replace(": ", ", ") + ": " + (i.detail || "found").split(". ")[0].replace(/\.$/, ""), "story-card");
     for (const i of storyMiss) add("warn", i.title + ": no record found", "story-card");
     return out.sort((a, b) => LEVEL_RANK[b.level] - LEVEL_RANK[a.level]);
   }
@@ -563,6 +583,18 @@ const DATA = /*__CATFISH_DATA__*/null;
             el("span", null, m.text, m.a ? el("span", { class: "no-print" }, " ", el("a", { href: "#photo-" + encodeURIComponent(m.a), text: "this photo" }), " · ", el("a", { href: l.href + "#photo-" + encodeURIComponent(m.b), text: "theirs" })) : null))))),
         el("a", { class: "btn sm", href: l.href + "#linked-card", text: "Open case →" })));
     }
+  }
+
+  // ---------- every claim, with what speaks for and against it
+  function renderClaims() {
+    const rows = D.claims || [];
+    if (!rows.length) return;
+    $("claims-card").hidden = false;
+    const VERDICT = { bad: ["bad", "Contradicted"], warn: ["warn", "Doubtful"], good: ["good", "Fits so far"], none: ["info", "Can't tell"], quiet: ["info", "Nothing against it"] };
+    const line = (cls, word, text) => el("li", { class: cls }, el("span", { class: "sr", text: word + ": " }), text);
+    $("claims").append(...rows.map((r) => el("div", { class: "item " + (r.verdict === "none" || r.verdict === "quiet" ? "" : r.verdict) },
+      el("div", { class: "head" }, el("div", { class: "hint xs", text: r.claim }), el("div", { class: "said", text: r.said }), badge(...(r.thing && r.verdict === "bad" ? ["bad", "Suspect"] : VERDICT[r.verdict] || VERDICT.none))),
+      el("ul", null, r.against.map((t) => line("against", "Doesn't fit", t)), r.fits.map((t) => line("fits", "Fits", t)), r.open.map((t) => line("open", "Not decisive", t))))));
   }
 
   // ---------- cross checks
@@ -905,7 +937,7 @@ const DATA = /*__CATFISH_DATA__*/null;
       const cmd = (C[field] ? D.command + "-" + field : D.command) + " --" + field + " " + shellQuote(value);
       return el("button", { type: "button", class: "sm no-print", "data-tip": cmd, onclick: () => copy(cmd, "the command. Paste it in your terminal"), text: "Check it" });
     };
-    const kinds = [["links", "Links"], ["wallets", "Crypto wallets"], ["emails", "Email addresses"], ["phones", "Phone numbers"], ["ibans", "Bank accounts"], ["routings", "US routing numbers"], ["swifts", "SWIFT codes"], ["sortcodes", "UK sort codes"], ["addresses", "Street addresses"]].filter(([k]) => (found[k] || []).length);
+    const kinds = [["links", "Links"], ["wallets", "Crypto wallets"], ["emails", "Email addresses"], ["phones", "Phone numbers"], ["ibans", "Bank accounts"], ["routings", "US routing numbers"], ["swifts", "SWIFT codes"], ["sortcodes", "UK sort codes"], ["ifscs", "Indian bank codes"], ["accounts", "Account numbers"], ["payees", "Names on accounts"], ["cashtags", "Cash App names"], ["addresses", "Street addresses"]].filter(([k]) => (found[k] || []).length);
     if (kinds.length) {
       box.append(el("div", { class: "sub-title", text: "Things they wrote in the chat" }),
         el("p", { class: "hint no-print", style: "margin:0 0 8px" }, "Links and wallets are checked automatically under ", el("a", { href: "#sent-card", text: "what they sent" }), IN_APP ? ". Use 'Check it' to look up an email or number." : ". 'Check it' copies the command that looks up an email or number."),
@@ -929,12 +961,12 @@ const DATA = /*__CATFISH_DATA__*/null;
   }
 
   // ---------- what they sent
-  function sentItem(title, tag, o, extra, copyWhat) {
+  function sentItem(title, tag, o, extra, copyWhat, last) {
     const lvl = levelOf(o.signals);
     return el("div", { class: "item " + (lvl === "info" ? "" : lvl) },
       el("div", { class: "head" }, el("span", { class: "title mono" }, title, copyWhat ? copyBtn(title.replace(/\s+/g, copyWhat === "account number" ? "" : " "), copyWhat) : null,
-        o.source === "chat" ? badge("info", "From the chat", "They wrote this in the chat, so it was checked automatically") : o.source === "photo" ? badge("info", "From a photo", "It was in a QR code or in writing on a picture they sent") : null), tag ? badge("info", tag) : null),
-      extra || null, factList(o.facts || o.fields), signalList(o.signals, "margin:8px 0"), pills(o.links));
+        o.source === "chat" ? badge("info", "From the chat", "They wrote this in the chat, so it was checked automatically") : o.source === "photo" ? badge("info", "From a photo", "It was in a QR code or in writing on a picture or a document they sent") : o.source === "email" ? badge("info", "Their email address", "The site behind their email address, checked like a link") : null), tag ? badge("info", tag) : null),
+      extra || null, factList(o.facts || o.fields), signalList(o.signals, "margin:8px 0"), pills(o.links), last || null);
   }
   function renderSent() {
     if (!sentAll.length) return;
@@ -946,7 +978,9 @@ const DATA = /*__CATFISH_DATA__*/null;
       const w = wb[l.domain];
       const o = Object.assign({}, l, { facts: (l.facts || []).concat(w ? [{ label: "First saved by the Wayback Machine", value: w.first ? fmtDay(w.first) + " (" + w.age + ")" : "Never" }] : []) });
       return sentItem(l.domain || l.input, l.hops && l.hops.length > 1 ? "Short link" : "", o,
-        l.input !== l.domain ? el("p", { class: "detail", text: l.input + (l.final !== l.input && l.hops.length > 1 ? " → " + l.final : "") }) : null);
+        l.input !== l.domain ? el("p", { class: "detail", text: l.input + (l.final !== l.input && l.hops.length > 1 ? " → " + l.final : "") }) : null, null,
+        l.shot ? el("figure", { class: "shot" }, el("a", { href: l.shot, target: "_blank", rel: "noopener" }, el("img", { src: l.shot, loading: "lazy", alt: "Picture of " + l.domain })),
+          el("figcaption", { class: "hint xs", text: "What it looked like" + (l.shot_day ? " on " + fmtDay(l.shot_day) : "") + ". A picture from urlscan.io, so nobody had to open the site." })) : null);
     }));
     group("Crypto wallets", wallets.map((w) => sentItem(w.address, w.chain, w, null, "wallet address")));
     group("Bank accounts", ibans.map((i) => sentItem(i.iban, i.what || i.country, i, null, "account number")));
@@ -1037,7 +1071,7 @@ const DATA = /*__CATFISH_DATA__*/null;
 
   // ---------- jump bar: only sections that are showing, with a dot where something is serious
   function renderJump() {
-    const defs = [["linked-card", "Linked cases", linked.length > 0], ["cross-card", "Doesn't add up", cross.some((c) => c.level === "bad")], ["identity-card", "Connections", false], ["photos-card", "Photos", aiFlagged.length > 0],
+    const defs = [["linked-card", "Linked cases", linked.length > 0], ["claims-card", "Claim by claim", (D.claims || []).some((c) => c.verdict === "bad")], ["cross-card", "Doesn't add up", cross.some((c) => c.level === "bad")], ["identity-card", "Connections", false], ["photos-card", "Photos", aiFlagged.length > 0],
       ["accounts-card", "Usernames", false], ["story-card", "Their story", false], ["chat-card", "Conversation", !!(pat("money") || pat("investment") || pat("codes"))],
       ["sent-card", "What they sent", hasLevel(sentAll, "bad")], ["timeline-card", "Timeline", false],
       ["contact-card", "Email & phone", hasLevel([email, phone, D.headers], "bad")], ["links-card", "Quick searches", false], ["checklist-card", "Checklist", false]];
@@ -1120,7 +1154,7 @@ const DATA = /*__CATFISH_DATA__*/null;
     toast("Review exported. Keep it with the case folder");
   });
 
-  renderLinked(); renderCross(); renderIdentity(); renderPhotos(); renderAccounts(); renderProfiles(); renderStory(); renderChat(); renderSent(); renderTimeline();
+  renderLinked(); renderClaims(); renderCross(); renderIdentity(); renderPhotos(); renderAccounts(); renderProfiles(); renderStory(); renderChat(); renderSent(); renderTimeline();
   renderEmail(); renderPhone(); renderLinks(); renderLog(); renderJump(); renderReasons(); renderGaps(); update();
   document.querySelectorAll(".table-wrap").forEach((w) => { w.tabIndex = 0; w.setAttribute("role", "region"); w.setAttribute("aria-label", w.querySelector("table").getAttribute("aria-label") || "Table"); });
   glossarize(document.querySelector("main"));

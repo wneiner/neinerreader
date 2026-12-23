@@ -52,7 +52,7 @@ STORY = [
     (9, 11, "J", "Who is Susan?"),
     (9, 16, "J", "I'm not comfortable with that"),
     (9, 17, "M", "I thought you loved me. If you trusted me you would help"),
-    (10, 12, "M", "You can also send it to the account of my friend. Green Dot Bank, routing number 061120000"),
+    (10, 12, "M", "You can also send it to the account of my friend. Green Dot Bank, routing number 061120000, account name: Gloria Hensley"),
     (11, 13, "M", "I'm 52, I don't have children, only you matter to me"),
     (12, 10, "M", "My mentor showed me a trading platform with guaranteed profit, you should invest too: https://bit.ly/3xyz"),
     (13, 11, "M", "Just send the first deposit in USDT to this wallet address TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE and I will guide you"),

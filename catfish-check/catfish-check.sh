@@ -13,6 +13,7 @@
 #   ./catfish-check.sh report NAME|--all rebuild dashboards from saved results
 #   ./catfish-check.sh twilio-setup      save Twilio Lookup credentials (optional, about 2 cents a check)
 #   ./catfish-check.sh doctor            show what is installed
+#   ./catfish-check.sh check-sources     ask every source something with a known answer, to see which still tell the truth
 #   ./catfish-check.sh problem NAME      which checks worked, with nothing private in it, to paste when asking for help
 #
 # Only checks public information. It never logs in, never scrapes behind a login,
@@ -52,7 +53,7 @@ RUN_FLAGS="--case --username --variants --email --phone --region --name --locati
 --email-headers --chat --chat-image --chat-them --chat-me --llm --offline --email-probe --twilio --image-search --faces --records --ai-model --quick --refresh --remove --no-open"
 
 usage() {
-  sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
   cat <<'EOF'
 
 The basics (everything is optional except the case name):
@@ -305,7 +306,7 @@ username_variants() {
     if [[ "$u" =~ [._-] ]]; then
       for sep in "." "_" "-" ""; do printf '%s\n' "$(printf '%s' "$base" | sed -E "s/[._-]+/$sep/g")"; done
     fi
-  } | awk -v u="$u" 'length($0) > 2 && $0 != u' | sort -u | head -n 6
+  } | awk -v u="$u" 'length($0) > 2 && $0 != u && $0 !~ /^[-.]/' | sort -u | head -n 6
 }
 
 # The closest real flag to a mistyped one.
@@ -453,7 +454,7 @@ clean_username() {
       in|user|users|u|profile|profiles|people|add|stories|s|c)   # linkedin.com/in/bob, reddit.com/user/bob, snapchat.com/add/bob
         [[ "$rest" == */* ]] || return 0
         rest="${rest#*/}"; first="${rest%%/*}" ;;
-      p|reel|reels|explore|posts|post|watch|groups|status|share|photo|photos|video|videos|hashtag|search|login) return 0 ;;   # a post, not a person
+      p|reel|reels|explore|posts|post|watch|groups|status|share|photo|photos|video|videos|hashtag|search|login|channel|artist|album|track|playlist|pin|board|marketplace|company|school|jobs|i|t|r|embed|live|shorts|events|pages|home|feed) return 0 ;;   # a post or a page, not a person
     esac
     u="$first"
   fi
@@ -746,8 +747,8 @@ cmd_run() {
   local gone handle
   for gone in "${removals[@]+"${removals[@]}"}"; do
     handle="$(clean_username "$gone")"   # a pasted profile link means the username in it, unless the link itself is in the case
-    [[ -n "$handle" ]] && ! jq -e --arg w "$gone" '[.. | strings | select(. == $w)] | length > 0' "$CASE_DIR/case.json" >/dev/null && gone="$handle"
-    if jq -e --arg v "${gone#@}" --arg w "$gone" '[.. | strings | select(. == $v or . == $w)] | length > 0' "$CASE_DIR/case.json" >/dev/null; then
+    [[ -n "$handle" ]] && ! jq -e --arg w "$gone" '[del(.id,.title,.created,.updated) | .. | strings | select(. == $w)] | length > 0' "$CASE_DIR/case.json" >/dev/null && gone="$handle"
+    if jq -e --arg v "${gone#@}" --arg w "$gone" '[del(.id,.title,.created,.updated) | .. | strings | select(. == $v or . == $w)] | length > 0' "$CASE_DIR/case.json" >/dev/null; then
       jq --arg v "${gone#@}" --arg w "$gone" 'def hit: . == $v or . == $w;
         with_entries(if (.value|type) == "array" then .value |= map(select(hit|not))
                      elif (.key|IN("id","title","created","updated")) then . elif (.value|type) == "string" and (.value|hit) then .value = "" else . end)' \
@@ -1147,6 +1148,12 @@ cmd_problem() {
   "$(report_python)" "$SCRIPT_DIR/problem_report.py" "$dir"
 }
 
+# Sites change their pages without telling anyone. This finds out before a case does.
+cmd_check_sources() {
+  case "${1:-}" in -h|--help) echo "$SELF check-sources   ask every source something with a known answer (about a minute). Nothing from your cases is used"; return ;; esac
+  "$(report_python)" "$SCRIPT_DIR/selfcheck.py"
+}
+
 # Open a web address, in the Windows browser under WSL.
 open_url() {
   if is_wsl; then
@@ -1228,6 +1235,7 @@ case "${1:-}" in
   demo) shift; cmd_demo "$@" ;;
   app) shift; cmd_app "$@" ;;
   problem) shift; cmd_problem "$@" ;;
+  check-sources) shift; cmd_check_sources "$@" ;;
   -h|--help|help) usage ;;
   *) die "unknown command: $1. Run $SELF --help to see the commands" ;;
 esac

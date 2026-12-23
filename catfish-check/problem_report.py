@@ -31,6 +31,7 @@ SERVICES = ("GitHub", "Reddit", "Telegram", "Gravatar", "Email MX records", "Sto
             "Cisco OpenDNS safety filter", "Control D safety filter", "Google safety page", "Popularity", "Known exchanges", "University addresses", "Kickbox throwaway check", "Microsoft address check",
             "Scamhaters United", "Telegram search", "Flight", "Monzo page", "Viber group", "KakaoTalk chat", "LINE group", "Federal prison records", "Justice Department cases", "Federal court cases",
             "Disqus", "Gettr", "WordPress", "Imgur", "DeviantArt", "Tumblr", "osu!", "Untappd", "TradingView", "Farcaster", "Norton Safe Web", "SURBL", "US routing number", "SWIFT code", "UK sort code", "Is it a coin", "Bitcoin Who's Who",
+            "BandLab", "Fansly", "Audiomack", "Myspace", "OpenStreetMap", "Lemmy", "Fandom", "Instructables", "Strava", "RoboKiller", "Should I Answer", "Indian bank code", "Screenshot", "Site behind their email address", "Licensed crypto firms", "SEC list", "Public holidays", "Weather archive",
             "Dogecoin wallet", "Cardano wallet", "Stellar wallet", "Ship", "Texas engineers", "Texas prison records",
             "Links", "Story", "Wallets", "IBAN", "Documents", "MRZ")
 SAFE_DETAIL = re.compile(r"\d+ handle\(s\), \d+ failed(, \d+ blocked)?|exit \d+|HTTP (\d{3}|none)|\d+ file\(s\)|not installed( \(setup --with-ai\))?|not requested \(--email-probe\)"

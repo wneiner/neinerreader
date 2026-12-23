@@ -17,7 +17,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
-from common import country_name, country_of, fold, looks_like_name, names_match, plural, registry_spelling, us_state
+from common import country_name, country_of, fold, forms, looks_like_name, names_match, plural, registry_spelling, us_state
 
 E = None   # enrich.py puts itself here, so both share one connection check, one cache and one run list
 
@@ -44,6 +44,13 @@ def written_day(text, *formats):
 def plain(text):
     """Words only, from a piece of HTML."""
     return re.sub(r"\s+", " ", html_lib.unescape(re.sub(r"<[^>]+>", " ", str(text or "")))).strip()
+
+
+def loads(text):
+    try:
+        return json.loads(text)
+    except (ValueError, RecursionError, TypeError):
+        return None
 
 
 def script_json(html, pattern):
@@ -462,6 +469,9 @@ def profile(case_dir, case, u, platform, found):
     if p["place"] or p["country"]:
         p["facts"].append(E.fact("Location", p["place"] or country_name(p["country"])))
     p["facts"] += [E.fact(k, f"{v:,}" if isinstance(v, int) else v) for k, v in found.get("facts") or [] if v not in (None, "", 0)]
+    p["job"] = next((str(v)[:80] for k, v in found.get("facts") or [] if k == "Job" and v), "")
+    if found.get("wallets"):
+        p["wallets"] = [str(w) for w in found["wallets"]][:10]
     if found.get("age"):
         p["age"] = found["age"]
         p["facts"].insert(0, E.fact("Age", f"{found['age']} on this profile"))
@@ -587,8 +597,41 @@ def phone_jobs(case, out):
     if number.startswith("+1") and len(digits) == 11:
         area, prefix, line = digits[1:4], digits[4:7], digits[7:]
         jobs += [("FTC call complaints", lambda: ftc(area + prefix + line, out)), ("FCC call complaints", lambda: fcc(f"{area}-{prefix}-{line}", out)),
-                 ("Phone number block", lambda: block(area, prefix, line, out))]
+                 ("Phone number block", lambda: block(area, prefix, line, out)), ("RoboKiller", lambda: robokiller(area, prefix, line, out)), ("Should I Answer", lambda: should_i_answer(area + prefix + line, out))]
     return jobs
+
+
+def robokiller(area, prefix, line, out):
+    """What an app that blocks unwanted calls has seen of a US number: how many calls, how many complaints, and the last day it rang somebody."""
+    text = got(f"https://lookup.robokiller.com/p/{area}-{prefix}-{line}", as_json=False, pick=lambda h: json.dumps([plain((re.search(rf'id="{k}".*?<h3[^>]*>(.*?)</h3>', h, re.S) or ["", ""])[1]) for k in ("userReputation", "totalCall", "userReports", "lastCall")]))
+    if text is None:
+        return
+    view, calls, reports, last = json.loads(text)
+    if not view:
+        raise RuntimeError("the page came without the number in it")
+    calls, reports = int(re.sub(r"\D", "", calls) or 0), int(re.sub(r"\D", "", reports) or 0)
+    if calls or reports:
+        out["facts"].append(E.fact("RoboKiller", f"{plural(calls, 'call')} seen, {plural(reports, 'complaint')}" + (f", last on {last}" if last else "")))
+    if reports >= 3 and view == "Negative":
+        out["signals"].append(E.sig("warn", f"{plural(reports, 'person', 'people')} reported this number as unwanted in the app RoboKiller. Callers can fake the number shown, so the owner isn't always to blame", "reports"))
+
+
+def should_i_answer(number, out):
+    """Ratings by people who were called by a US number."""
+    text = got("https://www.shouldianswer.com/phone-number/" + number, as_json=False, pick=lambda h: json.dumps([number in h, plain((re.search(r"((?:Positive|Negative|Neutral) ratings?: \d+ of \d+[^<]*)", h) or ["", ""])[1]), "Nobody has rated this number" in h,
+        plain((re.search(r"most often <b>(.*?)</b>", h) or ["", ""])[1])]))
+    if text is None:
+        return
+    real, votes, none, kind = json.loads(text)
+    m = re.match(r"(\w+) ratings?: (\d+) of (\d+)(?:, (\d+) negative)?", votes)
+    if not real or not (m or none):
+        raise RuntimeError("the page came without the number in it")
+    if not m:
+        return
+    total, bad = int(m.group(3)), int(m.group(2)) if m.group(1) == "Negative" else int(m.group(4) or 0)
+    out["facts"].append(E.fact("Should I Answer", f"{plural(total, 'rating')}, {bad} of them negative" + (f", mostly \"{kind}\"" if kind else "")))
+    if bad >= 5 and bad >= total * 0.7:
+        out["signals"].append(E.sig("warn", f"{bad} of {plural(total, 'person', 'people')} who rated this number on Should I Answer had a bad experience" + (f", mostly \"{kind}\"" if kind else ""), "reports"))
 
 
 def telegram_number(digits, out):
@@ -937,6 +980,11 @@ def quoted(s):
     return "'" + s.upper().replace("'", "''") + "'"
 
 
+def any_form(where, first, last):
+    """The question for a register, for the name as they gave it and for its full form."""
+    return " OR ".join(f"({where(f, last)})" for f in forms(first))
+
+
 def by_two(first_col, last_col):
     return lambda f, l: f"upper({last_col})={quoted(l)} AND upper({first_col}) like {quoted(f + '%')}"
 
@@ -1052,7 +1100,7 @@ def story_jobs(case, kinds, first, last, item):
 
     def licences():
         name, url, where, row = LICENCES[state]
-        raw = register(url, where(f, l), 100)
+        raw = register(url, any_form(where, f, l), 100)
         rows = [(r[0], CO_CODES.get(r[1], f"type {r[1]}") if state == "CO" else r[1], *r[2:]) for r in map(row, raw) if same(r[0])]
         words = [w[:6] for w in re.findall(r"[a-z]{4,}", job)] + [w for rx, more in SYNONYMS if re.search(rx, job) for w in more]
         fits = lambda r: any(w in fold(str(r[1])) for w in words)   # noqa: E731
@@ -1066,7 +1114,7 @@ def story_jobs(case, kinds, first, last, item):
             item(f"{name} licence register", "not_found", f"No licence under \"{f} {l}\" in {name}. It covers {scope}, and not everyone needs a licence, so ask which one they have.", links=[{"label": "Search the register", "url": FINDER[state]}])
 
     def work(what, url, columns, where, row, page):
-        rows = [r for r in map(row, register(url, where(f, l), 100, columns)) if same(r[0])]
+        rows = [r for r in map(row, register(url, any_form(where, f, l), 100, columns)) if same(r[0])]
         rows.sort(key=lambda r: ("activ" not in fold(str(r[2])) and "current" not in fold(str(r[2])) and "expires" not in str(r[2]), "inactiv" in fold(str(r[2]))))
         if rows:
             item(what, "found", f"{plural(len(rows), 'licence')} under this name. {how_many(first, last)}{E.THIRD_PARTY}.",
@@ -1075,7 +1123,7 @@ def story_jobs(case, kinds, first, last, item):
             item(what, "not_found", f"Nobody called \"{f} {l}\" is on this list. " + ("It has the owners of licensed firms, not the people who work for them." if "contractors" in what else "Everyone who does this work there has to be, unless they are licensed under another name, like one from before a marriage."), links=[{"label": "Search the register", "url": page}])
 
     def lawyers():
-        rows = [r for r in register(NY_LAWYERS, by_two("first_name", "last_name")(f, l)) if same(f"{r.get('first_name')} {r.get('last_name')}")]
+        rows = [r for r in register(NY_LAWYERS, any_form(by_two("first_name", "last_name"), f, l)) if same(f"{r.get('first_name')} {r.get('last_name')}")]
         if rows:
             item("New York lawyers", "found", f"{plural(len(rows), 'lawyer')} registered in New York under this name. A matching name is not confirmation. {E.THIRD_PARTY}.",
                  [{"label": f"{r.get('first_name', '')} {r.get('last_name', '')}".title(), "sub": " · ".join(str(x) for x in (r.get("company_name"), r.get("city"), f"admitted {r.get('year_admitted')}" if r.get("year_admitted") else "", r.get("status")) if x),

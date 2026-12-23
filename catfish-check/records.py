@@ -11,7 +11,7 @@ import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
 import clues
-from common import names_match, plural, us_state
+from common import fold, forms, names_match, plural, registry_spelling, us_state
 from sources import day, got, kept, plain
 
 E = None   # enrich.py puts itself here
@@ -29,10 +29,13 @@ def worth(first, last):
 
 def prison(first, last, item):
     """Everyone who has been in a US federal prison since 1982. State and county jails aren't in it."""
-    d = got("https://www.bop.gov/PublicInfo/execute/inmateloc?" + urllib.parse.urlencode({"todo": "query", "output": "json", "nameFirst": first, "nameLast": last}))
-    if not isinstance((d or {}).get("InmateLocator"), list) or (d.get("Captcha") and not d["InmateLocator"]):
-        raise RuntimeError("the service didn't give an answer")
-    rows = [r for r in d["InmateLocator"] if names_match(f"{r.get('nameFirst')} {r.get('nameLast')}", f"{first} {last}") is True]
+    listed = []
+    for called in forms(first):
+        d = got("https://www.bop.gov/PublicInfo/execute/inmateloc?" + urllib.parse.urlencode({"todo": "query", "output": "json", "nameFirst": called, "nameLast": last}))
+        if not isinstance((d or {}).get("InmateLocator"), list) or (d.get("Captcha") and not d["InmateLocator"]):
+            raise RuntimeError("the service didn't give an answer")
+        listed += d["InmateLocator"]
+    rows = [r for r in listed if names_match(f"{r.get('nameFirst')} {r.get('nameLast')}", f"{first} {last}") is True]
     page = "https://www.bop.gov/inmateloc/"
     if not rows:
         item("Federal prison records", "not_found", f"Nobody called \"{first} {last}\" has been in a US federal prison since 1982. State prisons and county jails keep their own lists.", links=[{"label": "Search yourself", "url": page}])
@@ -50,7 +53,7 @@ def prison(first, last, item):
 
 def texas(first, last, item):
     """Who is in a Texas state prison now. Race and sex are in the answer too, and aren't used."""
-    form = {"page": "index", "lastName": last, "firstName": first, "tdcj": "", "sid": "", "gender": "ALL", "race": "ALL", "btnSearch": "Search"}
+    form = {"page": "index", "lastName": last, "firstName": forms(first)[-1], "tdcj": "", "sid": "", "gender": "ALL", "race": "ALL", "btnSearch": "Search"}
     status, page, _ = E.look("https://inmate.tdcj.texas.gov/InmateSearch/search.action", headers={"Content-Type": "application/x-www-form-urlencoded"}, as_json=False, method="POST", data=urllib.parse.urlencode(form), timeout=25)
     links = [{"label": "Search yourself", "url": "https://inmate.tdcj.texas.gov/InmateSearch/start"}]
     if status != 200 or not re.search(r"tdcj_table|(?i:no matches found|no (?:offender|inmate|record))", str(page)):
@@ -88,7 +91,7 @@ def press(first, last, case, item):
     """Who was charged with romance scams, and sometimes which names they used."""
     releases = announcements()
     asks = [("the name", rf"\b{re.escape(first)}\s+(?:[A-Z][\w.]*\s+)?{re.escape(last)}\b")] + ([("their email address", re.escape(case["email"]))] if case.get("email") else [])
-    found = [(title, day(on), url, what) for title, on, url, text in releases for what in [next((w for w, rx in asks if re.search(rx, f"{title} {text}", re.I)), "")] if what]
+    found = [(title, day(on), url, what) for title, on, url, text in releases for what in [next((w for w, rx in asks if re.search(rx, fold(f"{title} {text}"), re.I)), "")] if what]
     if found:
         item("Justice Department, romance scam cases", "found", f"{plural(len(found), 'announcement')} about romance scams or money mules {'has' if len(found) == 1 else 'have'} {found[0][3]} in {'it' if len(found) == 1 else 'them'}. "
              f"That can be the person charged, a victim, an official or the name on the fake profile, so read it. {worth(first, last)}",
@@ -116,6 +119,10 @@ def court(first, last, item):
 
 def jobs(case, first, last, item):
     if not (case.get("records") and first and last):
+        return []
+    shown, first, last = f"{first} {last}", registry_spelling(first), registry_spelling(last)   # these lists only take plain letters, like JOSE GARCIA
+    if not (first and last):
+        item("Court and prison records", "manual", f"They only hold names in Latin letters, so \"{shown}\" couldn't be looked up. Ask how they spell it, and add that as their name.", links=[{"label": "Search the federal list yourself", "url": "https://www.bop.gov/inmateloc/"}])
         return []
     out = [("Federal prison records", lambda: prison(first, last, item)), ("Justice Department cases", lambda: press(first, last, case, item))]
     if us_state(case.get("location", "")) == "TX":

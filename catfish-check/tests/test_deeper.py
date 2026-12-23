@@ -101,7 +101,7 @@ class Filters(unittest.TestCase):
     def test_a_filter_that_fails_is_not_checked(self):
         r, checks = self.look("opendns", routes={"https://freedns.controld.com/": (200, b"<html>busy</html>", {})})
         self.assertEqual([checks[f"{n} safety filter shop.example"] for n in ("Cisco OpenDNS", "Control D")], ["ok", "error"])
-        self.assertIn("The others asked do not", text_of(r))
+        self.assertIn("The other 3 asked do not", text_of(r))
 
     def test_googles_page(self):
         for code, level in ((1, []), (2, ["bad"]), (3, ["warn"]), (6, [])):

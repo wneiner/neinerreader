@@ -25,7 +25,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import quote_plus
 
 import clues
-from common import COUNTRY, fold, home_zone, load_case, name_tokens, write_atomic
+from common import COUNTRY, fold, home_zone, load_case, name_tokens, true_iban, write_atomic
 
 try:
     from zoneinfo import ZoneInfo
@@ -43,13 +43,13 @@ MONEY = r"(?<!\w)(money|cash|funds|[$€£]\s?\d|\d[\d,.]*\s?(usd|dollars?|euros
 # (key, level, label, regex). Matched against the other person's messages only.
 PATTERNS = [
     ("money", "bad", "Asks for money or payment details",
-     rf"\b(send|wire|transfer|lend|loan|borrow)\b.{{0,40}}{MONEY}"
+     rf"(?<!i will )(?<!i can )(?<!i could )(?<!i would )(?<!i'll )(?<!i ll )(?<!never )(?<!n't )(?<!not )\b(lend|loan)\b(?! (?:your|his|her|their|him|them|any(?:one|body)|some(?:one|body)|people)\b).{{0,40}}{MONEY}|(?<!never )(?<!n't )(?<!not )\b(send|wire|transfer|borrow)\b.{{0,40}}{MONEY}"
      rf"|\b(help|assist) me (out )?with\b.{{0,25}}{MONEY}|\bi need\b (you to |only |just |about |like |up ?to )?([$€£]\s?\d|\d[\d,.]*\s?(usd|dollars?|euros?|pounds))[\d,.]*(?! more to)"
      r"|western union|money ?gram|\bbank (details|account number)\b|\brouting number\b|\bsort code\b|\biban\b"
      r"|\b(buy|get|send|purchase)\b.{0,15}\b(me|us)\b.{0,15}\b(gift ?cards?|itunes cards?|steam cards?|google play cards?|razer gold|apple cards?)\b"
      r"|\bgift ?cards?\b.{0,40}\b(code|today|now|urgent|send|fee|bill)\b|\b(send|pay|buy)\b.{0,30}\b(by|with|in|via) gift ?cards?\b|\b(scratch|code on the back).{0,30}\bcard\b|\bwallet address\b|\b(send|deposit|transfer)\b.{0,20}\b(btc|bitcoin|usdt|usdc|eth|crypto)\b"
      r"|\b(clearance|customs|release|processing|activation|transfer|delivery|legal|lawyer'?s?) fees?\b"
-     r"|\b(help|assist|borrow|lend|loan) (me|us)\b.{0,12}\b\d{2,}\b|\bi need money\b|\bqr code to pay\b"
+     r"|\b(help|assist|borrow|lend|loan) (me|us)\b.{0,12}\b\d{2,}\b|\bi (really |badly |urgently )?need (some |the |your )?money (from you|urgently|now|today|please|by (tomorrow|tonight|monday|friday)|(for|to pay) (my|the) (rent|flight|ticket|hospital|surgery|visa|bills?|phone|data|food|fees?|customs))\b(?! too\b)|\bplease\b(?!.{0,25}\b(don'?t|do not|never|no)\b).{0,20}\bneed (some )?money\b|\bqr code to pay\b"
      r"|\b(receive|collect|deposit|cash) (some |the )?(money|funds|a che(ck|que)|payment)\b.{0,25}\b(for me|on my behalf|in your account)\b"
      r"|\bopen (a|an) (bank )?account (for me|in your name)\b"),
     ("codes", "bad", "Asks for a login or verification code",
@@ -57,11 +57,12 @@ PATTERNS = [
      r"|\b(code|pin)\b.{0,20}\b(they|we|i|google|whats ?app) (just )?(sent|texted) (to )?(you|your)\b"),
     ("investment", "bad", "Pushes an investment or trading platform",
      r"\b(trading|investment|mining|staking) (platform|site|app|account|pool)\b|\bforex\b|\bcrypto ?(trading|mining|arbitrage)\b"
-     r"|\bguaranteed (profits?|returns?)\b|\b\d{1,3}\s?% (profit|returns?|a (day|week|month)|daily|weekly)\b|\bpassive income\b"
+     r"|\bguaranteed (profits?|returns?)\b|\b\d{1,3}\s?% (profit|returns?|a (day|week|month)|daily|weekly)\b|\b(you (can|could|will)|help you|start (earning|making|building)|teach you)\b.{0,30}\bpassive income\b|\bpassive income (opportunity|stream|with|from (crypto|trading))\b"
      r"|\bmy (uncle|aunt|mentor|teacher|cousin)\b.{0,40}\b(insider|signals?|tips? on (crypto|trading))\b"
      r"|\bwithdraw(al)?\b.{0,30}\b(fee|tax|deposit)\b|\bliquidity pool\b|\binvest(ing)?\b.{0,30}\b(with me|together|in (crypto|bitcoin|usdt|gold|forex)|on (this|the|my) (platform|site|app))\b"
-     r"|\bi (can|will) (teach|show) you (how )?to (trade|invest)\b|\b(make|earn)\b.{0,20}\d.{0,20}\b(daily|weekly|a day|a week|trading)\b"
-     r"|\b(let me|i will|i'?ll|i can) (guide|coach|mentor) you\b|\b(buy|send)\b.{0,15}\b(usdt|usdc|btc|bitcoin|eth|crypto)\b.{0,60}\b(platform|site|app|wallet)\b"),
+     r"|\bi (can|will) (teach|show) you (how )?to (trade|invest)\b|\b(you|we|members|clients|investors)\b.{0,15}\b(make|earn)\b.{0,12}([$€£]\s?\d|\d[\d,.]*\s?(k|%|usdt?|dollars?|euros?|pounds?|bucks)\b).{0,20}\b(daily|weekly|a day|a week)\b|\b(you|members|clients|investors)\b.{0,15}\bearn\b.{0,8}\d{3,}(?!\d* ?(points|xp|miles|stars|coins)).{0,20}\b(daily|weekly|a day|a week)\b"
+     r"|\b(make|made|earn|earned)\b.{0,12}([$€£]\s?\d|\d{3,}).{0,20}\btrading\b"
+     r"|\b(let me|i will|i'?ll|i can) (guide|mentor|coach) you\b.{0,40}\b(trad\w*|invest\w*|crypto|platform|regist\w*|sign ?up|profits?|step|process|market|wallet|deposit|withdraw\w*)\b|\b(buy|send)\b.{0,15}\b(usdt|usdc|btc|bitcoin|eth|crypto)\b.{0,60}\b(platform|site|app|wallet)\b"),
     ("emergency", "warn", "Emergencies, fees and blocked funds",
      r"\b(medical|family|urgent) emergency\b|\b(is|have|having) an emergency\b(?! at work)|\bin (the )?hospital\b.{0,40}\b(can ?not|can'?t|unable to) pay\b|\b(in|at|to) (the )?hospital\b.{0,60}\b(bill|pay|money|surgery|urgent)\b|\bneeds? (urgent )?surgery\b"
      r"|\bstranded\b|\bdetained\b|\barrested\b|\bcustoms (office|officer|duty|is holding|held|seized)\b|\b(account|funds|card)( has| have)? (is|was|got|are|been) (frozen|blocked)\b"
@@ -73,7 +74,7 @@ PATTERNS = [
     ("novideo", "warn", "Avoids video or calls",
      r"\b(camera|webcam|cam|front camera)\b.{0,12}\b(broken|not working|doesn'?t work|stopped working|damaged|faulty)\b"
      r"|\bcan'?t (do |make |have )?(a )?(video|video ?calls?|video ?chat|facetime)\b|\bcan'?t (ever )?call\b.{0,30}\b(rig|ship|base|camp|network|security|allowed)\b|\bno video ?calls?\b"
-     r"|\bnot allowed\b.{0,20}\b(calls?|video|phones?)\b|\bfor security reasons\b|\bclassified\b|\b(phones?|internet|calls?) (is|are) restricted\b"),
+     r"|\bnot allowed\b.{0,20}\b(calls?|video|phones?)\b|\bfor security reasons\b|\b(my|the|our) (location|mission|position|unit|work|job|operation|assignment|whereabouts)\b.{0,15}\bclassified\b|\b(it|that|this)('?s| is) classified\b(?! as)|\b(phones?|internet|calls?) (is|are) restricted\b"),
     ("secrecy", "warn", "Asks for secrecy",
      r"\bdon'?t tell (anyone|anybody|your (family|friends|kids|children|son|daughter|bank))\b|\bkeep (it|this) (a )?(secret|between us|private)\b"
      r"|\b(is|be|stay|remain) our (little )?secret\b|\bdelete (this|the|our|these) (chat|messages?|conversation)\b|\b(if|when) the bank asks\b"),
@@ -110,6 +111,9 @@ FOUND = {
     "addresses": clues.STREET.pattern,
     "routings": r"(?i:\brouting|\baba)\b[^\d\n]{0,30}(\d{9})\b(?!\d)",
     "sortcodes": r"(?i:\bsort ?code)\b[^\d\n]{0,20}(\d\d[- ]?\d\d[- ]?\d\d)\b(?![- ]?\d)",
+    "accounts": r"(?i:\b(?:account|acct|a/c)\.? ?(?:number|no\.?|num|#)(?: is)?[ :.#-]{0,4}|\b(?:acct|a/c)[ :#]{1,3})(\d{6,17})\b(?!\d)",
+    "cashtags": r"(?<![\w$])\$[A-Za-z][A-Za-z0-9_-]{2,19}\b",
+    "ifscs": r"(?i:\bifsc)\b(?i:[ /:.#-]|code|number|is){0,20}\b([A-Z]{4}0[A-Z0-9]{6})\b",
     "swifts": r"(?i:\bswift|\bbic)\b(?i:[ /:.#-]|code|number|is|bic|swift){0,25}\b([A-Z]{4}(?:" + "|".join(COUNTRY) + r")[A-Z0-9]{2}(?:[A-Z0-9]{3})?)\b",   # the country in the middle keeps words out
     "ibans": r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b",
 }
@@ -389,6 +393,8 @@ def analyse(messages, case, phone_tz=""):
     my_tz = zone(case.get("my_timezone")) or system_zone()[0]
     home = zone(case.get("their_timezone")) or zone(home_zone(case.get("location", "")))
     extra, out["told"], out["weather"] = clues.read_chat(messages, them, case, home, my_tz, stamp)
+    out["clock_said"] = [{"offset": off, "text": text, "day": day} for off, _, text, day, _ in clues.clock_statements(theirs, home, my_tz)][:20]
+    out["sky"] = clues.the_sky(theirs, my_tz)
     out["flights"], out["ships"] = clues.flights(theirs, stamp), clues.ships(theirs, stamp)
     out["signals"] += extra
     read_words(theirs, messages[0]["at"], out)
@@ -485,15 +491,22 @@ def read_words(theirs, start, out):
         cre = re.compile(rx, re.I if kind in ("links", "emails") else 0)
         seen = {}
         for i, m in theirs:
+            accounts = [true_iban(x) for x in re.findall(FOUND["ibans"], m["text"])] if kind == "phones" else ()
             for hit in cre.findall(m["text"]):
                 hit = hit.rstrip(".,;:!?")
-                if kind == "phones" and len(re.sub(r"\D", "", hit)) < 9:
+                if kind == "ibans" and not true_iban(hit) or accounts and any(re.sub(r"\D", "", hit) in a for a in accounts):   # letters and digits that only look like one, and pieces of one
+                    continue
+                if kind == "ibans":
+                    hit = " ".join(re.findall(".{1,4}", true_iban(hit)))
+                if kind == "phones" and len(re.sub(r"\D", "", hit)) < 9 or kind == "cashtags" and (re.fullmatch(r"\$(?:[A-Z]{2,5}|(?i:usd[tc]?|btc|eth|doge|xrp|sol|ada|shib|ltc|bnb|trx|pepe))", hit) or not re.search(r"cash ?app|cash ?tag", m["text"], re.I)):
                     continue
                 seen.setdefault(hit, {"value": hit, "at": stamp(m), "n": i + 1})
         if seen:
             found[kind] = list(seen.values())[:MAX_FOUND]
         if len(seen) > MAX_FOUND:
             more[kind] = len(seen) - MAX_FOUND
+    if payees := clues.payees(theirs, out["senders"], stamp):
+        found["payees"] = payees
     out["found"], out["found_more"] = found, more
 
     # --- distinctive sentences: scripts get reused word for word

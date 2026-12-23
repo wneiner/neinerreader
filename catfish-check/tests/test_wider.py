@@ -97,7 +97,7 @@ class BankNumbers(unittest.TestCase):
         self.assertIn("stands behind money apps and prepaid cards", text_of(green))
         self.assertEqual((chase["bank"], levels(chase)), ("JPMorgan Chase", ["info"]))
         self.assertEqual((wrong["valid"], levels(wrong)), (False, ["warn"]))
-        self.assertIn("isn't in the open copy", text_of(unknown))
+        self.assertIn("list of 2018, the last one", text_of(unknown))
         self.assertIn("they say they live in the United Kingdom", text_of(self.look({"routings": ["021000021"]}, location="Leeds, UK")[0][0]))
 
     def test_swift_and_sort_codes(self):
@@ -116,7 +116,7 @@ class BankNumbers(unittest.TestCase):
     def test_a_list_that_moved_is_not_an_answer(self):
         rows, checks = self.look({"routings": ["021000021"]}, {"list:FedACHdir": "<html>moved</html>"})
         self.assertEqual(checks["US routing number 02100002"], "error")
-        self.assertEqual(rows[0]["signals"], [])
+        self.assertIn("couldn't be looked up", text_of(rows[0]))
 
     def test_what_counts_in_a_chat(self):
         def picks(kind, text):
@@ -280,9 +280,10 @@ class Clues(unittest.TestCase):
 class Papers(unittest.TestCase):
     def test_what_a_document_says(self):
         self.assertEqual([s["level"] for s in clues.paper("UNITED NATIONS. Fund Release Order. The clearance fee is $500")], ["bad"])
-        self.assertEqual([s["level"] for s in clues.paper("The clearance fee is 40 dollars")], ["warn"])
-        self.assertEqual([s["level"] for s in clues.paper("A letter from the FBI")], ["info"])
-        for ordinary in ("Invoice 12 for the kitchen", "The un head start programme", "Beneficiary name and address: Mark Webb", "Next of kin form", "Certificate of ownership for the car", "an inheritance", ""):
+        self.assertEqual([s["level"] for s in clues.paper("Please fill in the fund release form")], ["warn"])
+        self.assertEqual([s["level"] for s in clues.paper("FBI\nOffice of the director\nA letter")], ["info"])
+        for ordinary in ("Pizza House. A delivery fee of $3.99 is included", "Lease agreement. Tenant to provide IRS Form W-9. A delivery charge of $25", "Acme employee handbook. Vacation request form and leave request form",
+                         "Jane Doe\nEconomist\n2017 research intern, World Bank\n2015 United Nations volunteer", "An activation fee of $35 is due", "Invoice 12 for the kitchen", "The un head start programme", "Beneficiary name and address: Mark Webb", "Next of kin form", "Certificate of ownership for the car", "an inheritance", ""):
             self.assertEqual(clues.paper(ordinary), [], ordinary)
 
     @unittest.skipUnless(shutil.which("pdftotext"), "needs pdftotext")

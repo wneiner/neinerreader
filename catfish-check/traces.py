@@ -5,6 +5,8 @@ enrich.py runs these, with the same rules as sources.py: no answer raises, so it
 Each was tried against the live service in December 2026, except where SOURCES.md says otherwise.
 """
 
+import csv
+import io
 import json
 import re
 import urllib.parse
@@ -100,7 +102,7 @@ def exchange_names():
         if len(found) < 100:
             raise RuntimeError("the list has a new layout, so it wasn't used")
         return json.dumps(found)
-    with open(kept("exchanges.json", "brianleect/etherscan-labels/main/data/etherscan/combined/combinedAllLabels.json", tidy), encoding="utf-8") as f:
+    with open(kept("exchange-wallets.json", "brianleect/etherscan-labels/main/data/etherscan/combined/combinedAllLabels.json", tidy), encoding="utf-8") as f:
         return json.load(f)
 
 
@@ -465,6 +467,8 @@ OFFICIAL = (("CERT Polska, Poland's national computer security team", "official-
             ("Switzerland's financial regulator (FINMA)", "official-finma.txt", "https://data.opensanctions.org/datasets/latest/ch_finma_warnings/entities.ftm.json"),
             ("France's financial regulator (AMF)", "official-france.txt", "https://www.data.gouv.fr/api/1/datasets/listes-noires-des-entites-non-autorisees-a-proposer-des-produits-ou-services-financiers-en-france/"),
             ("Belgium's financial regulator (FSMA)", "official-belgium.txt", "https://www.fsma.be/en/warnings/de-companies-operating-unlawfully-in-belgium?page&_format=csv"),
+            ("the EU's market authority (ESMA), as a crypto firm without a licence", "official-esma.txt", "https://www.esma.europa.eu/sites/default/files/2024-12/NCASP.csv"),
+            ("Malaysia's central bank (BNM), as not licensed there", "official-malaysia-bank.txt", "https://data.opensanctions.org/datasets/latest/my_consumer_alert_list/entities.ftm.json"),
             ("Malaysia's securities regulator (SC), as not licensed there", "official-malaysia.txt", "https://data.opensanctions.org/datasets/latest/my_investor_alert_list/entities.ftm.json"),
             ("Hong Kong's bank regulator (HKMA), as a fake bank site", "official-hkma.txt", "https://api.hkma.gov.hk/public/bank-svf-info/fraudulent-bank-scams?lang=en&pagesize=1000"))
 FDIC = "https://api.fdic.gov/banks/institutions?filters=ACTIVE:1&fields=NAME,WEBADDR&limit=10000&format=json"
@@ -486,6 +490,8 @@ def official_lists(targets):
             text = E.fetch_list(next(x["url"] for x in json.loads(text)["resources"] if str(x.get("format")).lower() == "csv")).decode("utf-8", "replace")
         if text.lstrip("\ufeff").startswith(("Title;", '"nom";')):   # the lists of Belgium and France. The second also has email addresses scammers used
             found = {h.removeprefix("www.") for h in re.findall(r"(?<![\w.-])(?:[a-z0-9-]+\.)+[a-z]{2,24}(?![\w-])", re.sub(r"[^\s\";,]+@", " ", text.lower()))} - MAJOR_SITES - SHARED_SITES - E.FREE_MAIL - NOT_THEIRS
+        elif "ae_website" in text[:600]:   # the EU's list has a column for the address
+            found = {h for row in csv.DictReader(io.StringIO(text.lstrip("\ufeff"))) for h in hosts_in(row.get("ae_website"))} - MAJOR_SITES - SHARED_SITES
         elif '"ftm' in text[:400] or '"schema":' in text[:2000]:   # a list by OpenSanctions, one record per line
             found = {h for line in text.splitlines() if '"website"' in line for x in json.loads(line)["properties"].get("website") or [] for h in hosts_in(x)} - MAJOR_SITES - SHARED_SITES
         elif text.lstrip().startswith("{"):
@@ -507,6 +513,74 @@ def official_lists(targets):
                 on[t].append(name)
     E.run_parallel([(f"Official list: {n.split(',')[0].split(' (')[0]}", lambda n=n, f=f, u=u: one(n, f, u)) for n, f, u in OFFICIAL], workers=3)
     return on, len(read)
+
+
+def phone_numbers(text):
+    """The digits of each number in "800-555-0147 888-555-0148, +44 (0)20 7946 0123"."""
+    found, text = [], text.replace("(0)", "")
+    us = r"(?<![\d+])(?:\+?1[ .-]{0,2})?\(?\d{3}\)?[ .-]{0,2}\d{3}[ .-]{0,2}\d{4}(?!\d)"
+    for part in re.split(r"(?=\+)|[,;/]", text):
+        if not part.startswith("+") or re.match(r"\+1(?!\d{11})", part):
+            found += re.findall(us, part)
+            part = re.sub(us, " , ", part)
+        found += re.findall(r"\+?\d[\d ().-]{7,18}\d", part)
+    return [re.sub(r"\D", "", n) for n in found]
+
+
+def sec_list():
+    """The US SEC's public alert of firms that sell investments without being registered, invented regulators, and people posing as real firms: {"domains": {site: name},
+    "names": {...}, "phones": {digits: name}, "emails": {...}}. The SEC refuses programs, so it is read from the copy OpenSanctions makes every day."""
+    def tidy(body):
+        rows = [json.loads(line) for line in body.decode("utf-8", "replace").splitlines() if line.strip()]
+        kind = {r["properties"]["entity"][0]: (r["properties"].get("program") or [""])[0] for r in rows if r.get("schema") == "Sanction" and r["properties"].get("entity")}
+        out = {"domains": {}, "names": {}, "phones": {}, "emails": {}, "posing": []}
+        for r in rows:
+            p, name = r["properties"], next(iter(r["properties"].get("name") or []), "")
+            if r.get("schema") == "Sanction" or not name:
+                continue
+            for x in p.get("website") or []:
+                out["domains"].update({h: name for h in hosts_in(x) if h not in MAJOR_SITES | SHARED_SITES})
+            for x in p.get("phone") or []:
+                for digits in phone_numbers(x):
+                    out["phones"]["1" + digits if len(digits) == 10 else digits] = name
+            out["emails"].update({x.strip().lower(): name for x in p.get("email") or [] if "@" in x})
+            if not kind.get(r.get("id"), "").startswith("Impersonators"):   # those have the name of the honest firm
+                out["names"].update({E.company_key(n): n for n in p.get("name") or [] if len(E.company_key(n)) >= 6})
+            else:
+                out["posing"].append(name)
+        if len(out["domains"]) < 500 or len(out["phones"]) < 300:
+            raise RuntimeError("the list has a new layout, so it wasn't used")
+        return json.dumps(out)
+    with open(kept("sec-pause-2.json", "https://data.opensanctions.org/datasets/latest/us_sec_pause/entities.ftm.json", tidy), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def on_sec_list(case, wrote, papers):
+    """Every number and email address they used, in the case, the chat or a document, that a fake firm on the SEC's list used too: [{"value", "firm", "where"}]."""
+    listed, out = sec_list(), []
+    asked = [(e164(case), "phone", "their phone number"), ((case.get("email") or "").lower(), "email", "their email address")]
+    asked += [(x, "phone", "a number in the chat") for x in wrote.get("phones", [])] + [(x.lower(), "email", "an email address in the chat") for x in wrote.get("emails", [])]
+    asked += [(x, kind, f"in the document {d.get('file')}") for d in papers for kind, key in (("phone", "phones"), ("email", "emails")) for x in d.get(key) or []]
+    for value, kind, where in asked:
+        digits = re.sub(r"\D", "", value)
+        firm = listed["emails"].get(value) if kind == "email" else listed["phones"].get(digits) or (listed["phones"].get("1" + digits) if len(digits) == 10 else None)
+        if value and firm and not any(o["value"] == value for o in out):
+            out.append({"value": value, "firm": firm, "where": where, "posing": firm in listed.get("posing", [])})
+    return out
+
+
+def fake_firm(case, item):
+    """Whether the company they say they work for has the name of a firm on the SEC's list."""
+    name = (case.get("employer") or "").strip()
+    if not name:
+        return []
+
+    def one():
+        hit = sec_list()["names"].get(E.company_key(name))
+        if hit:
+            item("US warning list: their employer", "found", f"The SEC warns about a firm called \"{hit}\", which isn't registered or doesn't exist. Honest firms can have the same name, so compare the address and the phone number.",
+                 [{"label": hit, "sub": "SEC public alert (PAUSE)", "url": "https://www.sec.gov/enforcement-litigation/public-alerts-unregistered-soliciting-entities"}], level="warn", badge="Same name")
+    return [("SEC list, their employer", one)]
 
 
 def fake_site(domain, r):
@@ -668,8 +742,7 @@ def reddit_reports(case, item):
             d = got("https://api.pullpush.io/reddit/search/submission/?subreddit=Scams&size=10&q=" + urllib.parse.quote(f'"{words}"'), timeout=25)
         if not isinstance(d, dict) or not isinstance(d.get("data"), list):
             raise RuntimeError("the service didn't give an answer")
-        flat = re.sub(r"\W", "", words).lower()
-        return [p for p in d["data"] if isinstance(p, dict) and flat in re.sub(r"\W", "", f"{p.get('title')} {p.get('selftext')}").lower()]   # both also return near matches
+        return [p for p in d["data"] if isinstance(p, dict) and holds(words, f"{p.get('title')} {p.get('selftext')}")]   # both also return near matches
 
     def one(what, forms):
         found = {}
@@ -698,8 +771,15 @@ def asks_for(case):
     return asks
 
 
-def flat(text):
-    return re.sub(r"\W", "", str(text or "")).lower()
+def holds(words, text):
+    """Whether a text really has this number, address or username in it. Numbers may be written with spaces and dashes. In everything else the signs count,
+    so john.williams isn't found in a post about somebody called John Williams."""
+    digits = re.sub(r"\D", "", words)
+    if re.fullmatch(r"[\d\s().+-]+", words) and digits:
+        rx = r"(?<!\d)(?:\+?1[\s().-]{0,3})?" + r"[\s().-]{0,3}".join(digits) + r"(?!\d)"
+    else:
+        rx = r"(?<![\w.@+-])" + re.escape(words) + r"(?!\w|[.@-]\w)"
+    return bool(re.search(rx, str(text or ""), re.I))
 
 
 def scam_haters(case, first, last, item):
@@ -720,7 +800,7 @@ def scam_haters(case, first, last, item):
     def one(what, forms):
         found = {}
         for words in forms:
-            for title, on, url, real in posts(words, lambda text: flat(words) in flat(text)):   # the search also returns near matches
+            for title, on, url, real in posts(words, lambda text: holds(words, text)):   # the search also returns near matches
                 if real:
                     found[url] = (title, on)
             if found:
@@ -747,7 +827,7 @@ def telegram_posts(case, item):
         n, none, rows = json.loads(text) if text else (0, False, [])
         if not n and not none:
             raise RuntimeError("the page came without results in it")
-        rows = [r for r in rows if flat(words) in flat(" ".join(r))]
+        rows = [r for r in rows if holds(words, " ".join(r))]
         if rows:
             item(f"On Telegram: {what}", "found", f"{plural(len(rows), 'public Telegram post')} or group{'s' if len(rows) > 1 else ''} with it. See whether people warn about it, or whether they advertise it themselves.",
                  [{"label": t[:100] or u, "sub": a[:160], "url": u} for t, a, u in rows[:5]], badge="On Telegram")
@@ -888,6 +968,8 @@ def ships(said, item):
         status, page, _ = E.look(page_url, as_json=False, timeout=20)
         if status != 200 or not re.search(r"<tbody|No results", str(page)):
             raise RuntimeError(f"HTTP {status}" if status != 200 else "the page has a new layout")
+        if "/vessels/details/" in page and 'class="slna"' not in page:
+            raise RuntimeError("the page has a new layout")
         rows = []
         for row in re.findall(r"(?s)<tr>.*?</tr>", page):
             bit = lambda rx, row=row: plain(next(iter(re.findall(rx, row)), ""))   # noqa: E731
@@ -974,32 +1056,104 @@ def home_spot(location):
     rows = [x for x in (d or {}).get("results") or [] if isinstance(x, dict) and fold(x.get("name", "")) == fold(town)]
     country, state = country_of(location), us_state(location)
     rows = [x for x in rows if not country or x.get("country_code") == country]
+    if not country and len({x.get("country_code") for x in rows}) > 1:   # Birmingham in England or in Alabama? Then nothing can be compared
+        return None
     if country == "US" and state != "US":
         rows = [x for x in rows if US_STATE_NAMES.get(fold(x.get("admin1", ""))) == state]
     best = max(rows, key=lambda x: x.get("population") or 0, default=None)
     return best and (best["latitude"], best["longitude"], ", ".join(x for x in (best["name"], best.get("admin1") if country == "US" else best.get("country")) if x))
 
 
-def weather(case, said):
-    """Compares what they wrote about the weather with what it was where they say they live. Open-Meteo is told the town and the dates."""
-    if not said:
+def sky(said, spot, out):
+    """What they wrote about the sun, against where it stood over the town they say they live in. Worked out on this computer."""
+    wrong = []
+    for s in said:
+        height, climbing = clues.sun_height(spot[0], spot[1], datetime.fromisoformat(s["utc"]))
+        fits = clues.sun_verdict(s["kind"], height, climbing)
+        if fits is None:
+            continue
+        was = f"The sun stood {height:.0f}° above the horizon" if height > 1 else f"It was night, with the sun {-height:.0f}° below the horizon" if height < -6 else "The sun was at the horizon"
+        out["rows"].append({"at": s["at"][:10], "text": s["text"], "was": was, "fits": fits, "n": s["n"]})
+        if not fits:
+            wrong.append((s, was))
+    right = sum(1 for r in out["rows"] if r["fits"] and "sun" in r["was"].lower())
+    if len(wrong) > right:
+        s, was = wrong[0]
+        on = date.fromisoformat(s["at"][:10])
+        out["signals"].append(E.sig("warn", f"What they wrote about the sun doesn't fit {spot[2]}{f' {len(wrong)} times' if len(wrong) > 1 else ''}. On {on.day} {on:%b %Y} they wrote \"{s['text']}\". {was} there at that moment. A trip explains one of these", "weather"))
+
+
+HOLIDAYS_OF = ("NG", "GH", "CI", "CM", "ZA", "KE", "MA", "EG", "PH", "ID", "CN", "TR", "RU", "UA", "GB", "US", "CA", "AU", "DE", "FR", "NL", "BE", "ES", "IT")   # where the question "whose holiday was it then" usually ends
+
+
+def holidays(case, said, out):
+    """"It's a public holiday here", against the public holidays of the country they say they live in."""
+    home = country_of(case.get("location", ""))
+    if not (said and home):
+        return
+
+    def named(country, day_):
+        rows = got(f"https://date.nager.at/api/v3/PublicHolidays/{day_[:4]}/{country}") if country else []
+        if not isinstance(rows, list):
+            raise RuntimeError("the service didn't give an answer")
+        return next((str(r.get("name")) for r in rows if isinstance(r, dict) and r.get("date") == day_), "")
+    for s in said[:3]:
+        on, when = s["at"][:10], date.fromisoformat(s["at"][:10])
+        around = {(when + timedelta(days=n)).isoformat() for n in (-1, 0, 1)}   # their day may not be yours
+        own = next((h for d in sorted(around) if (h := named(home, d))), "")
+        if own:
+            out["rows"].append({"at": on, "text": s["text"], "was": f"{own}, a public holiday in {the_country(home)}", "fits": True, "n": s["n"]})
+            continue
+        others = []
+        for c in HOLIDAYS_OF:
+            try:
+                if c != home and named(c, on):
+                    others.append(country_name(c))
+            except E.Offline:
+                raise
+            except Exception:   # not knowing this one doesn't change what is certain
+                continue
+        was = f"No public holiday in {the_country(home)}" + (f". It was one in {', '.join(others[:3])}" if others and len(others) <= 4 else "")
+        out["rows"].append({"at": on, "text": s["text"], "was": was, "fits": False, "n": s["n"]})
+        out["signals"].append(E.sig("warn", f"On {when.day} {when:%b %Y} they wrote \"{s['text']}\". {was}. Holidays of a single state, town or religion can be missing, so ask which one it was", "weather"))
+
+
+def weather(case, said, seen=()):
+    """Compares what they wrote about the weather, the sun and holidays with what it was where they say they live. Open-Meteo is told the town and the dates."""
+    if not said and not seen:
         return None
     out = {"signals": [], "rows": []}
-    spot = home_spot(case.get("location", ""))
+    E.check("Public holidays", holidays, case, [s for s in seen if s["kind"] == "holiday"], out)
+    spot = home_spot(case.get("location", "")) if said or any(s["kind"] != "holiday" for s in seen) else None
     if not spot:
-        return None
+        return out if out["rows"] else None
+    sky([s for s in seen if s["kind"] != "holiday"], spot, out)
+    if not said:
+        return out
+    try:
+        return compare_days(case, said, spot, out)
+    except E.Offline:
+        raise
+    except Exception:
+        if out["rows"]:   # the sun and the holidays were still compared
+            E.CHECKS.append({"name": "Weather archive", "status": "error", "detail": "the service didn't give an answer"})
+            return out
+        raise
+
+
+def compare_days(case, said, spot, out):
     days = sorted({s["at"][:10] for s in said})
     last = min(date.fromisoformat(days[-1]), date.today() - timedelta(days=1))
     first = date.fromisoformat(days[0])
     if first > last or first.year < 1950:
-        return None
+        return out if out["rows"] else None
     first = max(first, last - timedelta(days=700))
     d = got(f"https://archive-api.open-meteo.com/v1/archive?latitude={spot[0]:.2f}&longitude={spot[1]:.2f}&start_date={first}&end_date={last}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum&timezone=auto", timeout=25)
     table = (d or {}).get("daily")
     if not isinstance(table, dict) or not table.get("time"):
         raise RuntimeError("the service didn't give an answer")
     by_day = {t: {"max": a, "min": b, "rain": c, "snow": s} for t, a, b, c, s in zip(table["time"], *(table.get(k) or [None] * len(table["time"]) for k in ("temperature_2m_max", "temperature_2m_min", "precipitation_sum", "snowfall_sum")))}
-    wrong = []
+    wrong, right = [], 0
     for s in said:
         was = by_day.get(s["at"][:10])
         fits = clues.weather_verdict(s["kind"], was) if was else None
@@ -1010,9 +1164,9 @@ def weather(case, said):
             continue
         text = f"{was['min']:.0f} to {was['max']:.0f}°C ({was['min'] * 1.8 + 32:.0f} to {was['max'] * 1.8 + 32:.0f}°F), " + (f"{was['snow']:.0f} cm of snow" if was.get("snow") else f"{was['rain']:.0f} mm of rain" if (was.get("rain") or 0) >= 1 else "dry")
         out["rows"].append({"at": s["at"][:10], "text": s["text"], "was": text, "fits": fits, "n": s["n"]})
+        right += fits
         if not fits:
             wrong.append((s, text))
-    right = sum(1 for r in out["rows"] if r["fits"])
     if len(wrong) >= 2 or any(s["kind"] == "snow" for s, _ in wrong):
         s, text = next(((s, t) for s, t in wrong if s["kind"] == "snow"), wrong[0])
         on = date.fromisoformat(s["at"][:10])

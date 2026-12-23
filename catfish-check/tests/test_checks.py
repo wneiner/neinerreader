@@ -155,12 +155,11 @@ class Offline(unittest.TestCase):
         self.assertEqual([(s["level"], s.get("tag")) for s in hit], [("warn", None)])
 
     def test_genuine_firms_on_the_sec_list_are_left_out(self):
-        rows = "".join(f"<tr><td>Fake Broker {i}</td><td>Unregistered Soliciting Entities</td></tr>" for i in range(60))
-        page = f'<a href="?page=1">2</a><table><tr><td>Name</td><td>Category</td></tr>{rows}<tr><td>Honest Capital</td><td>Impersonators of Genuine Firms</td></tr></table>'
-        with mock_net({"https://www.sec.gov/": (200, page, {})}):
+        with mock_net():
             got = enrich.load_watchlist(*enrich.WATCHLISTS[2])
-        self.assertIn("fakebroker7", got["names"])
-        self.assertNotIn("honestcapital", got["names"])
+        self.assertIn("fakecapital8", got["names"])
+        self.assertNotIn("fakecapital7", got["names"])   # that entry has the name of the honest firm it imitates
+        self.assertIn("sec-warned-7.example", got["domains"])
 
     def test_a_redesigned_list_is_an_error_not_an_all_clear(self):
         with mock_net({"https://dfpi.ca.gov/": (200, "<p>We moved</p>", {}), "https://www.cftc.gov/": (200, "<table><tr><td>1</td><td>x</td></tr></table>", {})}):
@@ -781,8 +780,9 @@ class LocalPage(unittest.TestCase):
         self.home = os.path.join(self.tmp.name, "cases")
         os.makedirs(os.path.join(self.home, "mark", "images"))
         os.makedirs(os.path.join(self.home, "mark", "input"))
+        os.makedirs(os.path.join(self.home, "mark", "sites"))
         for rel, text in (("mark/dashboard.html", "DASH"), ("mark/case.json", '{"title": "Mark </script>"}'), ("mark/input/chat.txt", "PRIVATE"), ("mark/images/a.jpg", "PIC"),
-                          ("mark/images/x.html", "<script>"), ("overview.html", "ALL"), ("../outside.jpg", "OUT")):
+                          ("mark/images/x.html", "<script>"), ("mark/sites/shop.example.png", "SITE"), ("mark/sites/x.html", "<script>"), ("overview.html", "ALL"), ("../outside.jpg", "OUT")):
             with open(os.path.join(self.home, rel), "w") as f:
                 f.write(text)
         os.symlink(os.path.join(self.tmp.name, "outside.jpg"), os.path.join(self.home, "mark", "images", "link.jpg"))
@@ -834,9 +834,10 @@ class LocalPage(unittest.TestCase):
     def test_only_pages_and_pictures_are_served(self):
         self.assertEqual(self.ask("GET", "/cases/mark/dashboard.html")[2], b"DASH")
         self.assertEqual(self.ask("GET", "/cases/mark/images/a.jpg")[2], b"PIC")
+        self.assertEqual(self.ask("GET", "/cases/mark/sites/shop.example.png")[2], b"SITE")
         self.assertEqual(self.ask("GET", "/cases/overview.html")[2], b"ALL")
         for path in ("mark/input/chat.txt", "mark/case.json", "../outside.jpg", "%2e%2e/outside.jpg", "mark/images/..%2f..%2f..%2foutside.jpg", "mark/images/link.jpg",
-                     "mark/images/x.html", "mark/images", "", "/etc/passwd"):
+                     "mark/images/x.html", "mark/sites/x.html", "mark/images", "", "/etc/passwd"):
             self.assertEqual(self.ask("GET", "/cases/" + path)[0], 404, path)
         self.assertNotIn(b"Mark </script>", self.ask("GET", "/")[2])
 
@@ -1146,14 +1147,15 @@ class PhotoPlaces(unittest.TestCase):
         self.assertGreater(common.km_outside(self.LAGOS, "US"), 7000)
         self.assertIsNone(common.km_outside(self.LAGOS, ""))
 
-    def places(self, *points, origin="provided", location="Houston, TX"):
-        images = [{"origin": origin, "gps": p} for p in points]
+    def places(self, *points, origin="provided", location="Houston, TX", taken=datetime.now().date().isoformat()):
+        images = [{"origin": origin, "gps": p, "taken": taken} for p in points]
         return [(c["level"], c["text"]) for c in dashboard.cross_checks({"location": location}, {}, None, None, images)]
 
     def test_one_trip_is_not_a_warning(self):
         self.assertEqual([lv for lv, _ in self.places(self.LAGOS)], ["info"])
         self.assertEqual([lv for lv, _ in self.places(self.LAGOS, self.LAGOS, self.HOUSTON)], ["info"])
         self.assertEqual([lv for lv, _ in self.places(self.LAGOS, self.LAGOS)], ["warn"])
+        self.assertEqual([lv for lv, _ in self.places(self.LAGOS, self.LAGOS, taken="2015-05-01")], ["info"])   # they may have moved since
         self.assertEqual(self.places(self.HOUSTON), [])
         self.assertEqual(self.places((32.0, -116.6)), [])                           # just over the Mexican border
         self.assertEqual(self.places(self.LAGOS, self.LAGOS, origin="found"), [])
@@ -1200,12 +1202,14 @@ class ChatNumbers(unittest.TestCase):
         self.assertEqual(dashboard.chat_phones(None), [])
 
     def test_a_number_alone_accuses_nobody(self):
-        case, enr = {"location": "Houston, TX"}, {"profiles": [{"platform": "GitHub", "handle": "m", "place": "Lagos", "country": "NG"}]}
+        case, enr = {"location": "Houston, TX"}, {"profiles": [{"platform": "GitHub", "handle": "mark_w88", "place": "Lagos", "country": "NG"}]}
         chat_out = self.chat("+234 803 123 4567")
         self.assertEqual(dashboard.cross_checks(case, {}, chat_out, None, []), [])
         out = dashboard.cross_checks(case, enr, chat_out, None, [])
         self.assertEqual([c["level"] for c in out], ["warn"])
         self.assertIn("+2348031234567", out[0]["text"])
+        enr["profiles"][0]["handle"] = "jack"   # and it can't vouch for a stranger's page either
+        self.assertEqual(dashboard.cross_checks(case, enr, chat_out, None, []), [])
 
 
 @unittest.skipUnless(shutil.which("bash") and shutil.which("jq"), "needs bash and jq")
@@ -1431,7 +1435,7 @@ class RealAnswers(unittest.TestCase):
         for place, zone in (("Houston, Texas", "America/Chicago"), ("London, England", "Europe/London"), ("Lagos, Nigeria", "Africa/Lagos"), ("Vancouver, Canada", "America/Vancouver"),
                             ("Kyiv", "Europe/Kyiv"), ("Canada", ""), ("Russia", ""), ("somewhere", ""), ("", "")):
             self.assertEqual(common.home_zone(place), zone, place)
-        for zone in {*common.STATE_ZONES.values(), *common.COUNTRY_ZONES.values(), *(z for _, z in common.CITY_ZONES)}:
+        for zone in {*common.STATE_ZONES.values(), *common.COUNTRY_ZONES.values(), *(z for _, _, z in common.CITY_ZONES)}:
             self.assertIsNotNone(chat.zone(zone), zone)
 
     def night_owl(self, phone_zone="", **case):
@@ -1625,12 +1629,19 @@ class Script(unittest.TestCase):
         fn = "source <(sed -n '/^clean_username()/,/^}/p' \"$0\"); for u in \"$@\"; do echo \"[$(clean_username \"$u\")]\"; done"
         links = {"https://instagram.com/": "", "https://instagram.com/bob/reels/": "bob", "https://reddit.com/user/bob/comments/": "bob", "https://www.linkedin.com/in/bob/details/": "bob",
                  "https://instagram.com/p/Cxyz/": "", "https://www.tiktok.com/@bob/video/123": "bob", "www.snapchat.com/add/bob": "bob", "t.me/bob": "bob", "@bob": "bob",
-                 "https://facebook.com/profile.php?id=5": "", "a/b": "", "../x": "", "https://x.com/bob#a": "bob"}
+                 "https://facebook.com/profile.php?id=5": "", "https://www.youtube.com/channel/UCabc": "", "https://open.spotify.com/artist/4Z8W": "", "https://www.linkedin.com/company/acme": "", "https://x.com/i/status/1": "", "a/b": "", "../x": "", "https://x.com/bob#a": "bob"}
         r = subprocess.run(["bash", "-c", fn, os.path.join(os.path.dirname(HERE), "catfish-check.sh"), *links], capture_output=True, text=True)
         self.assertEqual(r.stdout.split(), [f"[{v}]" for v in links.values()])
         self.sh("run", "x", "--username", "bob", "--quick", "--offline", "--no-open")
+        self.assertIn("nothing in this case matches", self.sh("run", "x", "--remove", "x", "--quick", "--offline", "--no-open").stdout)   # its name isn't one of the details
         self.sh("run", "x", "--remove", "https://instagram.com/bob/", "--quick", "--offline", "--no-open")
         self.assertEqual(self.case("x")["usernames"], [])
+
+    def test_variants_never_look_like_options(self):
+        fn = "source <(sed -n '/^username_variants()/,/^}/p' \"$0\"); username_variants _mark_w99"
+        got = subprocess.run(["bash", "-c", fn, os.path.join(os.path.dirname(HERE), "catfish-check.sh")], capture_output=True, text=True).stdout.split()
+        self.assertTrue(got)
+        self.assertEqual([v for v in got if v[0] in "-."], [])
 
     def test_a_failed_paid_lookup_keeps_the_last_good_one(self):
         bin_dir = os.path.join(self.tmp.name, ".local", "bin")

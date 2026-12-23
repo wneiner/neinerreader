@@ -26,7 +26,9 @@ SITES = {
     "flickr.com": ("Flickr", r"/(?:people|photos)/([^/]+)"), "letterboxd.com": ("Letterboxd", r"/([^/]+)/?$"), "clubhouse.com": ("Clubhouse", r"/@([^/]+)"), "kick.com": ("Kick", r"/([^/]+)/?$"),
     "open.spotify.com": ("Spotify", r"/user/([^/]+)"), "gitlab.com": ("GitLab", r"/([^/]+)/?$"), "monzo.me": ("Monzo", r"/([^/]+)"),
     "disqus.com": ("Disqus", r"/by/([^/]+)"), "gettr.com": ("Gettr", r"/user/([^/]+)"), "imgur.com": ("Imgur", r"/user/([^/]+)"), "deviantart.com": ("DeviantArt", r"/([^/]+)/?$"), "tumblr.com": ("Tumblr", r"/([^/]+)/?$"),
-    "untappd.com": ("Untappd", r"/user/([^/]+)"), "tradingview.com": ("TradingView", r"/u/([^/]+)"), "farcaster.xyz": ("Farcaster", r"/([^/]+)/?$"), "warpcast.com": ("Farcaster", r"/([^/]+)/?$")}
+    "untappd.com": ("Untappd", r"/user/([^/]+)"), "tradingview.com": ("TradingView", r"/u/([^/]+)"), "farcaster.xyz": ("Farcaster", r"/([^/]+)/?$"), "warpcast.com": ("Farcaster", r"/([^/]+)/?$"),
+    "bandlab.com": ("BandLab", r"/([^/]+)/?$"), "fansly.com": ("Fansly", r"/([^/]+)"), "audiomack.com": ("Audiomack", r"/([^/]+)/?$"), "myspace.com": ("Myspace", r"/([^/]+)/?$"), "openstreetmap.org": ("OpenStreetMap", r"/user/([^/]+)"),
+    "lemmy.world": ("Lemmy", r"/u/([^/]+)"), "instructables.com": ("Instructables", r"/member/([^/]+)"), "strava.com": ("Strava", r"/athletes/([^/]+)")}
 NOT_A_NAME = {"share", "sharer", "intent", "home", "p", "reel", "reels", "explore", "watch", "channel", "hashtag", "search", "pages", "groups", "profile.php", "login", "company", "status", "stories", "music", "playlist", "about", "legal", "help"}
 IN_WORDS = re.compile(r"(?<![\w@])(instagram|insta|ig|snapchat|snap|sc|tiktok|tik tok|tt|twitter|telegram|tg|youtube|yt|facebook|fb|threads|twitch|onlyfans|cash ?app|venmo|paypal)(?:\s*[:\-–>|]+\s*[@$]?|\s+is\s+@|\s*[@$])(?!https?:|www\.)([A-Za-z0-9_][\w.]{2,29})", re.I)
 WORD_SITE = {"ig": "Instagram", "insta": "Instagram", "instagram": "Instagram", "snap": "Snapchat", "sc": "Snapchat", "snapchat": "Snapchat", "tt": "TikTok", "tiktok": "TikTok", "tik tok": "TikTok", "twitter": "X",
@@ -102,15 +104,15 @@ def connect(case, enrich, images, same_picture, same_face=(), written=None):
     sent = [im for im in images if im.get("origin") == "provided" and not im.get("url")]
     nodes = []
     for p in people:
-        nodes.append({"label": label(p), "url": p.get("url") or "", "at": account(p.get("url") or ""), "to": mentions(p), "name": p.get("name") or "", "place": p.get("country") or "",
+        nodes.append({"label": label(p), "url": p.get("url") or "", "at": account(p.get("url") or ""), "to": mentions(p), "name": p.get("name") or "", "place": p.get("country") or "", "wallets": {str(w).lower() for w in p.get("wallets") or []},
                       "bio": re.sub(r"\W+", " ", fold(p.get("bio") or "")).strip(), "pic": pics.get(p.get("image") or ""), "created": p.get("created") or ""})
     email = e.get("email") or {}
     if email.get("accounts"):
         nodes.append({"label": "Their email address", "url": "", "at": None, "to": {a: "proven" for a in map(account, email["accounts"]) if a}, "name": next((n["name"] for n in email.get("names") or []), ""),
                       "place": "", "bio": "", "pic": pics.get(email.get("found_image") or ""), "created": ""})
     for w in e.get("wallets") or []:
-        if w.get("accounts"):
-            nodes.append({"label": "Crypto wallet " + w["address"][:8] + "…", "url": "", "at": None, "to": {a: "proven" for a in map(account, w["accounts"]) if a}, "name": "", "place": "", "bio": "", "pic": None, "created": ""})
+        if w.get("accounts") or any(str(w.get("address")).lower() in n.get("wallets", ()) for n in nodes):
+            nodes.append({"label": "Crypto wallet " + w["address"][:8] + "…", "url": "", "at": None, "to": {a: "proven" for a in map(account, w.get("accounts") or []) if a}, "name": "", "place": "", "bio": "", "pic": None, "created": "", "wallets": {str(w["address"]).lower()}})
 
     parent = list(range(len(nodes)))
 
@@ -131,6 +133,8 @@ def connect(case, enrich, images, same_picture, same_face=(), written=None):
             shared = sorted(s for s in set(a["to"]) & set(b["to"]) if s not in (a["at"], b["at"]))
             if shared:
                 why.append(f"{a['label']} and {b['label']} both link to " + (shared[0][1] if shared[0][0] == "web" else f"{shared[0][0]} @{shared[0][1]}"))
+            if a.get("wallets") and b.get("wallets") and a["wallets"] & b["wallets"]:
+                why.append(("have the same crypto wallet", a["label"], b["label"]))
             if a["pic"] and b["pic"] and same_picture(a["pic"], b["pic"]):
                 why.append(("use the same picture", a["label"], b["label"]))
             elif a["pic"] and b["pic"] and frozenset((a["pic"]["file"], b["pic"]["file"])) in same_face:
@@ -178,6 +182,11 @@ def connect(case, enrich, images, same_picture, same_face=(), written=None):
                 value = str(value).lower() if kind != "phone" else ("+" if str(value).strip().startswith("+") else "") + re.sub(r"\D", "", str(value))
                 if value not in known and value not in ((case.get("email") or "").lower(), re.sub(r"[^\d+]", "", case.get("phone") or "")):
                     leads.setdefault((kind, value), {"kind": kind, "value": value, "site": "", "from": [], "sure": False})["from"].append(f"written on {file}")
+    for d in e.get("documents") or []:   # addresses and numbers in the papers they sent
+        for kind, key in (("email", "emails"), ("phone", "phones")):
+            for value in d.get(key) or []:
+                if value not in ((case.get("email") or "").lower(), re.sub(r"[^\d+]", "", case.get("phone") or "")):
+                    leads.setdefault((kind, value), {"kind": kind, "value": value, "site": "", "from": [], "sure": False})["from"].append(f"in the document {d.get('file')}")
     rank = {"phone": 0, "email": 1, "username": 2, "website": 3}
     found = sorted(leads.values(), key=lambda x: (rank[x["kind"]], -len(x["from"]), x["value"]))
     for x in found:

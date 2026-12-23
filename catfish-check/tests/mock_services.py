@@ -188,6 +188,18 @@ ROUTES = {
     "https://qrqyjzdil7.execute-api.us-east-1.amazonaws.com/": (200, {"results": []}, {}), "https://inmate.tdcj.texas.gov/": (200, "<title>TDCJ Inmate Search -  No Matches Found</title>", {}),
     "https://www.bitcoinwhoswho.com/": (200, "<h3>BITCOIN ADDRESS REPORT</h3>", {}), "https://horizon.stellar.org/": (404, {"status": 404}, {}), "https://api.koios.rest/": (200, [], {}),
     "https://api.gopluslabs.io/api/v1/token_security/": (200, {"code": 1, "message": "OK", "result": {}}, {}),
+    # round five
+    "list:free-email-domains": ["comcast.net", "btinternet.com", "bigpond.com"],
+    "https://www.bandlab.com/": (404, {"errorCode": 404}, {}), "https://apiv3.fansly.com/": (200, {"success": True, "response": []}, {}), "https://audiomack.com/": (200, '<meta property="og:title" content="Audiomack - Music platform empowering artists">', {}), "https://myspace.com/": (404, "gone", {}),
+    "https://www.openstreetmap.org/": (404, "gone", {}), "https://lemmy.world/": (404, {"error": "not_found"}, {}), "https://community.fandom.com/": (200, {"query": {"users": [{"name": "X", "missing": ""}]}}, {}), "https://www.instructables.com/": (404, "gone", {}), "https://www.strava.com/": (404, "gone", {}),
+    "https://lookup.robokiller.com/": (200, '<div id="userReputation"><h3> Positive </h3></div><div id="userReports"><h3>0</h3></div>', {}), "https://www.shouldianswer.com/": (200, "<p>4155550132</p><p>Nobody has rated this number yet.</p>", {}),
+    "https://urlscan.io/screenshots/": (404, b"", {}), "https://ifsc.razorpay.com/": (404, "Not Found", {}), "https://api.rugcheck.xyz/": (400, {"error": "unable to generate report"}, {}), "https://date.nager.at/": (200, [{"date": f"{time.gmtime().tm_year}-01-01", "name": "New Year's Day"}], {}),
+    "list:NCASP.csv": "\ufeffae_competentAuthority,ae_commercial_name,ae_website\n" + "\n".join(f"FSMA,Firm {i},https://eu-warned-{i}.example/" for i in range(150)),
+    "list:CASPS.csv": "\ufeffae_competentAuthority,ae_homeMemberState,ae_lei_name,ae_commercial_name,ae_website\n" + "\n".join(f"FMA,AT,Firm {i} GmbH,Licensed {i},https://www.eu-licensed-{i}.example (not yet operational)" for i in range(150)),
+    "list:my_consumer_alert_list": sanctioned("my_consumer_alert_list", [("LegalEntity", {"name": [f"Fund {i}"], "website": [f"https://bnm-warned-{i}.example/"]}) for i in range(150)]),
+    "list:us_sec_pause": "\n".join(json.dumps(x) for i in range(520) for x in (
+        {"id": f"s{i}", "schema": "Company", "properties": {"name": [f"Fake Capital {i}"], "website": [f"http://www.sec-warned-{i}.example/ (down)"], "phone": [f"1-646-555-{i:04d}"], "email": [f"info@sec-warned-{i}.example"]}},
+        {"id": f"p{i}", "schema": "Sanction", "properties": {"entity": [f"s{i}"], "program": ["Impersonators of Genuine Firms" if i == 7 else "Unregistered Soliciting Entities"]}})),
     "list:FedACHdir": "\n".join(f"{n:09d}O0110000150122415000000000{'FIRST TEST BANK':<36}{'1 MAIN ST':<36}{'ATLANTA':<20}GA303094470877372245711" for n in range(6000)) + f"\n061120000O0110000150122415000000000{'GREEN DOT BANK':<36}{'1 MAIN ST':<36}{'PASADENA':<20}CA303094470877372245711\n021000021O0110000150122415000000000{'JPMORGAN CHASE':<36}{'1 MAIN ST':<36}{'TAMPA':<20}FL303094470877372245711",
     "list:SwiftCodes/": {"country": "Germany", "list": [{"id": 1, "bank": "DEUTSCHE BANK AG", "city": "FRANKFURT", "branch": None, "swift_code": "DEUTDEFF500"}]},
     "list:data.gouv.fr": {"resources": [{"format": "xlsx", "url": "https://lists.example/amf-today.xlsx"}, {"format": "csv", "url": "https://lists.example/amf-today.csv"}]},

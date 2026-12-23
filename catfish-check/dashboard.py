@@ -26,10 +26,11 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import quote, quote_plus
 from zoneinfo import ZoneInfo
 
+import claims
 import clues
 import correlate
 import photolist
-from common import (MAJOR_SITES, SHARED_SITES, SHORTENERS, country_name, country_of, home_zone, host_of, is_stock, km_outside, load_case, looks_like_name, names_match, parse_gps, plural, sha256,
+from common import (MAJOR_SITES, SHARED_SITES, SHORTENERS, country_name, country_of, home_zone, host_of, is_stock, km_outside, load_case, looks_like_name, names_match, only_surname_differs, parse_gps, plural, sha256,
                     the_country, us_state, write_atomic)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -263,6 +264,7 @@ def photo_answers(results):
     people = part("people", dict)
     pairs = [p for p in people.get("pairs") or [] if isinstance(p, list) and len(p) == 3 and isinstance(p[0], str) and isinstance(p[1], str) and isinstance(p[2], (int, float))] if isinstance(people.get("pairs"), list) else []
     return {"read": read, "faces": people.get("faces") if isinstance(people.get("faces"), dict) else {}, "pairs": pairs, "towns": {k: v["name"] for k, v in part("towns", dict).items() if isinstance(v, dict) and isinstance(v.get("name"), str)}, "web": web,
+            "lands": {k: str(v.get("country") or "").upper() for k, v in part("towns", dict).items() if isinstance(v, dict)},
             "checks": [c for c in part("checks", list) if isinstance(c, dict)]}
 
 
@@ -373,8 +375,9 @@ def build_images(case_dir, case):
         if origin == "provided" and (whose := clues.owner(meta, case.get("name") or "")):
             marks.append(whose)
         flags += marks + (read_flags(looked["read"][c["sha256"]], case) if origin != "found" and c["sha256"] in looked["read"] else [])
-        if c.get("dhash") and (listed := photolist.find(c["dhash"], c.get("dhash_mirror", ""))):
-            flags.append(photolist.flag(listed, found=origin == "found"))
+        known = photolist.find(c.get("dhash") or "", c.get("dhash_mirror") or "")
+        if known:
+            flags.append(photolist.flag(known, found=origin == "found"))
         gps = parse_gps(meta.get("GPSPosition"))
         if gps:
             away = km_outside(gps, country_of(case.get("location", "")))
@@ -406,7 +409,7 @@ def build_images(case_dir, case):
             "sha256": c["sha256"], "bytes": st.st_size, "gps": list(gps) if gps else None,
             "web": web if origin != "found" else None, "exif": fields, "flags": flags, "ai": ai, "ai_level": ai_level, "url": "",
             "taken": photo_day(meta.get("DateTimeOriginal")), "camera": clues.camera_name(meta) if origin == "provided" else "", "ids": clues.camera_ids(meta) if origin == "provided" else [],
-            "clock": clues.camera_clock(meta) if origin == "provided" else None, "text": str(looked["read"].get(c["sha256"], {}).get("text") or "") if origin != "found" else "",
+            "clock": clues.camera_clock(meta) if origin == "provided" else None, "land": looked["lands"].get(f"{gps[0]:.2f},{gps[1]:.2f}", "") if gps else "", "listed": known["last"][1] if known and known["distance"] <= photolist.SAME and origin != "found" else "", "text": str(looked["read"].get(c["sha256"], {}).get("text") or "") if origin != "found" else "",
             "dhash": c.get("dhash", ""), "dhash_mirror": c.get("dhash_mirror", ""),
         })
     if fresh != cache:
@@ -1019,11 +1022,11 @@ def collect_names(case, enrich, phone):
     return out
 
 
-def collect_places(case, enrich, phone, chat=None):
+def collect_places(case, enrich, phone, chat=None, images=()):
     """Country evidence about where the person is, with its source."""
     e = enrich or {}
     out = [p for p in (e.get("email") or {}).get("places", []) if p.get("country")]
-    out += [{"source": f"{p['platform']} @{p['handle']}", "text": p["place"], "country": p["country"], "handle": p["handle"], "site": p["platform"]}
+    out += [dict({"source": f"{p['platform']} @{p['handle']}", "text": p["place"], "country": p["country"], "handle": p["handle"], "site": p["platform"]}, **({"weak": True} if p["platform"] == "OpenStreetMap" else {}))
             for p in e.get("profiles", []) if p.get("country")]
     h = e.get("headers") or {}
     if h.get("ip_country"):
@@ -1033,6 +1036,15 @@ def collect_places(case, enrich, phone, chat=None):
     for i in e.get("ibans", []):
         if i.get("valid"):
             out.append({"source": "Bank account", "text": i["country"], "country": i["cc"], "weak": True})
+    lands = {im["land"] for im in images if im.get("origin") == "provided" and im.get("land")}
+    days = {im.get("taken") for im in images if im.get("origin") == "provided" and im.get("land") and claims.recent(im, chat)}
+    out += [{"source": "Photos they sent (place in the file)", "text": country_name(c), "country": c, "weak": len(lands) > 1 or len(days) < 2} for c in sorted(lands)]   # one day, or several countries, is a holiday
+    nation = claims.A3.get(str((e.get("mrz") or {}).get("nationality") or ""), "") if (e.get("mrz") or {}).get("valid") else ""
+    if nation:
+        out.append({"source": "Nationality in the passport or ID", "text": country_name(nation), "country": nation, "weak": True})
+    for d in e.get("documents", []):
+        for number, region in chat_phones({"found": {"phones": [{"value": x} for x in d.get("phones") or []]}}):
+            out.append({"source": f"Number in {d.get('file')} ({number})", "text": country_name(region), "country": region, "weak": True})
     main = re.sub(r"\D", "", (phone or {}).get("e164", ""))
     for number, region in chat_phones(chat):
         if re.sub(r"\D", "", number) != main:
@@ -1043,13 +1055,18 @@ def collect_places(case, enrich, phone, chat=None):
 def independent(members):
     """Sources that don't depend on each other, in words. One username on ten sites is one source: if it belongs to a stranger, all ten do."""
     out, sites = [], {}
+    papers = sorted({m["source"] for m in members if str(m["source"]).startswith("Document ")})   # ten payslips saved by one clerk are one source
+    if papers:
+        out.append(papers[0] if len(papers) == 1 else f"Documents ({', '.join(p.partition(' ')[2] for p in papers[:3])})")
     for m in members:
-        if m.get("handle"):
-            sites.setdefault(m["handle"], []).append(m["site"])
+        if m["source"] in papers:
+            continue
+        if m.get("handle"):   # mark_w99 and mark.w99 are one idea of one person
+            sites.setdefault(re.sub(r"[._-]", "", m["handle"].lower()), []).append((m["site"], m["handle"]))
         elif m["source"] not in out:
             out.append(m["source"])
-    for handle, where in sites.items():
-        where = sorted(set(where))
+    for named in sites.values():
+        handle, where = named[0][1], sorted({w for w, _ in named})
         out.append(f"{where[0]} @{handle}" if len(where) == 1 else f"accounts called @{handle} ({', '.join(where[:3])}{f' and {len(where) - 3} more' if len(where) > 3 else ''})")
     return sorted(out, key=str.lower)
 
@@ -1083,6 +1100,7 @@ def chat_phones(chat):
 def cross_checks(case, enrich, chat, phone, images, tied_accounts=()):
     """Comparisons between findings from different sources. Each returns {level, text, tag, cards}."""
     out = []
+    ours = lambda m: not m.get("handle") or f"{m['site']} @{m['handle']}" in (tied_accounts or ()) or rare_handle([m])   # noqa: E731  anyone can be thibault
     claimed_name = case.get("name", "")
 
     # 1. Names from independent sources that agree with each other but not with the name given.
@@ -1101,18 +1119,23 @@ def cross_checks(case, enrich, chat, phone, images, tied_accounts=()):
             out.append({"level": "warn" if rare else "info", "tag": "name" if rare else "shared-name", "cards": ["accounts-card"], "text":
                         f"{sources[0][0].upper() + sources[0][1:]} go by \"{key}\"" + (f", not {claimed_name}" if claimed_name else "") + ". " +
                         ("The username is unusual, so they probably belong to one person. " + THIRD_PARTY if rare else "Many people share a username like this one, so it matters only if one of the accounts is really theirs")})
+        if not any(ours(m) for m in members):   # only strangers so far. One solid source with the same name makes them count
+            continue
         if len(sources) >= 2:
-            out.append({"level": "bad", "tag": "name", "cards": ["contact-card", "accounts-card", "sent-card"], "text":
+            married = claimed_name and only_surname_differs(key, claimed_name)
+            out.append({"level": "warn" if married else "bad", "tag": "name", "cards": ["contact-card", "accounts-card", "sent-card"], "text":
                         f"{plural(len(sources), 'separate source')} give the name \"{key}\"" +
-                        (f", not {claimed_name}" if claimed_name else "") + f": {', '.join(sources)}. {THIRD_PARTY}"})
+                        (f", not {claimed_name}" if claimed_name else "") + f": {', '.join(sources)}. " + ("The first name is the same, so a marriage or a surname they kept to themselves explains it. Ask them" if married else THIRD_PARTY)})
 
     # 2. Places.
     claimed_country = country_of(case.get("location", ""))
-    places = collect_places(case, enrich, phone, chat)
+    places = collect_places(case, enrich, phone, chat, images)
     by_country = {}
     for p in places:
         by_country.setdefault(p["country"], []).append(p)
     for country, members in by_country.items():
+        if not any(ours(m) and not m.get("weak") for m in members):   # a bank account or a number in the chat is too weak to vouch for a stranger's page
+            continue
         strong, sources = independent([m for m in members if not m.get("weak")]), independent(members)
         if claimed_country and country != claimed_country and len(sources) >= 2 and strong:
             out.append({"level": "bad" if len(strong) >= 2 else "warn", "tag": "place", "cards": ["contact-card", "accounts-card"], "text":
@@ -1129,15 +1152,16 @@ def cross_checks(case, enrich, chat, phone, images, tied_accounts=()):
     tagged = [im for im in images if im.get("origin") == "provided" and im.get("gps")]
     away = [im for im in tagged if (km_outside(im["gps"], claimed_country) or 0) > GPS_MARGIN_KM]
     if away:
-        nowhere_near = len(away) >= 2 and len(away) == len(tagged)
+        late = [im for im in tagged if claims.recent(im, chat)]   # where they were years ago is no contradiction
+        nowhere_near = len(late) >= 2 and all(im in away for im in late)
         out.append({"level": "warn" if nowhere_near else "info", "tag": "place", "cards": ["photos-card"], "text":
                     f"{len(away)} of {plural(len(tagged), 'photo')} with a location {'was' if len(away) == 1 else 'were'} taken outside "
-                    f"{the_country(claimed_country)}, where they say they live. Trips explain this, so ask about the places"})
+                    f"{the_country(claimed_country)}, where they say they live. " + ("Trips explain this, so ask about the places" if late else "They are old or undated, and people move, so this alone says little")})
 
     # The clocks and cameras in their photos. A phone sets its own clock to where it is.
     sent = [im for im in images if im.get("origin") == "provided"]
     home = case.get("their_timezone") or home_zone(case.get("location", ""))
-    clocks = [im for im in sent if im.get("clock") is not None and im.get("taken")]
+    clocks = [im for im in sent if im.get("clock") is not None and claims.recent(im, chat)]
     try:
         off = [im for im in clocks if abs((im["clock"] - datetime.fromisoformat(im["taken"]).replace(hour=12, tzinfo=ZoneInfo(home)).utcoffset().total_seconds() / 3600 + 12) % 24 - 12) >= 3] if home else []
     except (ValueError, KeyError, OSError):
@@ -1152,7 +1176,7 @@ def cross_checks(case, enrich, chat, phone, images, tied_accounts=()):
     # 3. Clocks: the email they sent, the chat pattern and the zone they claim.
     h = (enrich or {}).get("headers") or {}
     hours = (chat or {}).get("hours") or {}
-    hdr, inferred, claimed_off = h.get("utc_offset"), hours.get("inferred_offset"), hours.get("claimed_offset")
+    hdr, claimed_off = h.get("utc_offset"), hours.get("claimed_offset")
 
     if claimed_off is None and h.get("date"):   # no chat to take it from, but the place they gave has a clock too
         try:
@@ -1162,10 +1186,14 @@ def cross_checks(case, enrich, chat, phone, images, tied_accounts=()):
 
     def gap(a, b):
         return abs(((a - b) + 12) % 24 - 12)
-    if hdr is not None and inferred is not None and gap(hdr, inferred) <= 2 and claimed_off is not None and gap(hdr, claimed_off) >= 4:
+    together = claims.agreeing(claims.clocks(case, enrich, chat, images, set(tied_accounts or ()), rare_handle))
+    if together:
+        count = {2: "Two", 3: "Three", 4: "Four", 5: "Five"}.get(len(together), str(len(together)))
+        told = [f"{c['what']} UTC{c['offset']:+g}" for c in together]
         out.append({"level": "bad", "tag": "hours", "cards": ["chat-card", "contact-card"], "text":
-                    f"Two separate clocks agree with each other and not with their story: the email they sent was written on a device set to "
-                    f"UTC{hdr:+g}, and their quiet hours in the chat suggest about UTC{inferred:+g}. Where they say they live is UTC{claimed_off:+g}"})
+                    f"{count} separate clocks agree with each other and not with their story: {', '.join(told[:-1])}, and {told[-1]}. Where they say they live is UTC{together[0]['home']:+g}"})
+    if any(c["source"] == "email" for c in together):
+        pass
     elif hdr is not None and claimed_off is not None and gap(hdr, claimed_off) >= 3:
         out.append({"level": "warn", "tag": "hours", "cards": ["contact-card"], "text":
                     f"The email they sent was written on a device set to UTC{hdr:+g}; where they say they live is UTC{claimed_off:+g}. Travel explains this too"})
@@ -1198,6 +1226,22 @@ def cross_checks(case, enrich, chat, phone, images, tied_accounts=()):
             if f"{p['platform']} @{p['handle']}" in (tied_accounts or ()) or rare_handle([p]):   # anyone can be called john there
                 out.append({"level": "warn", "tag": "story", "cards": ["accounts-card", "chat-card"], "text": f"The {p['platform']} profile @{p['handle']} says {p['age']}, but in the chat they said they are {said[0]}. Ask about it"})
 
+    # The birth date in a passport against the age they gave.
+    by_passport = claims.passport_age((enrich or {}).get("mrz"))
+    if by_passport is not None and said and min(abs(by_passport - a) for a in said) >= 2:
+        out.append({"level": "warn", "tag": "story", "cards": ["sent-card", "chat-card"], "text": f"The birth date in the passport or ID they sent makes them {by_passport}, but in the chat they said they are {said[0]}. Either the document isn't theirs, or the age isn't true"})
+
+    # Somebody else's name on the account they want the money on.
+    payees = [x["value"] for x in ((chat or {}).get("found") or {}).get("payees", [])]
+    other = next((p for p in payees if claimed_name and names_match(p, claimed_name) is False), "")
+    if other:
+        asked = any(p.get("key") == "money" for p in (chat or {}).get("patterns") or [])
+        out.append({"level": "bad" if asked else "warn", "tag": "payee", "cards": ["chat-card"], "text": f"They {'want money on' if asked else 'wrote about'} an account in the name of {other}, not {claimed_name}. Scammers have victims' money sent through other people's accounts, so it can't be followed back to them"})
+
+    # Numbers and addresses that a fake firm on the SEC's list used.
+    for x in (enrich or {}).get("listed") or []:
+        out.append({"level": "bad", "tag": "reports", "cards": ["contact-card" if "chat" not in x["where"] else "chat-card"], "text": f"{x['value']} ({x['where']}) is on the US warning list of fake firms" + (f". Somebody used it while posing as the real firm \"{x['firm']}\"" if x.get("posing") else f", where it belongs to \"{x['firm']}\"")})
+
     # 4. Their Reply-To address is a second email worth checking.
     if h.get("reply_to") and h["reply_to"] != (case.get("email") or "").lower():
         out.append({"level": "info", "cards": ["contact-card"], "text":
@@ -1223,7 +1267,7 @@ def build_timeline(case, enrich, chat, images):
         if p.get("created") and not (len(common) > 4 and p in common):   # a popular username brings the lives of a dozen strangers
             ev.append({"date": p["created"], "what": f"{p['platform']} account @{p['handle']} created", "kind": "created"})
     for l in e.get("links", []):
-        if l.get("registered"):
+        if l.get("registered") and l.get("source") != "email":   # the email check already has that one
             ev.append({"date": l["registered"], "what": f"Site {l['domain']} registered", "kind": "created", "domain": l["domain"]})
     for w in e.get("wallets", []):
         if w.get("first_used"):
@@ -1271,8 +1315,10 @@ def build_index(case, images, phone, accounts, enrich=None, chat=None, identity=
     e = enrich or {}
     h = e.get("headers") or {}
     domains = {l.get("domain") for l in e.get("links", [])
-               if l.get("domain") and l.get("expanded", True) and not l.get("invite") and l["domain"] not in MAJOR_SITES | SHARED_SITES and l["domain"] not in SHORTENERS}
+               if l.get("domain") and l.get("expanded", True) and not l.get("invite") and l.get("source") != "email" and l["domain"] not in MAJOR_SITES | SHARED_SITES and l["domain"] not in SHORTENERS}
     short = {l["input"].lower().split("://")[-1].rstrip("/") for l in e.get("links", []) if not l.get("expanded", True)} | {l["invite"].lower() for l in e.get("links", []) if l.get("invite")}
+    said = lambda kind: [str(x.get("value") or "") for x in ((chat or {}).get("found") or {}).get(kind) or []]   # noqa: E731
+    said_words = [s["text"] for s in (chat or {}).get("signals") or [] if "parcel number" in str(s.get("text"))]
     scripts = {re.sub(r"\W+", " ", s["text"].lower()).strip() for s in (chat or {}).get("scripts", [])}
     return {
         "id": case.get("id"),
@@ -1295,7 +1341,14 @@ def build_index(case, images, phone, accounts, enrich=None, chat=None, identity=
         "next": sorted({a for w in e.get("wallets", []) for a in w.get("next") or []}),
         "twins": sorted({t for l in e.get("links", []) for t in l.get("twins") or []}),
         "sources": sorted({i for im in images for i in im.get("ids") or []} | {i for d in e.get("documents", []) for i in d.get("ids") or []}),
-        "ibans": ["".join(ch for ch in i.upper() if ch.isalnum()) for i in case.get("ibans", [])],
+        "ibans": sorted({"".join(ch for ch in i.upper() if ch.isalnum()) for i in case.get("ibans", []) + said("ibans")}),
+        "accounts": sorted(set(said("accounts"))),
+        "mail_sites": sorted({l["domain"] for l in e.get("links", []) if l.get("source") == "email" and l.get("domain") and "rank" in l and not l["rank"]}),   # only when it is known to be small
+        "payees": sorted({p.lower() for p in said("payees")}),
+        "tags": sorted({t.lower() for t in said("cashtags")}),
+        "parcels": sorted({n for m in said_words for n, *_ in clues.tracking(m)}),
+        "ships": sorted({str(s.get("value")).upper() for s in (chat or {}).get("ships") or []}),
+        "posts": sorted({im["listed"] for im in images if im.get("listed")}),
         "domains": sorted(domains),
         "short_links": sorted(short),
         "doc_hashes": [d["sha256"] for d in e.get("documents", []) if d.get("sha256")],
@@ -1305,7 +1358,8 @@ def build_index(case, images, phone, accounts, enrich=None, chat=None, identity=
         "scripts": sorted(s for s in scripts if len(s.split()) >= 9),
         "linked": (identity or {}).get("mentions", []),
         "seen": sorted({x["value"].lower() for x in ((chat or {}).get("found") or {}).get("emails", [])} | {n for n, _ in chat_phones(chat)}
-                       | {x["value"] for x in (identity or {}).get("leads", []) if x["kind"] in ("email", "phone")}),
+                       | {x["value"] for x in (identity or {}).get("leads", []) if x["kind"] in ("email", "phone") and not all(str(f).startswith("in the document") for f in x.get("from") or [""])}),
+        "papers": sorted({v for d in e.get("documents", []) for k in ("emails", "phones") for v in d.get(k) or [] if not re.match(r"\+1(?:8(?:00|33|44|55|66|77|88))|no-?reply@|donotreply@", v)}),
         "registered": sorted({f"{l['registered']} {f['value']}|{l['domain']}" for l in e.get("links", []) if l.get("registered") for f in l.get("facts", []) if f["label"] == "Registrar"}),
         "hits": len(accounts["rows"]),
         "voip": bool(phone and phone.get("voip")),
@@ -1343,9 +1397,17 @@ def compare_index(a, b):
     for x in sorted((seen_a & (seen_b | {b["phone"], b["email"]})) | (seen_b & {a["phone"], a["email"]})):
         if x:
             add("email" if "@" in x else "phone", "strong", f"{x} came up in both cases, in a chat or on a profile")
+    for x, y in ((a, b), (b, a)):
+        for v in sorted(set(x.get("papers", [])) & ({y["phone"], y["email"]} - {""}))[:3]:
+            add("email" if "@" in v else "phone", "strong", f"{v} is theirs in one case and in a document in the other")
+    for v in sorted(set(a.get("papers", [])) & set(b.get("papers", [])))[:3]:
+        add("document", "medium", f"{v} is in documents in both cases. An airline's or a bank's own number can be in many")
     for x in sorted(set(a.get("linked", [])) & set(b.get("linked", [])))[:5]:
         site, _, name = x.partition(":")
         add("account", "medium", f"Accounts in both cases link to {name if site == 'web' else site + ' @' + name}")
+    for x, y in ((a, b), (b, a)):
+        for u in sorted({str(l).partition(":")[2] for l in x.get("linked", []) if not str(l).startswith("web:")} & set(y["usernames"]) - set(x["usernames"]))[:3]:
+            add("account", "medium", f"An account in one case links to @{u}, the username in the other")
     for i in sorted(set(a.get("sources", [])) & set(b.get("sources", []))):
         add("photo" if i.startswith("camera") else "document", "strong" if i.startswith("camera") else "medium", "Files in both cases were made with the same camera (same serial number)" if i.startswith("camera") else "Files in both cases were edited from the same original (same document ID)")
     paid_a, paid_b = ({w.lower() for w in x.get("wallets", [])} for x in (a, b))
@@ -1368,6 +1430,20 @@ def compare_index(a, b):
         add("wallet", "strong", "Same crypto wallet " + w[:10] + "…" + w[-6:])
     for i in sorted(set(a.get("ibans", [])) & set(b.get("ibans", []))):
         add("bank", "strong", "Same bank account " + i[:4] + "…" + i[-4:])
+    for x in sorted(set(a.get("mail_sites", [])) & (set(b.get("mail_sites", [])) | set(b.get("domains", [])))) + sorted(set(b.get("mail_sites", [])) & set(a.get("domains", []))):
+        add("email", "medium", f"Both have to do with {x}, a small site: an email address in one case, and an address or a link in the other")
+    for x in sorted(set(a.get("accounts", [])) & set(b.get("accounts", []))):
+        add("bank", "strong", f"Same account number, ending in {x[-4:]}")
+    for x in sorted(set(a.get("payees", [])) & set(b.get("payees", []))):
+        add("bank", "strong", f"Both wanted money on an account in the name of {x.title()}")
+    for x in sorted(set(a.get("tags", [])) & set(b.get("tags", []))):
+        add("bank", "strong", f"Both gave the Cash App name {x}")
+    for x in sorted(set(a.get("parcels", [])) & set(b.get("parcels", []))):
+        add("script", "strong", f"The same parcel number, {x}, was sent in both chats")
+    for x in sorted(set(a.get("ships", [])) & set(b.get("ships", []))):
+        add("script", "medium", f"Both named the ship {x.title()}")
+    for x in sorted(set(a.get("posts", [])) & set(b.get("posts", [])))[:2]:
+        add("photo", "medium", "Photos in both cases are in one post on the list of photos that scammers use. Some posts hold hundreds of pictures")
     for d in sorted(set(a.get("domains", [])) & set(b.get("domains", []))):
         add("link", "strong", f"Both cases include a link to {d}")
     for d in sorted(set(a.get("short_links", [])) & set(b.get("short_links", []))):
@@ -1385,8 +1461,8 @@ def compare_index(a, b):
         add("username", "medium", "Same username @" + u)
     for u in sorted((set(a["usernames"]) & set(b.get("alt_handles", []))) | (set(b["usernames"]) & set(a.get("alt_handles", [])))):
         add("username", "medium", f"@{u} is the username in one case and a close variant or linked account in the other")
-    shared_names = [n for n in a.get("found_names", [])
-                    if any(names_match(n, x) is True and names_match(x, n) is True for x in b.get("found_names", []))]
+    shared_names = [n for n in a.get("found_names", []) if len(n.split()) >= 2   # half the world is called Mike
+                    if any(len(x.split()) >= 2 and names_match(n, x) is True and names_match(x, n) is True for x in b.get("found_names", []))]
     if shared_names:
         add("name", "medium", f"The name \"{max(shared_names, key=len)}\" turned up in the checks for both cases")
     if a.get("employer") and len(a["employer"]) > 4 and a["employer"] == b.get("employer"):
@@ -1411,7 +1487,7 @@ def find_links(case_dir, index):
             continue
         matches = compare_index(index, oi)
         if matches:
-            links.append({"id": other, "title": oi["title"], "platform": oi.get("platform", ""),
+            links.append({"id": other, "title": oi["title"], "platform": oi.get("platform", ""), "name": oi.get("name", ""),
                           "href": "../" + quote(other) + "/dashboard.html", "matches": matches})
     return links
 
@@ -1425,7 +1501,7 @@ def build_evidence(case_dir, images=()):
     known = {"images/" + im["file"]: im["sha256"] for im in images if im.get("sha256")}
     derived = {os.path.join("results", n) for n in ("index.json", "imgcache.json", "enrich.json", "chat.json")}
     rows = []
-    for sub in ("images", "documents", "input", "results"):
+    for sub in ("images", "documents", "input", "sites", "results"):
         base = os.path.join(case_dir, sub)
         for root, dirs, files in os.walk(base):
             dirs[:] = [d for d in dirs if d not in ("flipped", "thumbs", "answers")]
@@ -1518,6 +1594,8 @@ def count_red(data):
             for v in node:
                 walk(v)
     walk(data)
+    n += sum(1 for c in data.get("cross") or [] if c.get("level") == "bad")
+    n += sum(1 for i in (data.get("story") or {}).get("items") or [] if i.get("level") == "bad" and i.get("status") == "found")
     return n + len(data.get("linked", []))
 
 
@@ -1580,6 +1658,7 @@ def build_case(case_dir, index_only=False):
         "documents": enrich.get("documents", []),
         "mrz": enrich.get("mrz"),
         "chat": chat,
+        "claims": claims.build(case, enrich, usable_chat, phone, email, images, identity, linked, collect_names(case, enrich, phone), collect_places(case, enrich, phone, usable_chat, images), {"independent": independent, "rare": rare_handle}),
         "cross": cross_checks(case, enrich, usable_chat, phone, images, identity["tied"]) + face_signals(images, looked) + time_signals,
         "timeline": timeline,
         "identity": identity,

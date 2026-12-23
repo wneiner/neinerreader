@@ -14,9 +14,10 @@ E = None   # enrich.py puts itself here
 
 # ---------------------------------------------------------------- bank numbers
 
-# Banks that hold the money of apps and prepaid cards. An app is only named where its own pages name the bank.
-APPS = (("sutton bank", "Cash App"), ("bancorp bank", "Chime"), ("stride bank", "Chime"), ("community federal", "Wise"), ("lead bank", "Wise"), ("green dot", ""), ("choice financial", ""), ("column", ""), ("pathward", ""), ("metabank", ""),
-        ("evolve bank", ""), ("coastal community", ""), ("cross river", ""), ("thread bank", ""), ("varo", ""), ("sofi", ""), ("lincoln savings", ""))
+# Banks that hold the money of apps and prepaid cards. An app is only named where its own pages name the bank. Whole names, because "Southern Bancorp Bank" and "Sun Community Federal Credit Union" are something else.
+APPS = ((r"sutton bank", "Cash App"), (r"the bancorp bank", "Chime"), (r"stride bank|central national bank & trust(?: co\w*)?$", "Chime"), (r"community federal savings bank", "Wise"), (r"lead bank", "Wise"), (r"(?:gobank, a division of )?green dot bank", ""), (r"choice financial group", ""),
+        (r"column\b", ""), (r"pathward", ""), (r"metabank", ""), (r"evolve bank", ""), (r"coastal community bank", ""), (r"cross river bank", ""), (r"thread bank", ""), (r"varo bank", ""), (r"sofi bank", ""))
+RENAMED = {"metabank": "Pathward", "central national bank & trust": "Stride Bank"}
 SORT_CODES = {**dict.fromkeys(("040003", "040004", "040005", "040006", "040007", "040008"), "Monzo"), "608371": "Starling", "040075": "Revolut", "042909": "Revolut", "608407": "Chase UK", "608400": "Zopa", "608312": "Atom Bank"}
 SORT_RANGES = {"20": "Barclays", "30": "Lloyds", "40": "HSBC", "07": "Nationwide", "09": "Santander", "11": "Halifax", "80": "Bank of Scotland", "87": "TSB"}   # with some small banks in between, so "usually"
 QUICK = "That is an account someone can open online in minutes, also with papers that aren't theirs"
@@ -29,7 +30,7 @@ def nice(name):
 
 
 def us_banks():
-    """{routing number: bank}, from an open copy of the Federal Reserve's directory."""
+    """{routing number: bank}, from the last copy of the Federal Reserve's directory that was open to everyone. It is from 2018."""
     def tidy(body):
         found = {r[:9]: r[35:71].strip() for r in body.decode("latin-1").splitlines() if re.match(r"\d{9}", r) and len(r) > 130}
         if len(found) < 5000:
@@ -60,13 +61,14 @@ def us_number(r, home):
         r["signals"].append(E.sig("warn", "This can't be a US routing number, because the check digit is wrong. Compare it with the message, digit by digit"))
         return
     r["valid"] = True
+    r["links"] = [{"label": "Look it up at the Federal Reserve", "url": "https://www.frbservices.org/EPaymentsDirectory/searchACH.html"}]
     hit = us_banks().get(r["iban"])
     if not hit:
-        r["signals"].append(E.sig("info", "The number has the right form, but it isn't in the open copy of the Federal Reserve's list. New numbers and ones that only take wires are missing there"))
+        r["signals"].append(E.sig("info", "The number has the right form, but it isn't in the Federal Reserve's list of 2018, the last one that was open to everyone. Look up newer numbers there"))
         return
-    r["bank"] = nice(hit)
-    app = next((a for key, a in APPS if key in hit.lower()), None)
-    r["signals"].append(E.sig("warn" if app is not None else "info", f"The account is at {r['bank']}" + (f". This bank stands behind {app + ' and other money apps' if app else 'money apps and prepaid cards'}. {QUICK}" if app is not None else "")))
+    r["bank"], now = nice(hit), RENAMED.get(hit.lower().strip())
+    app = next((a for rx, a in APPS if re.match(rx, hit.lower())), None)
+    r["signals"].append(E.sig("warn" if app is not None else "info", f"The account is at {r['bank']}" + (f", now called {now}" if now else "") + " (list of 2018)" + (f". This bank stands behind {app + ' and other money apps' if app else 'money apps and prepaid cards'}. {QUICK}" if app is not None else "")))
     place(r, "US", home)
 
 
@@ -92,15 +94,35 @@ def sort_code(r, home):
         r["signals"].append(E.sig("info", "A British sort code. The bank isn't one this tool knows from the number"))
 
 
+def ifsc(r, home):
+    """The branch behind an Indian bank code, from the open list Razorpay keeps."""
+    d = got("https://ifsc.razorpay.com/" + r["iban"])
+    if not isinstance(d, dict) or not d.get("BANK"):
+        r["signals"].append(E.sig("info", "No Indian bank branch has this code. Compare it with the message, letter by letter"))
+        return
+    r["valid"], r["bank"] = True, nice(d["BANK"])
+    r["signals"].append(E.sig("info", f"The account is at {r['bank']}, branch {nice(d.get('BRANCH') or '')} in {nice(d.get('CITY') or d.get('STATE') or 'India')}, India"))
+    place(r, "IN", home)
+
+
+def asked(look, r, home):
+    """The lookup. If it fails, the entry says so instead of standing there without a word."""
+    try:
+        look(r, home)
+    except Exception:
+        r["signals"].append(E.sig("info", "The bank couldn't be looked up this time. Run the check again later"))
+        raise
+
+
 def bank_numbers(case, found):
     """Entries for the bank numbers in the chat, in the form iban_checks() makes, and the lookups that fill them in. found: {"routings": [...], ...}"""
     home, out, jobs = country_of(case.get("location", "")), [], []
-    for key, what, look in (("routings", "US routing number", us_number), ("swifts", "SWIFT code", swift), ("sortcodes", "UK sort code", sort_code)):
+    for key, what, look in (("routings", "US routing number", us_number), ("ifscs", "Indian bank code", ifsc), ("swifts", "SWIFT code", swift), ("sortcodes", "UK sort code", sort_code)):
         for value in found.get(key, [])[:4]:
-            cc = {"routings": "US", "sortcodes": "GB"}.get(key) or value[4:6]
+            cc = {"routings": "US", "sortcodes": "GB", "ifscs": "IN"}.get(key) or value[4:6]
             r = {"iban": value, "what": what, "country": country_name(cc), "cc": cc, "valid": False, "signals": [], "source": "chat"}
             out.append(r)
-            jobs.append((f"{what} {value[:8]}", lambda r=r, look=look: look(r, home)))
+            jobs.append((f"{what} {value[:8]}", lambda r=r, look=look: asked(look, r, home)))
     return out, jobs
 
 
@@ -152,6 +174,20 @@ def judge(w, t, chain):
         w["signals"].append(E.sig("warn", "Its code is hidden, so nobody can see what it does with your money"))
 
 
+def solana_coin(w):
+    """Whether a Solana address is a coin of its own, and what RugCheck warns about."""
+    status, d, _ = E.look(f"https://api.rugcheck.xyz/v1/tokens/{w['address']}/report/summary", timeout=20, also=(400,))
+    E.answered(status, 200, 400, 404)
+    if status != 200:   # an ordinary wallet
+        return
+    if not isinstance(d, dict) or "risks" not in d:
+        raise RuntimeError("the service didn't give an answer")
+    w["facts"].append(E.fact("This is a coin, not a wallet", "on Solana"))
+    grave = [str(x.get("name")) for x in d.get("risks") or [] if isinstance(x, dict) and x.get("level") == "danger"]
+    if grave:
+        w["signals"].append(E.sig("warn", f"The checking service RugCheck sees serious risks in this coin: {', '.join(grave[:3]).lower()}. New coins are often made to take people's money", "reports"))
+
+
 # ---------------------------------------------------------------- other coins
 
 def bitcoin_reports(w):
@@ -193,7 +229,7 @@ def ask_list(url, body):
 
 def jobs(w):
     """Extra lookups for one crypto address, by its kind."""
-    out = {"Bitcoin": [("Bitcoin Who's Who", bitcoin_reports)], "Stellar": [("Stellar wallet", stellar)], "Cardano": [("Cardano wallet", cardano)]}.get(w["chain"], [])
+    out = {"Bitcoin": [("Bitcoin Who's Who", bitcoin_reports)], "Stellar": [("Stellar wallet", stellar)], "Cardano": [("Cardano wallet", cardano)], "Solana": [("Is it a coin", solana_coin)]}.get(w["chain"], [])
     if w["chain"].startswith("Ethereum"):
         out = [("Is it a coin", token)]
     return [(f"{name} {w['address'][:8]}", lambda fn=fn: fn(w)) for name, fn in out]

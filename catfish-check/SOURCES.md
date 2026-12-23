@@ -18,6 +18,8 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | Bluesky, Mastodon, Keybase, Duolingo, Steam, Chess.com, Lichess, Docker Hub, Hacker News, dev.to, Codeforces, Gravatar, Freelancer, Calendly, HackerRank, Mixcloud, Dailymotion, Wattpad, Minds, eToro, Vivino, Speedrun, Trello, Substack, Hugging Face, iNaturalist, GitLab, Kick | Age of the account, name, place, bio, picture and links, as far as each site has them | Username |
 | TikTok, YouTube, SoundCloud, Linktree, about.me, Pinterest, Flickr, Letterboxd, Clubhouse, Spotify | The same, read from the public page | Username |
 | Disqus, Gettr, WordPress blogs, Imgur, DeviantArt, Tumblr, osu!, Untappd, TradingView, Farcaster | What each shows: name, place, age, picture, start date or first post. Farcaster also shows the X account and wallets they proved to own | Username |
+| BandLab, Audiomack, Myspace, Lemmy, Fandom, Instructables, Strava, Fansly | The same. Strava shows a full name, Audiomack mostly has people in Nigeria and Ghana, Myspace has pages from fifteen years ago, and pictures on Fansly are often stolen for fake profiles | Username |
+| OpenStreetMap | Since when somebody draws the map, and where. People do that mostly where they live | Username, and the spot to about a kilometre |
 | Threads | Name, bio and picture. It uses the Instagram username, so it shows a little of an Instagram account. When it only shows its login page, NASA's account is looked up as a test | Username |
 | Tinder | First name, age, photo, job, school, start date and whether a selfie was checked, for people who chose a public username | Username |
 | InterPals, DateInAsia | Age, place, and for the second also family, education and photo | Username |
@@ -55,6 +57,8 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | FTC Do Not Call complaints, through USA Caller Lookup | How many people complained, since when and about what (US numbers) | Number |
 | FCC complaints | The same from the other US authority | Number |
 | Local Calling Guide | Which phone company got that block of numbers, and whether it supplies app numbers | First six digits |
+| RoboKiller, Should I Answer | How many people were called by a US number, how many complained, and the last day it rang | Number |
+| The SEC's warning list, from OpenSanctions | Whether a fake or unregistered firm uses the number or email address, also for the ones in the chat and in documents | Nothing |
 | SpamCalls.net | Reports about numbers from any country | Number |
 | Fragment | Whether a +888 number, the anonymous kind that Telegram sells, was sold, when, and to which wallet | Number |
 | Numbers kept free for films, by the phone authorities of the US, Canada, the UK and Australia | Whether the number was made up | Nothing |
@@ -64,7 +68,9 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 
 | Source | What it gives | Is told |
 |---|---|---|
-| RDAP | When the site was registered and through whom | Domain |
+| Verisign and RDAP | When the site was registered and through whom | Domain |
+| urlscan.io screenshots | What the site looked like when somebody else had it scanned, so nobody has to open it | Nothing about you or the site |
+| ESMA, the EU's market authority | 690 crypto firms without a licence, and the 440 that have one | Nothing |
 | crt.sh | The first security certificate, for endings that publish no dates | Domain |
 | Safety filters of Cisco OpenDNS, Control D, Cloudflare, Norton Safe Web and SURBL | Whether they block it as malware or phishing. One is a caution, two are serious | Site name |
 | Google Safe Browsing, through its public safety page | Whether Chrome shows a red warning | Domain |
@@ -73,8 +79,8 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | CoinGecko | Whether a trading site is one of the exchanges people really use | Nothing |
 | urlscan.io | Earlier scans and the page title | Domain |
 | Google DNS, ipinfo.io | Where it is hosted | Site name, IP address |
-| California DFPI, CFTC and SEC | Official warnings | Nothing |
-| CERT Polska, Singapore's MAS, Hong Kong's HKMA, Switzerland's FINMA, France's AMF, Belgium's FSMA, Malaysia's SC | Official warnings: a national list of dangerous sites, fake bank sites, and unlicensed investment firms. The last two through OpenSanctions | Nothing |
+| California DFPI, CFTC and SEC | Official warnings. The SEC refuses programs, so its list comes from the copy OpenSanctions makes every day | Nothing |
+| CERT Polska, Singapore's MAS, Hong Kong's HKMA, Switzerland's FINMA, France's AMF, Belgium's FSMA, Malaysia's SC and central bank | Official warnings: a national list of dangerous sites, fake bank sites, and unlicensed investment firms. The last two through OpenSanctions | Nothing |
 | Artists Against 419 | Fake banks, couriers and companies, listed by volunteers since 2003 | Site name |
 | FDIC | Whether a site that calls itself a bank is the address of an insured US bank | Nothing |
 | urlscan.io again | Other sites with exactly the same page title, since scam sites are sold as kits, and what others marked it as | Page title |
@@ -102,6 +108,7 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | WalletExplorer | Which exchange a Bitcoin address belongs to, or the one the money went to | Address |
 | Solana's public node, XRPScan, Litecoin Space | Balance, age and owner of Solana, XRP and Litecoin wallets | Address |
 | GoPlus, for coins | Whether the address is a coin, whether it can be sold again, what selling costs, and whether it only pretends to be USDT or USDC | Address |
+| RugCheck | Whether a Solana address is a coin, and its serious risks | Address |
 | Bitcoin Who's Who | How often visitors reported a Bitcoin address. Anyone can, so it is a caution | Address |
 | Stellar's public node, Koios, Blockchair again | Balance of Stellar, Cardano and Dogecoin wallets | Address |
 | web3.bio | A name registered for the wallet, and accounts tied to it | Address |
@@ -130,7 +137,10 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | VesselFinder | Whether a ship they named exists, its kind, age and flag | Ship name |
 | ADSBdb | Where a flight they named goes | Flight number |
 | openIBAN, bank codes | Which bank an account is at (Germany, Austria, Switzerland, Belgium, Netherlands, Luxembourg, UK, Ireland) | IBAN |
-| Federal Reserve routing directory, a SWIFT list, UK sort codes | Which bank a number in the chat belongs to, and whether that bank stands behind money apps | Nothing |
+| Razorpay's list of Indian bank codes | Bank, branch and town | Bank code |
+| Federal Reserve routing directory of 2018 (the last one open to everyone), a SWIFT list, UK sort codes | Which bank a number in the chat belongs to, and whether that bank stands behind money apps | Nothing |
+| Position of the sun, worked out here | Whether "watching the sunset" can be true where they say they live | Nothing |
+| Nager.Date | Whether "it's a public holiday here" is true in their country, and in which one it is | Country, year |
 | Open-Meteo | What the weather was where they say they live, on the days they described it | Town, dates |
 
 ### Photos, emails and chat
@@ -202,6 +212,12 @@ of the UK, Australia and IOSCO, and where to report.
 | Google Books, Goodreads and lyrics sites, for copied love messages | Over their limit, turn away programs, or would have to be sent the chat. The fingerprints do it here |
 | CFPB complaints | Its search no longer looks inside the complaints |
 | The photo galleries of SCARS (73,000 pictures on scammerphotos.com and romancescamsnow.com) | A small charity's own server, and its terms forbid copying. Linked instead |
+| Nairaland, ArtStation, BoardGameGeek, Connecting Singles, MocoSpace, OK.ru, SlideShare, LiveJournal, PeoplePerHour, MyAnimeList | Turn away programs, or show nothing without an account |
+| YouMail, Nomorobo, Unknown Phone, Who Called | Turn away programs, or no answer about the number itself |
+| UK doctors and solicitors, Australian health workers, US futures brokers (NFA) | Only a form for people, or refuse programs |
+| Warning lists of Luxembourg, Sweden, Norway and Italy | No addresses in them, gone, or only a search box. The EU's list has most of them |
+| Pages of scam sites as urlscan.io saved them | Only with an account now. The screenshots are open |
+| Newer lists of US routing numbers | The Federal Reserve stopped publishing them in 2018 |
 | Truth Social, Rumble, Bandcamp, Rate Your Music, Depop, Geocaching, Pokec | Turn away programs, or show little about a person |
 | Warning lists of Germany's BaFin, the Dutch AFM, Spain's CNMV, France's ABE Info Service, New Zealand's FMA, Canada's CSA and Wisconsin's DFI | Refuse automatic downloads, or are only a search box |
 | State prisons of Florida and New York, Florida and California licences | Behind a check for robots |

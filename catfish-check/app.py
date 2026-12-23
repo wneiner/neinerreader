@@ -275,7 +275,7 @@ class Handler(BaseHTTPRequestHandler):
         path = os.path.realpath(os.path.join(self.app.home, rel.replace("\0", "")))
         inside = path.startswith(self.app.home + os.sep)
         parts = os.path.relpath(path, self.app.home).split(os.sep) if inside else []
-        ok = parts == ["overview.html"] or (len(parts) == 2 and parts[1] == "dashboard.html") or (len(parts) >= 3 and parts[1] == "images")
+        ok = parts == ["overview.html"] or (len(parts) == 2 and parts[1] == "dashboard.html") or (len(parts) >= 3 and parts[1] in ("images", "sites"))
         kind = mimetypes.guess_type(path)[0] or "application/octet-stream"
         if not ok or not os.path.isfile(path) or (parts[-1:] != ["dashboard.html"] and parts != ["overview.html"] and (not kind.startswith("image/") or "svg" in kind)):
             return self.send(404, {"error": "Not found"})

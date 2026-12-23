@@ -1,5 +1,6 @@
 """Helpers shared by the catfish-check modules: name matching, countries, wording."""
 
+import functools
 import hashlib
 import json
 import math
@@ -7,7 +8,9 @@ import os
 import re
 import threading
 import unicodedata
+from datetime import datetime
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 # Every state: its code, its name and the time zone most people there live in.
 _STATES = """AL alabama Chicago, AK alaska Anchorage, AZ arizona Phoenix, AR arkansas Chicago, CA california Los_Angeles, CO colorado Denver, CT connecticut New_York,
@@ -32,11 +35,13 @@ LT Europe/Vilnius, LU Europe/Luxembourg, LV Europe/Riga, MA Africa/Casablanca, M
 NG Africa/Lagos, NL Europe/Amsterdam, NO Europe/Oslo, NZ Pacific/Auckland, OM Asia/Muscat, PH Asia/Manila, PK Asia/Karachi, PL Europe/Warsaw, PT Europe/Lisbon,
 RO Europe/Bucharest, SA Asia/Riyadh, SC Indian/Mahe, SE Europe/Stockholm, SG Asia/Singapore, TH Asia/Bangkok, TR Europe/Istanbul, UA Europe/Kyiv,
 VN Asia/Ho_Chi_Minh, ZA Africa/Johannesburg""".replace("\n", " ").split(","))
-CITY_ZONES = ((r"toronto|ottawa|montreal|ontario|quebec|\bqc\b|\bon\b", "America/Toronto"), (r"vancouver|british columbia|\bbc\b", "America/Vancouver"),
-              (r"calgary|edmonton|alberta|\bab\b", "America/Edmonton"), (r"winnipeg|manitoba|\bmb\b", "America/Winnipeg"),
-              (r"sydney|melbourne|canberra|new south wales|\bnsw\b|victoria", "Australia/Sydney"), (r"brisbane|queensland", "Australia/Brisbane"),
-              (r"perth|western australia", "Australia/Perth"), (r"adelaide|south australia", "Australia/Adelaide"),
-              (r"moscow|petersburg", "Europe/Moscow"), (r"sao paulo|rio|brasilia", "America/Sao_Paulo"))
+CITY_ZONES = (   # for countries with more than one time zone. Whole words, and only in their own country: La Rioja in Spain is not Rio
+    ("CA", r"toronto|ottawa|montreal|ontario|quebec|qc|on", "America/Toronto"), ("CA", r"vancouver|british columbia|bc", "America/Vancouver"), ("CA", r"victoria", "America/Vancouver"),
+    ("CA", r"calgary|edmonton|alberta|ab", "America/Edmonton"), ("CA", r"winnipeg|manitoba|mb", "America/Winnipeg"), ("CA", r"saskatchewan|regina|saskatoon|moose jaw|sk", "America/Regina"), ("CA", r"halifax|nova scotia|new brunswick|moncton|ns|nb", "America/Halifax"),
+    ("AU", r"sydney|melbourne|canberra|new south wales|nsw|victoria|vic|act|hobart|tasmania", "Australia/Sydney"), ("AU", r"brisbane|queensland|gold coast|cairns|qld", "Australia/Brisbane"), ("AU", r"perth|western australia", "Australia/Perth"), ("AU", r"adelaide|south australia", "Australia/Adelaide"),
+    ("AU", r"darwin|northern territory", "Australia/Darwin"), ("RU", r"moscow|st\.? petersburg|saint petersburg|petersburg", "Europe/Moscow"), ("BR", r"sao paulo|rio|rio de janeiro|brasilia|belo horizonte|salvador|curitiba|porto alegre|fortaleza|recife", "America/Sao_Paulo"),
+    ("MX", r"tijuana|mexicali|ensenada|baja california(?! sur)", "America/Tijuana"), ("MX", r"cancun|quintana roo|playa del carmen|tulum|cozumel", "America/Cancun"), ("MX", r"hermosillo|sonora", "America/Hermosillo"), ("MX", r"mazatlan|sinaloa|cabo san lucas|los cabos|baja california sur|la paz", "America/Mazatlan"),
+    ("ID", r"bali|denpasar|lombok|makassar", "Asia/Makassar"), ("ID", r"jayapura|papua", "Asia/Jayapura"), ("ES", r"tenerife|canary islands|canaria|gran canaria|las palmas|lanzarote|fuerteventura", "Atlantic/Canary"), ("PT", r"azores|acores|ponta delgada", "Atlantic/Azores"))
 
 COUNTRY = {"AE": "United Arab Emirates", "AT": "Austria", "AU": "Australia", "BE": "Belgium", "BG": "Bulgaria", "BR": "Brazil",
            "CA": "Canada", "CH": "Switzerland", "CI": "Ivory Coast", "CM": "Cameroon", "CN": "China", "CO": "Colombia",
@@ -69,14 +74,25 @@ GENERIC_CALLER = {"wireless caller", "wireless", "unknown", "unknown caller", "u
 TITLES = {"dr", "mr", "mrs", "ms", "miss", "prof", "sir", "engr", "eng", "capt", "sgt", "gen", "col", "rev", "pastor",
           "jr", "sr", "ii", "iii", "iv", "md", "phd", "esq"}
 
-NICKNAMES = [set(g.split()) for g in (
+_SHORT = (   # the name on papers first
     "michael mike mikey mick", "robert rob bob bobby", "william will bill billy liam", "james jim jimmy jamie", "john jack johnny jon jonathan",
     "richard rick rich dick ricky", "thomas tom tommy", "charles charlie chuck", "joseph joe joey", "daniel dan danny", "matthew matt",
     "anthony tony", "christopher chris", "steven stephen steve", "andrew andy drew", "edward ed eddie ted", "benjamin ben", "samuel sam",
-    "alexander alex", "nicholas nick", "gregory greg", "kenneth ken", "david dave", "patrick pat", "timothy tim", "joshua josh",
+    "alexander alex", "nicholas nick", "gregory greg", "kenneth ken", "david dave", "patrick pat paddy", "timothy tim", "joshua josh",
+    "lawrence larry", "gerald jerry gerry", "jeffrey jeff geoffrey geoff", "ronald ron ronnie", "donald don donnie", "francis frank", "frederick fred freddie", "philip phil", "raymond ray", "nathaniel nate nathan nat", "terrence terry terence", "henry harry hank", "walter walt", "leonard leo len lenny",
+    "douglas doug", "bradley brad", "peter pete", "stanley stan", "vincent vince vinny", "eugene gene", "albert al bert", "alfred al fred alfie", "arthur art", "harold hal harry", "theodore ted teddy theo", "oliver ollie", "gabriel gabe", "calvin cal", "clifford cliff", "russell russ", "maxwell max", "dominic dom",
+    "stephanie steph", "cynthia cindy", "kimberly kim", "amanda mandy", "barbara barb barbie", "sandra sandy", "pamela pam", "jacqueline jackie", "theresa teresa terry tess", "valerie val", "veronica ronnie vero", "melissa mel missy", "michelle shelly", "gabrielle gabby", "isabella bella izzy", "caroline carrie", "cassandra cassie",
+    "angela angie", "judith judy", "dorothy dot dottie", "penelope penny", "josephine josie jo", "charlotte charlie lottie", "eleanor ellie nell", "olivia liv livvy", "madeline maddie",
     "elizabeth liz beth eliza lizzy betty", "katherine catherine kate katie kathy cathy", "jennifer jen jenny", "margaret maggie meg peggy",
     "rebecca becky", "susan sue suzanne", "patricia pat patty trish", "jessica jess", "samantha sam", "alexandra alex", "deborah debbie deb",
-    "victoria vicky tori", "christina christine chris tina", "emeka chukwuemeka", "abigail abby", "natalie nat", "jacob jake", "zachary zach")]
+    "victoria vicky tori", "christina christine chris tina", "chukwuemeka emeka", "abigail abby", "natalie nat", "jacob jake", "zachary zach")
+NICKNAMES = [set(g.split()) for g in _SHORT]
+
+
+def forms(first):
+    """The ways a first name can stand in a register: as they gave it, and the full name if that is a short one. Mike is on the roll as Michael."""
+    full = [g.split()[0] for g in _SHORT if fold(first) in g.split()[1:]]
+    return [first, *(f.title() for f in full if f != fold(first))][:3]
 
 # Sites so common that sharing them says nothing about who sent them.
 MAJOR_SITES = {"instagram.com", "facebook.com", "fb.com", "twitter.com", "x.com", "tiktok.com", "youtube.com", "youtu.be",
@@ -177,7 +193,9 @@ def _names_match(found, claimed):
     wf, wc = _words(found), _words(claimed)
     if len(wf) == 1 or len(wc) == 1:
         # Just an initial and a surname, or a single name: enough to agree, not enough to be sure.
-        return bool(common)
+        if common or any(set(wf[:1]) <= n and set(wc[:1]) <= n for n in NICKNAMES):   # "Mike" and Michael Brown
+            return True
+        return None if len(wf[0]) >= 3 and len(wc[0]) >= 3 and wf[0][:3] == wc[0][:3] and abs(len(wf[0]) - len(wc[0])) > 1 else False   # Thibs may be short for Thibault
     if len({w for w in wc if w in common or name_tokens(w) & common}) >= 2:
         return True
     if not common & name_tokens(wc[-1]):
@@ -188,6 +206,14 @@ def _names_match(found, claimed):
     if not first_a or not first_b or any(first_a in n and first_b in n for n in NICKNAMES):
         return True
     return None
+
+
+def only_surname_differs(found, claimed):
+    """Anna Kowalski and Anna Berg: a marriage, or a surname kept private on a dating site, explains that. Peter Lind and Mark Berg have no such excuse."""
+    wf, wc = _words(found), _words(claimed)
+    if len(wf) < 2 or len(wc) < 2 or names_match(found, claimed) is not False:
+        return False
+    return wf[0] == wc[0] or any(wf[0] in n and wc[0] in n for n in NICKNAMES)
 
 
 PARTICLES = {"de", "la", "las", "los", "del", "della", "di", "da", "dos", "das", "van", "von", "der", "den", "ter", "le", "el", "al", "bin", "ibn", "st", "san", "o"}
@@ -221,7 +247,7 @@ def us_state(location):
     low = fold(loc)
     if re.search(r"\b(toronto|vancouver|montreal|calgary|ottawa|edmonton|winnipeg|quebec)\b.*\bca\.?\s*$", low):
         return ""   # "Toronto, CA" is Canada, not California
-    if _city_abroad(loc):
+    if _city_abroad(loc) or re.search(r"\bbaja california\b|\bnew mexico,? mexico\b", low):
         return ""
     m = re.search(r"(?:,\s*|[a-z]\s+)([A-Za-z]{2})\b\.?\s*(?:\d{5})?\s*(?:,?\s*(USA?|United States))?\s*$", loc)
     if m and m.group(1).upper() in US_STATES and (m.group(1).isupper() or m.group(2)):
@@ -245,9 +271,26 @@ def home_zone(location):
     if state:
         return STATE_ZONES.get(state, "")
     code = country_of(location)
-    if code in ("CA", "AU", "RU", "BR"):
-        return next((zone for rx, zone in CITY_ZONES if re.search(rx, fold(location))), "")
-    return COUNTRY_ZONES.get(code, "")
+    if code in ("CA", "AU", "RU", "BR", "MX", "ID", "ES", "PT"):   # more than one time zone
+        return next((zone for land, rx, zone in CITY_ZONES if land == code and re.search(rf"\b(?:{rx})\b", fold(location))), COUNTRY_ZONES.get(code, ""))
+    return COUNTRY_ZONES.get(code) or _zone_table().get(code, "")
+
+
+@functools.lru_cache(maxsize=1)
+def _zone_table():
+    """{country: time zone} for every country whose clocks all show the same time, from the table that comes with Linux."""
+    zones = {}
+    try:
+        with open("/usr/share/zoneinfo/zone.tab", encoding="utf-8") as f:
+            for line in f:
+                if not line.startswith("#") and line.count("\t") >= 2:
+                    code, _, zone = line.rstrip("\n").split("\t")[:3]
+                    zones.setdefault(code, []).append(zone)
+        winter, summer = datetime(2026, 1, 15), datetime(2026, 7, 15)
+        same = lambda z: tuple(d.replace(tzinfo=ZoneInfo(z)).utcoffset() for d in (winter, summer))   # noqa: E731
+        return {code: names[0] for code, names in zones.items() if len({same(z) for z in names}) == 1}
+    except (OSError, ValueError, KeyError):
+        return {}
 
 
 def country_of(text):
@@ -270,7 +313,8 @@ def country_of(text):
     for alias, code in PLACE_ALIASES.items():
         if re.search(rf"(?<![a-z]){re.escape(alias)}(?![a-z])", low):
             return code
-    return ""
+    last = low.rsplit(",", 1)[-1].strip(" .")   # the rarer ones only as the last word, like "Kingston, Jamaica": there is a Jordan in Minnesota
+    return next((code for code, name in MORE_COUNTRIES.items() if fold(name) == last), "")
 
 
 # Rough outlines as (south, west, north, east) boxes. Deliberately generous: they overlap the neighbours, so
@@ -337,8 +381,39 @@ def the_country(code):
     return ("the " if code in ("US", "GB", "AE", "NL", "PH") else "") + country_name(code)
 
 
+# How long an account number is in each country that uses IBANs.
+IBAN_LEN = {"AD": 24, "AE": 23, "AL": 28, "AT": 20, "AZ": 28, "BA": 20, "BE": 16, "BG": 22, "BH": 22, "BI": 27,
+            "BR": 29, "BY": 28, "CH": 21, "CR": 22, "CY": 28, "CZ": 24, "DE": 22, "DJ": 27, "DK": 18, "DO": 28,
+            "EE": 20, "EG": 29, "ES": 24, "FI": 18, "FK": 18, "FO": 18, "FR": 27, "GB": 22, "GE": 22, "GI": 23,
+            "GL": 18, "GR": 27, "GT": 28, "HR": 21, "HU": 28, "IE": 22, "IL": 23, "IQ": 23, "IS": 26, "IT": 27,
+            "JO": 30, "KW": 30, "KZ": 20, "LB": 28, "LC": 32, "LI": 21, "LT": 20, "LU": 20, "LV": 21, "LY": 25,
+            "MC": 27, "MD": 24, "ME": 22, "MK": 19, "MN": 20, "MR": 27, "MT": 31, "MU": 30, "NI": 28, "NL": 18,
+            "NO": 15, "OM": 23, "PK": 24, "PL": 28, "PS": 29, "PT": 25, "QA": 29, "RO": 24, "RS": 22, "RU": 33,
+            "SA": 24, "SC": 31, "SD": 18, "SE": 24, "SI": 19, "SK": 24, "SM": 27, "SO": 23, "ST": 25, "SV": 28,
+            "TL": 23, "TN": 24, "TR": 26, "UA": 29, "VA": 22, "VG": 24, "XK": 20}
+
+
+def true_iban(text):
+    """The IBAN at the start of a text, without spaces, or '' when its length or check digits don't fit. Words that follow it are left off."""
+    flat = re.sub(r"[^A-Za-z0-9]", "", str(text or "")).upper()
+    flat = flat[:IBAN_LEN.get(flat[:2], 0)]
+    if not re.fullmatch(r"[A-Z]{2}\d{2}[A-Z0-9]{11,}", flat) or len(flat) != IBAN_LEN[flat[:2]]:
+        return ""
+    return flat if int("".join(str(int(ch, 36)) for ch in flat[4:] + flat[:4])) % 97 == 1 else ""
+
+
+# Only for showing a name. A place is recognised in what people type by the shorter list above, where "Chad" and "Jordan" can't be somebody's name.
+MORE_COUNTRIES = dict(x.split(":") for x in ("AD:Andorra,AF:Afghanistan,AG:Antigua and Barbuda,AL:Albania,AM:Armenia,AO:Angola,AR:Argentina,AZ:Azerbaijan,BA:Bosnia and Herzegovina,BB:Barbados,BD:Bangladesh,BF:Burkina Faso,BH:Bahrain,BI:Burundi,BJ:Benin,BN:Brunei,BO:Bolivia,BS:Bahamas,"
+    "BT:Bhutan,BW:Botswana,BY:Belarus,BZ:Belize,CD:DR Congo,CF:Central African Republic,CG:Congo,CL:Chile,CR:Costa Rica,CU:Cuba,CV:Cape Verde,DJ:Djibouti,DM:Dominica,DO:Dominican Republic,DZ:Algeria,EC:Ecuador,ER:Eritrea,ET:Ethiopia,FJ:Fiji,GA:Gabon,GD:Grenada,GM:Gambia,GN:Guinea,"
+    "GQ:Equatorial Guinea,GT:Guatemala,GW:Guinea-Bissau,GY:Guyana,HN:Honduras,HT:Haiti,IQ:Iraq,IR:Iran,IS:Iceland,JM:Jamaica,JO:Jordan,KG:Kyrgyzstan,KM:Comoros,KP:North Korea,KW:Kuwait,KZ:Kazakhstan,LA:Laos,LB:Lebanon,LI:Liechtenstein,LK:Sri Lanka,LR:Liberia,LS:Lesotho,LY:Libya,MC:Monaco,"
+    "MD:Moldova,ME:Montenegro,MG:Madagascar,MK:North Macedonia,ML:Mali,MN:Mongolia,MO:Macau,MR:Mauritania,MU:Mauritius,MV:Maldives,MW:Malawi,MZ:Mozambique,NA:Namibia,NE:Niger,NI:Nicaragua,NP:Nepal,PA:Panama,PE:Peru,PG:Papua New Guinea,PR:Puerto Rico,PS:Palestine,PY:Paraguay,QA:Qatar,"
+    "RS:Serbia,RW:Rwanda,SD:Sudan,SI:Slovenia,SK:Slovakia,SL:Sierra Leone,SM:San Marino,SN:Senegal,SO:Somalia,SR:Suriname,SS:South Sudan,SV:El Salvador,SY:Syria,SZ:Eswatini,TD:Chad,TG:Togo,TJ:Tajikistan,TL:Timor-Leste,TM:Turkmenistan,TN:Tunisia,TT:Trinidad and Tobago,TW:Taiwan,TZ:Tanzania,"
+    "UG:Uganda,UY:Uruguay,UZ:Uzbekistan,VA:Vatican City,VE:Venezuela,XK:Kosovo,YE:Yemen,ZM:Zambia,ZW:Zimbabwe").split(","))
+
+
 def country_name(code):
-    return COUNTRY.get((code or "").upper(), code or "")
+    code = (code or "").upper()
+    return COUNTRY.get(code) or MORE_COUNTRIES.get(code, code)
 
 
 def plural(n, word, many=None):
