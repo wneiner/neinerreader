@@ -38,7 +38,8 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-from common import (MAJOR_SITES, SHARED_SITES, clean_person_name, country_name, country_of, fold, load_case, looks_like_name, names_match, plural, registry_spelling,
+import sources
+from common import (MAJOR_SITES, SHARED_SITES, SHORTENERS, clean_person_name, country_name, country_of, fold, host_of, load_case, looks_like_name, names_match, plural, registry_spelling, sha256,
                     us_state, the_country, write_atomic)
 
 UA = "Mozilla/5.0 (compatible; catfish-check/3.0; personal safety research)"
@@ -63,8 +64,6 @@ FREE_MAIL = {"gmail.com", "googlemail.com", "yahoo.com", "ymail.com", "outlook.c
              "msn.com", "icloud.com", "me.com", "aol.com", "proton.me", "protonmail.com", "pm.me", "gmx.com",
              "gmx.net", "mail.com", "yandex.com", "yandex.ru", "zoho.com", "tutanota.com", "tuta.io"}
 PROTON = {"proton.me", "protonmail.com", "pm.me", "protonmail.ch"}
-SHORTENERS = {"bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "is.gd", "buff.ly", "rebrand.ly", "cutt.ly",
-              "shorturl.at", "rb.gy", "t.ly", "tiny.cc", "lnkd.in", "s.id", "v.gd", "bitly.com", "tr.ee", "linktr.ee"}
 IP_LOGGERS = {"grabify.link", "iplogger.org", "iplogger.com", "iplogger.ru", "2no.co", "yip.su", "blasze.com",
               "blasze.tk", "ps3cfw.com", "iplis.ru", "02ip.ru", "ezstat.ru", "whatstheirip.com", "ipgrabber.ru",
               "grabify.org", "lovebird.guru", "trulove.guru", "dateing.club", "shrekis.life", "headshot.monster",
@@ -116,11 +115,11 @@ def _cache_path(url):
     return os.path.join(CACHE, "http", hashlib.sha256(url.encode()).hexdigest()[:32] + ".json")
 
 
-def _open(req, timeout, follow=True):
+def _open(req, timeout, follow=True, limit=8 << 20):
     opener = urllib.request.build_opener() if follow else urllib.request.build_opener(NoRedirect)
     try:
         with opener.open(req, timeout=timeout) as r:
-            return r.read(8 << 20), r.status, dict(r.headers)
+            return r.read(limit), r.status, dict(r.headers)
     except urllib.error.HTTPError as e:
         return e.read(1 << 20), e.code, dict(e.headers)
 
@@ -195,23 +194,24 @@ def http(url, headers=None, timeout=12, as_json=True, method="GET", follow=True,
     return status, data, hdrs
 
 
-def real_answer(url, got, as_json=True, raw=False):
+def real_answer(url, got, as_json=True, raw=False, also=(), empty_ok=False):
     """False for refusals, server errors and pages that aren't an answer at all, like a "prove you're human" page."""
     status, body = got[0], got[1]
-    if status not in (200, 301, 302, 303, 307, 308, 404):
+    if status not in (200, 301, 302, 303, 307, 308, 404, *also):
         return False
     if raw or not as_json or status == 404:
         return True
     if body is None:
-        return False
+        return empty_ok
     if isinstance(body, dict):
-        if body.get("success") is False or body.get("Errors") or (url.startswith("https://dns.google/") and body.get("Status", 0) not in (0, 3)):
+        if (body.get("success") is False and "not found" not in str(body.get("error", "")).lower()) or body.get("Errors") or (url.startswith("https://dns.google/") and body.get("Status", 0) not in (0, 3)):
             return False
     return True
 
 
-def look(url, headers=None, timeout=12, as_json=True, method="GET", follow=True, raw=False):
-    """http(), plus a memory. Every real answer is kept with the case. If a site refuses, breaks or can't be reached next time,
+def look(url, headers=None, timeout=12, as_json=True, method="GET", follow=True, raw=False, also=(), empty_ok=False, pick=None):
+    """http(), plus a memory. also: other status codes that are an answer. pick: takes the part that matters out of a big page.
+     Every real answer is kept with the case. If a site refuses, breaks or can't be reached next time,
     the kept answer is used, so findings don't vanish because a check was run again on a bad day. check() notes its date."""
     path = ""
     if SAVED["dir"]:
@@ -224,7 +224,9 @@ def look(url, headers=None, timeout=12, as_json=True, method="GET", follow=True,
         got = http(url, headers=headers, timeout=timeout, as_json=as_json, method=method, follow=follow, raw=raw)
     except Exception as exc:
         problem = exc
-    if got is not None and real_answer(url, got, as_json, raw):
+    if got is not None and pick and got[0] == 200:
+        got = got[0], pick(got[1] or ""), got[2]
+    if got is not None and real_answer(url, got, as_json, raw, also, empty_ok):
         if path:
             hdrs = {k: v for k, v in (got[2] or {}).items() if k.lower() in ("location", "content-type")}
             try:
@@ -395,11 +397,11 @@ def saved_pictures(case_dir):
 def drop_old_pictures(case_dir, case):
     """Remove profile pictures of a username or email that has since been taken out of the case: they show somebody else."""
     addr = (case.get("email") or "").strip().lower()
-    keep = {f"found-{site}-" + re.sub(r"[^A-Za-z0-9._-]+", "_", u) for u in case.get("usernames") or [] for site in ("github", "telegram")}
-    keep = {k[:60] for k in keep} | ({f"found-gravatar-{hashlib.md5(addr.encode()).hexdigest()[:8]}"} if addr else set())
+    names = [re.sub(r"[^A-Za-z0-9._-]+", "_", u) for u in case.get("usernames") or []] + ([hashlib.md5(addr.encode()).hexdigest()[:8]] if addr else [])
     for f in saved_pictures(case_dir):
         path = os.path.join(case_dir, "images", os.path.basename(f))
-        if os.path.splitext(f)[0] not in keep and os.path.isfile(path):
+        stem = os.path.splitext(f)[0]
+        if not any(stem == (re.match(r"found-[a-z0-9]+-", stem) or [""])[0] + n[:60] or (len(stem) == 60 and n.startswith(re.sub(r"^found-[a-z0-9]+-", "", stem))) for n in names) and os.path.isfile(path):
             os.remove(path)
 
 
@@ -469,7 +471,7 @@ def email_checks(case, case_dir):
     if "@" not in addr:
         return None
     domain = addr.split("@")[-1]
-    out = {"facts": [], "signals": [], "found_image": "", "names": [], "places": [], "events": [], "alt_handles": []}
+    out = {"facts": [], "signals": [], "found_image": "", "names": [], "places": [], "events": [], "alt_handles": [], "accounts": []}
     md5 = hashlib.md5(addr.encode()).hexdigest()
     claimed = case.get("name", "")
     local = re.sub(r"[^a-z0-9]", "", addr.split("@")[0])
@@ -554,7 +556,8 @@ def email_checks(case, case_dir):
             out["signals"].append(sig("bad", "IPQS: disposable address"))
 
     jobs = [("Gravatar", gravatar), ("Disposable email list", disposable), ("Email MX records", mx),
-            ("StopForumSpam email", forum_spam)]
+            ("StopForumSpam email", forum_spam), ("Known data leaks", lambda: sources.leaks(addr, out)), ("Code published with the email", lambda: sources.commits(addr, out)),
+            ("Gravatar accounts", lambda: sources.gravatar_email(addr, out))]
     if domain not in FREE_MAIL:
         jobs.append(("Email domain age (RDAP)", age))
     if domain in PROTON:
@@ -662,8 +665,17 @@ def header_geo(headers):
     headers["ip_country"] = (d.get("country") or "").upper()
     if d.get("org"):
         headers["facts"].append(fact("Network", d["org"]))
-    headers["signals"].append(sig("info", f"The email entered the internet from {place or 'an unknown place'}. "
-                                          "VPNs and mail providers can mask the real location"))
+    try:
+        hidden = sources.hidden_connection(headers["origin_ip"])
+    except Exception:
+        hidden = ""
+    if hidden:   # then the place is that of the service, and must not count as where they are
+        headers["ip_country"] = ""
+        headers["facts"].append(fact("Connection", hidden))
+        headers["signals"].append(sig("info", f"The email was sent through {'Tor' if hidden == 'Tor' else 'a VPN' if hidden == 'VPN' else 'a hosting company'}, so {place or 'that place'} says nothing about where they are"))
+    else:
+        headers["signals"].append(sig("info", f"The email entered the internet from {place or 'an unknown place'}. "
+                                              "VPNs and mail providers can mask the real location"))
 
 
 # ---------------------------------------------------------------- profiles
@@ -673,7 +685,7 @@ def profile_checks(case, case_dir):
     claimed = case.get("name", "")
 
     def base(u, platform, url, created=None):
-        p = {"handle": u, "platform": platform, "url": url, "facts": [], "signals": [], "name": "", "place": "", "country": "",
+        p = {"handle": u, "platform": platform, "url": url, "facts": [], "signals": [], "name": "", "place": "", "country": "", "links": [], "proven": [], "bio": "", "zone": "",
              "created": iso_day(created) if created else ""}
         if created:
             p["facts"].append(fact("Created", f"{iso_day(created)} ({age_text(created)})"))
@@ -701,6 +713,7 @@ def profile_checks(case, case_dir):
             if d.get(key) not in (None, ""):
                 p["facts"].append(fact(label, d[key]))
         set_name(p, d.get("name"))
+        p["bio"], p["links"] = str(d.get("bio") or ""), [x for x in (d.get("blog"), d.get("twitter_username") and "https://x.com/" + d["twitter_username"]) if x]
         if d.get("location"):
             p["place"], p["country"] = d["location"], country_of(d["location"])
         if d.get("avatar_url"):
@@ -736,6 +749,7 @@ def profile_checks(case, case_dir):
         desc = meta("og:description")
         if desc and not desc.lower().startswith("you can contact"):
             p["facts"].append(fact("Bio", desc[:200]))
+            p["bio"] = desc
         set_name(p, meta("og:title"))
         img = meta("og:image")
         if img and "telegram.org/img" not in img:
@@ -749,7 +763,10 @@ def profile_checks(case, case_dir):
     for u in handles[:MAX_HANDLES]:
         jobs += [(f"GitHub @{u}", lambda u=u: github(u)), (f"Reddit @{u}", lambda u=u: reddit(u)),
                  (f"Telegram @{u}", lambda u=u: telegram(u))]
-    run_parallel(jobs)
+    jobs += sources.profile_jobs(case, case_dir, handles[:MAX_HANDLES], profiles)
+    run_parallel(jobs, workers=12)
+    if any(p["platform"] == "Reddit" for p in profiles):   # Reddit itself knows better than the archive
+        profiles[:] = [p for p in profiles if p["platform"] != "Reddit archive"]
     return sorted(profiles, key=lambda p: (p["handle"], p["platform"]))
 
 
@@ -807,7 +824,7 @@ def story_checks(case):
     reg_first, reg_last = registry_spelling(first), registry_spelling(last)   # the US registries only take plain letters
     kinds = [k for k, rx in CLAIMS if re.search(rx, occupation)]
     out = {"occupation": case.get("occupation", ""), "employer": case.get("employer", ""), "kinds": kinds, "items": []}
-    if not occupation:
+    if not occupation and not case.get("employer") and not os.environ.get("BRAVE_KEY"):
         return out
     full = case.get("name", "")
     state = us_state(case.get("location", ""))
@@ -815,9 +832,9 @@ def story_checks(case):
     in_us = bool(state) or loc_country in ("US", "")
     q = urllib.parse.quote_plus
 
-    def item(title, status, detail, results=None, links=None, level="info"):
+    def item(title, status, detail, results=None, links=None, level="info", badge=""):
         out["items"].append({"title": title, "status": status, "detail": detail, "results": results or [],
-                             "links": links or [], "level": level})
+                             "links": links or [], "level": level, "badge": badge})
 
     def same_name(*names):
         """The registries also return near names (Marcus for Mark, Garceau for García). Those are other people."""
@@ -960,9 +977,10 @@ def story_checks(case):
     if "sea" in kinds:
         item("Ship or vessel", "manual", "Ask for the vessel name, then check where it really is.", links=[
             {"label": "MarineTraffic", "url": "https://www.marinetraffic.com/"}, {"label": "VesselFinder", "url": "https://www.vesselfinder.com/"}])
-    if not kinds:
+    if not kinds and occupation:
         item("Occupation", "manual", "There is no automatic registry for this job. Look for them on the employer's site and on LinkedIn.", links=[
             {"label": "Search name + job", "url": "https://www.google.com/search?q=" + q(f'"{full}" {case.get("occupation", "")}')}])
+    jobs += sources.story_jobs(case, kinds, first, last, item)
     run_parallel(jobs)
     order = {"found": 0, "not_found": 0, "manual": 1}
     out["items"].sort(key=lambda i: (order.get(i["status"], 2), i["title"] if i["status"] != "manual" else ""))
@@ -1049,17 +1067,6 @@ def load_watchlist(name, url):
     return got
 
 
-def host_of(url):
-    """Lowercase ASCII host of a link, or '' if it isn't a usable address. Never raises: links come from strangers."""
-    try:
-        host = (urllib.parse.urlsplit(url).hostname or "").strip(". ").removeprefix("www.")
-        if not host.isascii():
-            host = host.encode("idna").decode("ascii")
-    except (ValueError, UnicodeError):
-        return ""
-    return host if len(host) <= 253 and re.fullmatch(r"[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})+", host) else ""
-
-
 def foreign_letters(host):
     """What to say about an address with letters outside a-z. münchen.de is ordinary. A Cyrillic "а" in аpple.com is a trick."""
     labels = []
@@ -1078,7 +1085,7 @@ def foreign_letters(host):
 
 
 def link_checks(case, extra=()):
-    watch = {}
+    watch, scam, lists_read = {}, {}, 0
 
     def load_one(name, url):
         watch[name] = load_watchlist(name, url)
@@ -1141,6 +1148,15 @@ def link_checks(case, extra=()):
             r["facts"] += f
             r["signals"] += s
             r["registered"] = iso_day(info.get("registered")) if info.get("registered") else ""
+            if not r["registered"]:   # this address ending keeps no public dates, so the oldest security certificate has to do
+                old = sources.first_certificate(domain)
+                if old:
+                    r["facts"].append(fact("Oldest certificate", f"{iso_day(old)} ({age_text(old)})"))
+                    r["signals"].append(sig("warn" if days_since(old) < 180 else "info", f"The oldest security certificate for this site is from {iso_day(old)}, so it probably went online around then"))
+
+        def blocked():
+            if sources.security_dns(host):
+                r["signals"].append(sig("bad", "Cloudflare's safety filter blocks this site as malware or phishing", "reports"))
 
         def hosting():
             ips = [a for a in dns(host, "A") if re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", a)]
@@ -1176,7 +1192,8 @@ def link_checks(case, extra=()):
             elif bad:
                 r["signals"].append(sig("warn", f"{plural(bad, 'security vendor')} flag this site", "reports"))
 
-        jobs = [(f"Domain age {domain}", age), (f"Hosting {domain}", hosting), (f"urlscan {domain}", urlscan)]
+        jobs = [(f"Domain age {domain}", age), (f"Hosting {domain}", hosting), (f"urlscan {domain}", urlscan),
+                (f"Cloudflare safety filter {domain}", blocked)]
         if os.environ.get("VT_API_KEY"):
             jobs.append((f"VirusTotal {domain}", virustotal))
         run_parallel(jobs, workers=4)
@@ -1189,6 +1206,11 @@ def link_checks(case, extra=()):
                 r["signals"].append(sig("warn", f"The {name} has a company called \"{watch[name]['names'][label]}\". The list doesn't give its address, so check it's the same one"))
         if checked:
             r["facts"].append(fact("Regulator lists checked", len(checked)))
+        if lists_read:
+            r["facts"].append(fact("Scam lists checked", lists_read))
+        on = sorted(set(scam.get(host, []) + scam.get(domain, [])))
+        if on:
+            r["signals"].append(sources.scam_list_signal(on))
         return settle(r)
 
     mine = list(case.get("links") or [])
@@ -1199,6 +1221,9 @@ def link_checks(case, extra=()):
     todo = [(l, "you") for l in mine] + [(l, "chat") for l in others[:room]]
     if todo:
         run_parallel([(f"Watchlist: {n}", lambda n=n, u=u: load_one(n, u)) for n, u in WATCHLISTS], workers=3)
+        hosts = {host_of(l if re.match(r"^https?://", l, re.I) else "http://" + l) for l, _ in todo}
+        hosts |= {registrable(h) for h in hosts if h}
+        scam, lists_read = sources.scam_lists({h for h in hosts if h and h not in MAJOR_SITES | SHARED_SITES | HOSTED | SHORTENERS})
     def safe(item):
         """One link that trips something up must not take the other results down with it."""
         try:
@@ -1237,8 +1262,10 @@ def wallet_checks(case, extra=()):
             w["chain"] = "Litecoin"
             w["signals"].append(sig("info", "Litecoin address. Activity lookup isn't supported for this chain"))
             return w
+        elif re.fullmatch(r"(EQ|UQ)[A-Za-z0-9_-]{46}", addr):
+            w["chain"] = "TON"
         else:
-            w["signals"].append(sig("info", "Not a Bitcoin, Ethereum, Tron or Litecoin address format we recognise. Check it was copied in full"))
+            w["signals"].append(sig("info", "Not a Bitcoin, Ethereum, Tron, TON or Litecoin address format we recognise. Check it was copied in full"))
             return w
 
         def blockchair(chain):
@@ -1252,7 +1279,7 @@ def wallet_checks(case, extra=()):
                 w["facts"].append(fact("Transactions", f"{txs:,}"))
             if a.get("received_usd") is not None and (txs or chain == "bitcoin"):
                 w["facts"].append(fact("Total received", usd(a["received_usd"])))
-            if a.get("balance_usd") is not None:
+            if a.get("balance_usd") is not None and chain == "bitcoin":   # for Ethereum, Blockscout says it better
                 w["facts"].append(fact("Balance now", usd(a["balance_usd"])))
             first = parse_date((a.get("first_seen_receiving") or "").replace(" ", "T"))
             if first:
@@ -1317,12 +1344,15 @@ def wallet_checks(case, extra=()):
         elif w["chain"].startswith("Ethereum"):
             jobs.append(("Blockchair ETH", lambda: blockchair("ethereum")))
             w["links"].append({"label": "Etherscan", "url": "https://etherscan.io/address/" + addr})
+        elif w["chain"] == "TON":
+            w["links"].append({"label": "Tonviewer", "url": "https://tonviewer.com/" + addr})
         else:
             jobs.append(("Tron wallet", tron))
             w["signals"].append(sig("info", "Tron (usually USDT) is the chain most often used for pig-butchering payments, and for ordinary transfers too"))
         if os.environ.get("CHAINABUSE_KEY"):
             jobs.append(("Chainabuse", chainabuse))
-        run_parallel(jobs, workers=2)
+        jobs += sources.wallet_jobs(w)
+        run_parallel(jobs, workers=4)
         w["signals"].append(sig("warn", "Crypto payments can't be reversed or traced back to a person"))
         return settle(w)
 
@@ -1416,11 +1446,7 @@ def document_checks(case_dir):
                         tz = (stamp.group(7) or "").replace("'", ":").rstrip(":")
                         val = "{}-{}-{} {}:{}:{}".format(*g) + tz
                     m.setdefault({"CreationDate": "CreateDate", "ModDate": "ModifyDate"}.get(key, key), val)
-        h = hashlib.sha256()
-        with open(path, "rb") as f:
-            for chunk in iter(lambda: f.read(1 << 20), b""):
-                h.update(chunk)
-        d = {"file": name, "facts": [], "signals": [], "sha256": h.hexdigest(), "author": "", "created": ""}
+        d = {"file": name, "facts": [], "signals": [], "sha256": sha256(path), "author": "", "created": ""}
         for label, keys in (("Author", ("Author", "Artist")), ("Made with", ("CreatorTool", "Creator", "Software")),
                             ("PDF producer", ("Producer",)), ("Title", ("Title",)), ("Created", ("CreateDate", "DateTimeOriginal")),
                             ("Modified", ("ModifyDate", "MetadataDate"))):
@@ -1538,9 +1564,13 @@ def mrz_checks(case):
 
 def phone_checks(case):
     raw = case.get("phone") or ""
-    if not raw or not os.environ.get("IPQS_KEY"):
+    if not raw:
         return None
     out = {"facts": [], "signals": []}
+    run_parallel(sources.phone_jobs(case, out), workers=4)
+    sources.phone_summary(out)
+    if not os.environ.get("IPQS_KEY"):
+        return settle(out)
 
     def ipqs():
         number = re.sub(r"[^0-9+]", "", raw)
@@ -1558,7 +1588,7 @@ def phone_checks(case):
             out["signals"].append(sig("warn", "IPQS: internet (VoIP) number"))
             out["voip"] = True
     check("IPQS phone", ipqs)
-    return out
+    return settle(out)
 
 
 # ---------------------------------------------------------------- main
@@ -1631,6 +1661,9 @@ def main():
     print(f"  {plural(len(out['checks']), 'lookup')}: {len(out['checks']) - bad - skipped - saved} answered, {bad} failed, {skipped} skipped"
           + (f", {saved} using an earlier answer" if saved else "") + note)
 
+
+sources.E = sys.modules[__name__]   # the two share one connection check, one cache and one run list
+fetch_list = sources.fetch_list
 
 if __name__ == "__main__":
     main()

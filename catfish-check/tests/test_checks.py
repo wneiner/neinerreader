@@ -13,11 +13,13 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import warnings
 import zipfile
 from datetime import datetime, timedelta
+from unittest import mock
 from urllib.parse import quote
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -848,6 +850,14 @@ class LocalPage(unittest.TestCase):
         self.assertEqual(self.finish()["code"], 1)
         self.post("/api/run", dict(form, title="corrected"))
         self.assertIn("FILE a.jpg", self.finish()["lines"])
+
+    def test_a_check_that_fails_at_once_still_gives_the_files_back(self):
+        import app
+        batches = {"abcdef123456": self.tmp.name}
+        me = mock.Mock(app=mock.Mock(job=None, batches=batches, lock=threading.Lock(), batch=lambda b: self.tmp.name), listed=app.Handler.listed)
+        with mock.patch.object(app, "Job", lambda script, args, folder, home, give_back: give_back()):
+            app.Handler.start(me, {"batch": "abcdef123456", "title": "x"})
+        self.assertEqual(batches, {"abcdef123456": self.tmp.name})
 
     def test_odd_requests_get_an_answer(self):
         batch = "abcdef123456"

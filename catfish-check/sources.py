@@ -1,0 +1,895 @@
+"""More places to look things up: profiles on other sites, data leaks, phone complaints, scam lists, sanctions lists and licence registers.
+
+enrich.py runs these. Each one was tried against the live service before it was added (December 2026). SOURCES.md lists them all, with the ones
+that were looked at and left out.
+
+The rules are the same as in enrich.py: a lookup that isn't answered raises, so it shows as not checked, and a finding says what was seen,
+never what it proves.
+"""
+
+import hashlib
+import html as html_lib
+import ipaddress
+import json
+import os
+import re
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+
+from common import country_name, country_of, fold, looks_like_name, names_match, plural, registry_spelling, us_state
+
+E = None   # enrich.py puts itself here, so both share one connection check, one cache and one run list
+
+
+def day(seconds):
+    """A date from a Unix time in seconds or milliseconds, or None if it isn't one."""
+    try:
+        n = float(seconds)
+        return datetime.fromtimestamp(n / 1000 if n > 1e11 else n, timezone.utc) if n > 0 else None
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def written_day(text, *formats):
+    for f in formats:
+        try:
+            d = datetime.strptime(str(text or "").strip(), f)
+            return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+    return None
+
+
+def plain(text):
+    """Words only, from a piece of HTML."""
+    return re.sub(r"\s+", " ", html_lib.unescape(re.sub(r"<[^>]+>", " ", str(text or "")))).strip()
+
+
+def script_json(html, pattern):
+    m = re.search(pattern, html or "", re.S)
+    if not m:
+        return None
+    try:
+        return json.loads(m.group(1))
+    except (ValueError, RecursionError):
+        return None
+
+
+def meta(html, prop):
+    """The content of a page's <meta property=...> tag, whichever way round it is written."""
+    for rx in (rf'<meta[^>]+(?:property|name)="{re.escape(prop)}"[^>]+content="([^"]*)"', rf'<meta[^>]+content="([^"]*)"[^>]+(?:property|name)="{re.escape(prop)}"'):
+        m = re.search(rx, html or "")
+        if m:
+            return html_lib.unescape(m.group(1))
+    return ""
+
+
+# ---------------------------------------------------------------- profiles
+
+PLACEHOLDER = re.compile(r"default|noavatar|no_avatar|missing\.png|placeholder|fef49e7fa7e1997310d705b2a6158ff8dc1cdfeb|initials", re.I)   # pictures a site hands to everyone
+ALPHABET = {"Bluesky": r"[a-z0-9.-]{3,60}", "Mastodon": r"[a-z0-9_]{1,30}", "X": r"[a-z0-9_]{1,15}", "Duolingo": r"[a-z0-9_.-]{3,30}", "Keybase": r"[a-z0-9_]{2,16}",
+            "Lichess": r"[a-z0-9_-]{2,30}", "Chess.com": r"[a-z0-9_-]{3,25}", "Docker Hub": r"[a-z0-9]{4,30}", "TikTok": r"[a-z0-9_.]{2,24}", "SoundCloud": r"[a-z0-9_-]{3,40}"}
+
+
+def got(url, **kw):
+    """The body of an answer, None if there is no such account. Raises if the site refused."""
+    status, body, _ = E.look(url, **kw)
+    E.answered(status, 200, 404, *kw.get("also", ()))
+    if status == 200 and body is None and not kw.get("empty_ok"):   # like a "prove you're human" page where data should be
+        raise RuntimeError("the answer couldn't be read")
+    return body if status == 200 else None
+
+
+def bluesky(u):
+    actor = u if "." in u else u + ".bsky.social"
+    status, d, _ = E.look("https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=" + urllib.parse.quote(actor), also=(400,))
+    if status == 400 and "not found" in str((d or {}).get("message", "")).lower():
+        return None
+    E.answered(status, 200)
+    return dict(url="https://bsky.app/profile/" + actor, name=d.get("displayName"), created=E.parse_date(d.get("createdAt")), bio=d.get("description"),
+                image=d.get("avatar"), facts=[("Followers", d.get("followersCount"))])
+
+
+def mastodon(u):
+    d = got("https://mastodon.social/api/v1/accounts/lookup?acct=" + urllib.parse.quote(u))
+    return d and dict(url=d.get("url"), name=d.get("display_name"), created=E.parse_date(d.get("created_at")), bio=plain(d.get("note")), image=d.get("avatar"),
+                      links=[plain(f.get("value")) for f in d.get("fields") or []], facts=[("Followers", d.get("followers_count"))])
+
+
+def keybase(u):
+    d = got(f"https://keybase.io/_/api/1.0/user/lookup.json?usernames={urllib.parse.quote(u)}&fields=basics,profile,proofs_summary,pictures")
+    who = next(iter((d or {}).get("them") or []), None)
+    if not who:
+        return None
+    proofs = [p.get("service_url") for group in ((who.get("proofs_summary") or {}).get("by_presentation_group") or {}).values() for p in group if p.get("state") == 1]
+    about = who.get("profile") or {}
+    return dict(url="https://keybase.io/" + u, name=about.get("full_name"), created=day((who.get("basics") or {}).get("ctime")), place=about.get("location"), bio=about.get("bio"),
+                image=((who.get("pictures") or {}).get("primary") or {}).get("url"), proven=proofs)
+
+
+def duolingo(u):
+    d = got("https://www.duolingo.com/2017-06-30/users?username=" + urllib.parse.quote(u))
+    who = next(iter((d or {}).get("users") or []), None)
+    if not who:
+        return None
+    speaks, learns = who.get("fromLanguage"), who.get("learningLanguage")
+    pic = who.get("picture") or ""
+    return dict(url="https://www.duolingo.com/profile/" + u, name=who.get("name"), created=day(who.get("creationDate")), place=who.get("location"), bio=who.get("bio"),
+                image="https:" + pic + "/xlarge" if pic.startswith("//") and "/static/render/" not in pic else "",
+                facts=[("Lessons", f"learning {LANGUAGES.get(learns, learns)}, taught in {LANGUAGES.get(speaks, speaks)}" if learns and speaks else "")])
+
+
+LANGUAGES = {"en": "English", "es": "Spanish", "fr": "French", "de": "German", "pt": "Portuguese", "it": "Italian", "ru": "Russian", "uk": "Ukrainian", "tr": "Turkish", "zh": "Chinese",
+             "zs": "Chinese", "zh-CN": "Chinese", "ja": "Japanese", "ko": "Korean", "ar": "Arabic", "hi": "Hindi", "id": "Indonesian", "vi": "Vietnamese", "th": "Thai", "pl": "Polish",
+             "ro": "Romanian", "nl-NL": "Dutch", "dn": "Dutch", "hu": "Hungarian", "el": "Greek", "cs": "Czech", "sw": "Swahili", "sv": "Swedish"}
+
+
+def x_twitter(u):
+    d = (got("https://api.fxtwitter.com/" + urllib.parse.quote(u)) or {}).get("user")
+    if not d:
+        # When this service is over its limit it says "not found" about everybody. An account that surely exists shows which it is.
+        if not (E.http("https://api.fxtwitter.com/nasa")[1] or {}).get("user"):
+            raise RuntimeError("the service isn't answering properly right now")
+        return None
+    site = d.get("website") if isinstance(d.get("website"), dict) else {}
+    return dict(url="https://x.com/" + u, name=d.get("name"), created=written_day(d.get("joined"), "%a %b %d %H:%M:%S %z %Y"), place=d.get("location"), bio=d.get("description"),
+                image=re.sub(r"_normal(\.\w+)$", r"_400x400\1", d.get("avatar_url") or ""), links=[site.get("url")], facts=[("Followers", d.get("followers")), ("Posts", d.get("tweets"))])
+
+
+def steam(u):
+    text = got(f"https://steamcommunity.com/id/{urllib.parse.quote(u)}?xml=1", as_json=False)
+    if text and "<steamID64>" not in text and "<error>" not in text:
+        raise RuntimeError("the answer couldn't be read")
+    if "<steamID64>" not in (text or ""):
+        return None
+
+    def tag(name):
+        m = re.search(rf"<{name}>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</{name}>", text, re.S)
+        return plain(m.group(1)) if m else ""
+    return dict(url="https://steamcommunity.com/id/" + u, name=tag("realname"), place=tag("location"), created=written_day(tag("memberSince"), "%B %d, %Y"), bio=tag("summary"),
+                image=tag("avatarFull"), facts=[("Shown as", tag("steamID"))])
+
+
+def chess_com(u):
+    d = got("https://api.chess.com/pub/player/" + urllib.parse.quote(u.lower()))
+    if not d:
+        return None
+    code = str(d.get("country") or "").rsplit("/", 1)[-1]
+    return dict(url=d.get("url"), name=d.get("name"), created=day(d.get("joined")), place=d.get("location"), country=code if re.fullmatch("[A-Z]{2}", code) and code != "XX" else "",
+                image=d.get("avatar"), facts=[("Last seen", E.iso_day(day(d.get("last_online"))))])
+
+
+def lichess(u):
+    d = got("https://lichess.org/api/user/" + urllib.parse.quote(u))
+    if not d:
+        return None
+    p = d.get("profile") or {}
+    return dict(url="https://lichess.org/@/" + u, name=p.get("realName") or " ".join(x for x in (p.get("firstName"), p.get("lastName")) if x), created=day(d.get("createdAt")),
+                place=p.get("location"), country=p.get("flag") if re.fullmatch("[A-Z]{2}", str(p.get("flag") or "")) else "", bio=p.get("bio"),
+                links=str(p.get("links") or "").split(), facts=[("Last seen", E.iso_day(day(d.get("seenAt"))))])
+
+
+def docker_hub(u):
+    d = got(f"https://hub.docker.com/v2/users/{urllib.parse.quote(u.lower())}/")
+    return d and dict(url="https://hub.docker.com/u/" + u.lower(), name=d.get("full_name"), created=E.parse_date(d.get("date_joined")), place=d.get("location"), links=[d.get("profile_url")],
+                      image=d.get("gravatar_url"), facts=[("Company", d.get("company"))])
+
+
+def hacker_news(u):
+    d = got(f"https://hacker-news.firebaseio.com/v0/user/{urllib.parse.quote(u)}.json", also=(200,), empty_ok=True)
+    return d and dict(url="https://news.ycombinator.com/user?id=" + u, created=day(d.get("created")), bio=plain(d.get("about")), facts=[("Karma", d.get("karma"))])
+
+
+def dev_to(u):
+    d = got("https://dev.to/api/users/by_username?url=" + urllib.parse.quote(u.lower()))
+    if not d:
+        return None
+    links = [d.get("website_url")] + [base + str(d[k]) for k, base in (("twitter_username", "https://x.com/"), ("github_username", "https://github.com/")) if d.get(k)]
+    return dict(url="https://dev.to/" + u.lower(), name=d.get("name"), created=written_day(d.get("joined_at"), "%b %d, %Y"), place=d.get("location"), bio=d.get("summary"),
+                image=d.get("profile_image"), proven=links[1:], links=links[:1])
+
+
+def codeforces(u):
+    status, d, _ = E.look("https://codeforces.com/api/user.info?handles=" + urllib.parse.quote(u), also=(400,))
+    if status == 400 and "not found" in str((d or {}).get("comment", "")).lower():
+        return None
+    E.answered(status, 200)
+    if not isinstance(d, dict):
+        raise RuntimeError("the answer couldn't be read")
+    r = next(iter(d.get("result") or []), None)
+    return r and dict(url="https://codeforces.com/profile/" + u, name=" ".join(x for x in (r.get("firstName"), r.get("lastName")) if x), created=day(r.get("registrationTimeSeconds")),
+                      place=", ".join(x for x in (r.get("city"), r.get("country")) if x), image=r.get("titlePhoto"), facts=[("Organisation", r.get("organization"))])
+
+
+def gravatar_name(u):
+    d = got("https://api.gravatar.com/v3/profiles/" + urllib.parse.quote(u.lower()))
+    return d and gravatar_card(d)
+
+
+def gravatar_card(d):
+    return dict(url=d.get("profile_url"), name=d.get("display_name"), place=d.get("location"), bio=d.get("description"), image=d.get("avatar_url"),
+                proven=[a.get("url") for a in d.get("verified_accounts") or [] if isinstance(a, dict) and not a.get("is_hidden")],
+                facts=[("Job", d.get("job_title")), ("Company", d.get("company"))])
+
+
+def tiktok(u):
+    def pick(html):   # the page is 400 KB; only the part about the person is kept
+        d = script_json(html, r'<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>(.*?)</script>')
+        d = ((d or {}).get("__DEFAULT_SCOPE__") or {}).get("webapp.user-detail") or {}
+        info = d.get("userInfo") or {}
+        who = {k: (info.get("user") or {}).get(k) for k in ("nickname", "signature", "createTime", "avatarLarger", "privateAccount", "bioLink")}
+        return json.dumps({"code": d.get("statusCode"), "user": who if info.get("user") else None, "stats": info.get("stats") or {}})
+    d = json.loads(got(f"https://www.tiktok.com/@{urllib.parse.quote(u)}", as_json=False, pick=pick) or "{}")
+    if d.get("user"):
+        w, stats = d["user"], d["stats"]
+        link = w["bioLink"].get("link") if isinstance(w.get("bioLink"), dict) else ""
+        return dict(url="https://www.tiktok.com/@" + u, name=w["nickname"], created=day(w["createTime"]), bio=w["signature"], image=w["avatarLarger"], links=[link and "https://" + link.split("://")[-1]],
+                    facts=[("Followers", stats.get("followerCount")), ("Videos", stats.get("videoCount")), ("Private account", "yes" if w.get("privateAccount") else "")])
+    if d.get("code") in (10221, 10202, 10223):   # no such user
+        return None
+    raise RuntimeError("the page came without the profile in it")
+
+
+def youtube(u):
+    def pick(html):
+        found = {k: (re.search(rx, html) or [None, ""])[1] for k, rx in (("joined", r'"joinedDateText":\{"content":"(?:Joined )?([^"]+)"'), ("country", r'"country":"([^"]{2,60})"'), ("subs", r'"subscriberCountText":"([^"]+)"'))}
+        return json.dumps(dict(found, name=meta(html, "og:title"), bio=meta(html, "og:description"), image=meta(html, "og:image")))
+    text = got(f"https://www.youtube.com/@{urllib.parse.quote(u)}/about?hl=en", as_json=False, pick=pick)
+    d = json.loads(text) if text else None
+    if not d:
+        return None
+    if not d["name"]:
+        raise RuntimeError("the page came without the channel in it")
+    return dict(url="https://www.youtube.com/@" + u, name=d["name"], created=written_day(d["joined"], "%b %d, %Y"), place=d["country"], bio=d["bio"], image=d["image"], facts=[("Followers", d["subs"].replace(" subscribers", ""))])
+
+
+def soundcloud(u):
+    def pick(html):
+        items = script_json(html, r"window\.__sc_hydration = (\[.*?\]);</script>") or []
+        who = next((x.get("data") for x in items if isinstance(x, dict) and x.get("hydratable") == "user"), None)
+        return json.dumps({k: who.get(k) for k in ("username", "full_name", "city", "country_code", "description", "avatar_url", "followers_count")} if who else None)
+    text = got("https://soundcloud.com/" + urllib.parse.quote(u.lower()), as_json=False, pick=pick)
+    d = json.loads(text) if text else None
+    if text and not d:
+        raise RuntimeError("the page came without the profile in it")
+    return d and dict(url="https://soundcloud.com/" + u.lower(), name=d["full_name"] or d["username"], place=d["city"], country=d["country_code"] or "", bio=d["description"],
+                      image=str(d["avatar_url"] or "").replace("-large.", "-t500x500."), facts=[("Followers", d["followers_count"])])
+
+
+def linktree(u):
+    def pick(html):
+        d = script_json(html, r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>')
+        page = (((d or {}).get("props") or {}).get("pageProps")) or {}
+        a = page.get("account") or {}
+        return json.dumps(dict({k: a.get(k) for k in ("pageTitle", "description", "createdAt", "timezone", "profilePictureUrl")}, there=bool(a),
+                               links=[x.get("url") for x in [*(page.get("socialLinks") or []), *(page.get("links") or [])] if isinstance(x, dict) and x.get("url")][:40]))
+    text = got("https://linktr.ee/" + urllib.parse.quote(u.lower()), as_json=False, pick=pick)
+    d = json.loads(text) if text else None
+    if not d:
+        return None
+    if not d["there"]:
+        raise RuntimeError("the page came without the profile in it")
+    return dict(url="https://linktr.ee/" + u.lower(), name=str(d["pageTitle"] or "").lstrip("@"), created=day(d["createdAt"]), bio=d["description"], image=d["profilePictureUrl"], proven=d["links"],
+                zone=d["timezone"], facts=[("Set up in time zone", d["timezone"])])
+
+
+def about_me(u):
+    text = got("https://about.me/" + urllib.parse.quote(u.lower()), as_json=False, pick=lambda h: json.dumps([meta(h, "og:title"), meta(h, "og:description"), (re.search(r'"location":"([^"]{2,80})"', h) or ["", ""])[1]]))
+    d = json.loads(text) if text else None
+    if d and not d[0]:
+        raise RuntimeError("the page came without the profile in it")
+    return d and dict(url="https://about.me/" + u.lower(), name=re.sub(r"\s+on about\.me$", "", d[0]), bio=d[1], place=d[2])
+
+
+def reddit_archive(u):
+    """When a Reddit account was first and last active. Works when Reddit itself turns us away, and for deleted accounts."""
+    d = got("https://arctic-shift.photon-reddit.com/api/users/search?limit=1&author=" + urllib.parse.quote(u))
+    if d is None or d.get("error"):
+        raise RuntimeError(str((d or {}).get("error") or "no answer")[:80])
+    who = next((x for x in d.get("data") or [] if str(x.get("author", "")).lower() == u.lower()), None)
+    if not who:
+        return None
+    m = who.get("_meta") or {}
+    first = min((x for x in (m.get("earliest_post_at"), m.get("earliest_comment_at")) if x), default=None)
+    last = max((x for x in (m.get("last_post_at"), m.get("last_comment_at")) if x), default=None)
+    return dict(url="https://www.reddit.com/user/" + u, created=day(first), created_is="first post or comment seen",
+                facts=[("Last active", E.iso_day(day(last))), ("Posts and comments", (m.get("num_posts") or 0) + (m.get("num_comments") or 0)), ("Karma", m.get("total_karma"))])
+
+
+PROFILES = (("Bluesky", bluesky), ("Mastodon", mastodon), ("Keybase", keybase), ("Duolingo", duolingo), ("X", x_twitter), ("Steam", steam), ("Chess.com", chess_com), ("Lichess", lichess),
+            ("Docker Hub", docker_hub), ("Hacker News", hacker_news), ("dev.to", dev_to), ("Codeforces", codeforces), ("Gravatar name", gravatar_name), ("TikTok", tiktok), ("YouTube", youtube),
+            ("SoundCloud", soundcloud), ("Linktree", linktree), ("about.me", about_me), ("Reddit archive", reddit_archive))
+
+
+def profile(case_dir, case, u, platform, found):
+    """One profile as the page wants it, from what a lookup returned."""
+    made, shown = found.get("created"), str(found.get("name") or "").strip()
+    p = {"handle": u, "platform": platform, "url": str(found.get("url") or ""), "facts": [], "signals": [], "name": "", "place": " ".join(str(found.get("place") or "").split()), "bio": str(found.get("bio") or "")[:500],
+         "country": found.get("country") or country_of(str(found.get("place") or "")), "created": E.iso_day(made) if made else "", "zone": str(found.get("zone") or ""),
+         "links": list(dict.fromkeys(str(x) for x in found.get("links") or [] if x))[:40], "proven": list(dict.fromkeys(str(x) for x in found.get("proven") or [] if x))[:40]}
+    if shown:
+        p["facts"].append(E.fact("Name", shown))
+        if looks_like_name(shown):
+            p["name"] = shown
+            if case.get("name") and names_match(shown, case["name"]) is False:
+                p["signals"].append(E.sig("info", f"Profile name \"{shown}\" differs from the name they gave", "name"))
+    if made:
+        what = found.get("created_is")
+        p["facts"].append(E.fact("First post or comment seen" if what else "Created", f"{E.iso_day(made)} ({E.age_text(made)})"))
+        if E.days_since(made) < 90 and not what:
+            p["signals"].append(E.sig("warn", f"{platform} account is only {plural(max(0, E.days_since(made)), 'day')} old", "young"))
+    if p["place"] or p["country"]:
+        p["facts"].append(E.fact("Location", p["place"] or country_name(p["country"])))
+    p["facts"] += [E.fact(k, f"{v:,}" if isinstance(v, int) else v) for k, v in found.get("facts") or [] if v not in (None, "", 0)]
+    if p["bio"]:
+        p["facts"].append(E.fact("Bio", p["bio"][:200]))
+    pic = str(found.get("image") or "")
+    if pic.startswith("https://") and not PLACEHOLDER.search(pic):
+        p["image"] = E.save_image(case_dir, f"found-{re.sub(r'[^a-z0-9]', '', platform.lower())}-{u}", pic)
+    return p
+
+
+def profile_jobs(case, case_dir, handles, profiles):
+    """Lookups of every username on every site above."""
+    def one(name, fn, u):
+        found = fn(u)
+        if found:
+            profiles.append(profile(case_dir, case, u, name.replace(" name", ""), found))
+    jobs = []
+    for u in handles:
+        for name, fn in PROFILES:
+            if name not in ALPHABET or re.fullmatch(ALPHABET[name], u, re.I):   # sites that don't allow such a username can't have it
+                jobs.append((f"{name} @{u}", lambda name=name, fn=fn, u=u: one(name, fn, u)))
+        jobs.append((f"Well-known people @{u}", lambda u=u: famous(u, profiles)))
+    return jobs
+
+
+def famous(u, profiles):
+    """Whether a username is the official account of somebody well known, from Wikidata. Fake profiles borrow those."""
+    q = "|".join(f"{p}={u}" for p in ("P2003", "P2002", "P7085", "P11245"))   # Instagram, X, TikTok, YouTube
+    d = got("https://www.wikidata.org/w/api.php?action=query&list=search&format=json&srlimit=1&srsearch=" + urllib.parse.quote("haswbstatement:" + q))
+    hit = next(iter(((d or {}).get("query") or {}).get("search") or []), None)
+    if not hit:
+        return
+    e = got("https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&languages=en&props=labels|descriptions&ids=" + hit["title"])
+    e = ((e or {}).get("entities") or {}).get(hit["title"]) or {}
+    name = ((e.get("labels") or {}).get("en") or {}).get("value") or ""
+    about = ((e.get("descriptions") or {}).get("en") or {}).get("value") or ""
+    if name:
+        profiles.append({"handle": u, "platform": "Well-known people", "url": "https://www.wikidata.org/wiki/" + hit["title"], "facts": [E.fact("Official account of", name + (f", {about}" if about else ""))],
+                         "name": "", "place": "", "country": "", "created": "", "links": [], "proven": [], "bio": "", "zone": "",
+                         "signals": [E.sig("warn", f"Wikidata lists @{u} as an official account of {name}{f' ({about})' if about else ''}. Fake profiles often borrow a well-known person's name and pictures", "famous")]})
+
+
+# ---------------------------------------------------------------- email
+
+def leaks(addr, out):
+    """How long an address has been in use, going by known data leaks. Only the number and the dates are kept: which sites leaked
+    can say things about a person that are none of our business."""
+    d = got("https://leakcheck.io/api/public?check=" + urllib.parse.quote(addr))
+    dates = sorted(s["date"] for s in (d or {}).get("sources") or [] if re.fullmatch(r"\d{4}-\d{2}", str(s.get("date") or "")))
+    n = int((d or {}).get("found") or 0) if (d or {}).get("success") else 0
+    if not n:
+        out["signals"].append(E.sig("info", "Not in any known data leak. Common for new or little-used addresses, and for careful people"))
+        return
+    out["facts"].append(E.fact("Known data leaks", f"{plural(len(d.get('sources') or []) or n, 'leak')}" + (f", the first in {dates[0]}" if dates else "")))
+    if dates:
+        first = datetime.strptime(dates[0], "%Y-%m").replace(tzinfo=timezone.utc)
+        out["events"].append({"date": dates[0] + "-01", "what": "Email address in a data leak for the first time", "kind": "seen"})
+        if E.days_since(first) > 3 * 365:
+            out["signals"].append(E.sig("info", f"The address has been in use since {dates[0][:4]} or earlier, which counts in their favour: scammers' addresses are usually new"))
+
+
+def commits(addr, out):
+    """Code published with this address, which gives a GitHub username and the name they used."""
+    d = got("https://api.github.com/search/commits?per_page=5&q=" + urllib.parse.quote(f"author-email:{addr}"), headers={"Accept": "application/vnd.github+json"})
+    hits = [i for i in (d or {}).get("items") or [] if str((((i.get("commit") or {}).get("author")) or {}).get("email", "")).lower() == addr]
+    if not hits:
+        return
+    names = [i["commit"]["author"].get("name") or "" for i in hits]
+    name, login = max(names, key=names.count), next(((i.get("author") or {}).get("login") for i in hits if (i.get("author") or {}).get("login")), "")
+    if fold(name).strip() in ("your name", "name", "root", "user", "unknown", "test", "admin", "ubuntu"):   # nobody filled it in
+        name = ""
+    if not name and not login:
+        return
+    out["facts"].append(E.fact("Published code as", name + (f" (GitHub @{login})" if login else "")))
+    if looks_like_name(name):
+        out["names"].append({"source": "Code published with the email", "name": name})
+    if login:
+        out["alt_handles"].append(login.lower())
+        out["accounts"].append("https://github.com/" + login)
+
+
+def gravatar_email(addr, out):
+    """The newer Gravatar profile: job, company and accounts whose ownership was checked."""
+    d = got("https://api.gravatar.com/v3/profiles/" + hashlib.sha256(addr.encode()).hexdigest())
+    if not d:
+        return
+    for label, key in (("Gravatar job", "job_title"), ("Gravatar company", "company")):
+        if d.get(key):
+            out["facts"].append(E.fact(label, d[key]))
+    out["accounts"] += [u for u in gravatar_card(d)["proven"] if u]
+
+
+# ---------------------------------------------------------------- phone
+
+VOIP_COMPANY = re.compile(r"bandwidth|onvoy|inteliquent|sinch|peerless|twilio|telnyx|neutral tandem|google|ymax|magicjack|vonage|textnow|pinger|commio|thinq|ringcentral|broadvox|xcast|"
+                          r"\bteli\b|telecom network|brightlink|plivo|voxbone|level 3|broadsoft|callcentric|flowroute|intelepeer|skype|ooma|grasshopper|dialpad|zoom voice|teltech", re.I)
+
+
+def e164(case):
+    raw = str(case.get("phone") or "").strip()
+    raw = "+" + raw[2:] if raw.startswith("00") else raw
+    try:
+        import phonenumbers
+        return phonenumbers.format_number(phonenumbers.parse(raw, case.get("region") or "US"), phonenumbers.PhoneNumberFormat.E164)
+    except Exception:
+        digits = re.sub(r"\D", "", raw)
+        return "+" + digits if raw.startswith("+") else "+1" + digits if len(digits) == 10 else ""
+
+
+def phone_jobs(case, out):
+    number = e164(case)
+    if not number:
+        return []
+    digits = number[1:]
+    jobs = [("Throwaway phone numbers", lambda: throwaway(digits, out))]
+    if number.startswith("+1") and len(digits) == 11:
+        area, prefix, line = digits[1:4], digits[4:7], digits[7:]
+        jobs += [("FTC call complaints", lambda: ftc(area + prefix + line, out)), ("FCC call complaints", lambda: fcc(f"{area}-{prefix}-{line}", out)),
+                 ("Phone number block", lambda: block(area, prefix, line, out))]
+    return jobs
+
+
+def throwaway(digits, out):
+    seen = kept_list("throwaway-numbers.json").get(digits)
+    if not seen:
+        return
+    when = E.parse_date(seen)
+    if when and E.days_since(when) > 730:   # long enough for the number to have been given to someone else
+        out["signals"].append(E.sig("info", f"This number was on a public list of throwaway numbers in {seen[:4]}. It may belong to someone else by now"))
+    else:
+        out["signals"].append(E.sig("bad", f"This number is on a public list of throwaway numbers, last seen on {seen}. Anyone can read the messages sent to those, so nobody really owns it", "reports"))
+
+
+def ftc(ten, out):
+    d = got("https://www.usacallerlookup.com/wp-json/ucl/v1/number/" + ten)
+    c = (d or {}).get("complaints")
+    if not isinstance(c, dict):
+        raise RuntimeError("the service didn't give an answer")
+    n = int(c.get("total") or 0)
+    if n:
+        what = ", ".join(str(t.get("subject") if isinstance(t, dict) else t) for t in (c.get("top_subjects") or [])[:2])
+        out["facts"].append(E.fact("FTC complaints", f"{n}, {str(c.get('first_seen') or '')[:10]} to {str(c.get('last_seen') or '')[:10]}" + (f" ({what})" if what else "")))
+        out["complaints"] = max(n, out.get("complaints", 0))
+
+
+def fcc(dashed, out):
+    d = got("https://opendata.fcc.gov/resource/vakf-fz8e.json?" + urllib.parse.urlencode({"caller_id_number": dashed, "$select": "count(*) as n,max(issue_date) as last"}))
+    n = int((d or [{}])[0].get("n") or 0) if isinstance(d, list) else 0
+    if n:
+        out["facts"].append(E.fact("FCC complaints", f"{n}, last on {str(d[0].get('last') or '')[:10]}"))
+        out["complaints"] = max(n, out.get("complaints", 0))
+
+
+def phone_summary(out):
+    """One finding for both complaint records: many people complain to both."""
+    n = out.get("complaints", 0)
+    if n:
+        text = f"{plural(n, 'person', 'people')} complained to US authorities about unwanted calls showing this number. Callers can fake the number shown, so the owner isn't always to blame"
+        out["signals"].append(E.sig("warn", text, "reports") if n >= 3 else E.sig("info", text))
+    return out
+
+
+def block(area, prefix, line, out):
+    """Which phone company the block of numbers was given to. Numbers can move between companies, so it's a hint."""
+    text = got(f"https://www.localcallingguide.com/xmlprefix.php?npa={area}&nxx={prefix}", as_json=False, pick=lambda t: t[t.find("<root"):] if "<root" in t else "")
+    if not text:
+        raise RuntimeError("the service didn't give an answer")
+    rows = {}
+    for row in re.findall(r"<prefixdata>(.*?)</prefixdata>", text, re.S):
+        get = lambda tag: html_lib.unescape((re.search(rf"<{tag}>(.*?)</{tag}>", row) or ["", ""])[1]).strip()   # noqa: B023, E731
+        rows[get("x")] = (get("company-name"), get("rc"), get("region"))
+    company = (rows.get(line[0]) or rows.get("A") or ("", "", ""))[0]
+    if not company:
+        return
+    company = re.sub(r"\s*-\s*[A-Z]{2}$", "", company)
+    shown = company.title() if company.isupper() else company
+    out["facts"].append(E.fact("Number block given to", shown))
+    if VOIP_COMPANY.search(company):
+        out["voip_block"] = shown
+        out["signals"].append(E.sig("warn", f"The number comes from a block that belongs to {shown}, a company that supplies internet phone numbers to apps and businesses. "
+                                            "Numbers can move between companies, so this is a hint. Twilio can say for sure", "voip-range"))
+
+
+# ---------------------------------------------------------------- lists kept on this computer
+
+RAW = "https://raw.githubusercontent.com/"
+SCAM_LISTS = (   # run by volunteers. Each has mistakes, so one alone is a caution and two are serious
+    ("MetaMask", "MetaMask/eth-phishing-detect/main/src/config.json"), ("ScamSniffer", "scamsniffer/scam-database/main/blacklist/domains.json"),
+    ("PhishDestroy", "phishdestroy/destroylist/main/list.txt"), ("Jarelllama", "jarelllama/Scam-Blocklist/main/lists/wildcard_domains/scams.txt"),
+    ("Global Anti-Scam Org", "elliotwutingfeng/GlobalAntiScamOrg-blocklist/main/global-anti-scam-org-scam-urls.txt"), ("DurableNapkin", "durablenapkin/scamblocklist/master/hosts.txt"),
+    ("Crypto Scam Feed", "spmedia/Crypto-Scam-and-Crypto-Phishing-Threat-Intel-Feed/main/detected_urls.txt"), ("Spam404", "Spam404/lists/master/main-blacklist.txt"),
+    ("Polkadot", "polkadot-js/phishing/master/all.json"), ("CryptoScamDB", "CryptoScamDB/blacklist/master/data/urls.yaml"))
+OFAC = "0xB10C/ofac-sanctioned-digital-currency-addresses/lists/sanctioned_addresses_"
+OTHER_LISTS = {"throwaway-numbers.json": "iP1SMS/disposable-phone-numbers/master/number-list.json", "wallets-scamsniffer.json": "scamsniffer/scam-database/main/blacklist/address.json",
+               "wallets-mew.json": "MyEtherWallet/ethereum-lists/master/src/addresses/addresses-darklist.json", "tor.txt": "SecOps-Institute/Tor-IP-Addresses/master/tor-exit-nodes.lst",
+               "vpn.txt": "X4BNet/lists_vpn/main/output/vpn/ipv4.txt", "hosting.txt": "X4BNet/lists_vpn/main/output/datacenter/ipv4.txt",
+               **{f"ofac-{c}.txt": OFAC + c + ".txt" for c in ("XBT", "ETH", "TRX", "USDT", "USDC")}}
+LIST_DAYS = 7
+LIST_LIMIT = 40 << 20
+
+
+def fetch_list(url):
+    if E.OFFLINE:
+        raise E.Offline("offline")
+    body, status, _ = E._open(urllib.request.Request(url, headers={"User-Agent": E.UA}), 60, limit=LIST_LIMIT)
+    if status != 200 or len(body) < 40:
+        raise RuntimeError(f"HTTP {status}")
+    return body
+
+
+def kept(name, path, tidy=None):
+    """The path of a list kept on this computer, fetched again once a week. An old copy is better than none."""
+    folder = os.path.join(E.CACHE, "lists")
+    file = os.path.join(folder, name)
+    fresh = os.path.isfile(file) and datetime.now().timestamp() - os.path.getmtime(file) < LIST_DAYS * 86400
+    if not fresh:
+        try:
+            body = E.fetch_list(RAW + path)
+            os.makedirs(folder, mode=0o700, exist_ok=True)
+            E.write_atomic(file, tidy(body) if tidy else body.decode("utf-8", "replace"))
+        except Exception:
+            if not os.path.isfile(file):
+                raise
+    return file
+
+
+def kept_list(name):
+    with open(kept(name, OTHER_LISTS[name]), encoding="utf-8", errors="replace") as f:
+        if name.endswith(".json"):
+            return json.load(f)
+        return {line.strip().lower() if not name.startswith("ofac") else line.strip() for line in f if line.strip() and not line.startswith("#")}
+
+
+def tidy_domains(body):
+    """Any of the formats the scam lists come in, as one address per line."""
+    text = body.decode("utf-8", "replace")
+    if text.lstrip()[:1] in "[{":
+        data = json.loads(text)
+        rows = data if isinstance(data, list) else data.get("blacklist") or data.get("deny") or []
+    else:
+        rows = [re.sub(r"^(?:- name: |0\.0\.0\.0\s+|127\.0\.0\.1\s+|\*\.)", "", line.strip()) for line in text.splitlines() if line.strip() and line[0] not in "#![ "]
+    found = {str(r).strip().lower().removeprefix("www.") for r in rows}
+    found = {r for r in found if re.fullmatch(r"[a-z0-9_-]+(\.[a-z0-9_-]+)+", r)}
+    if len(found) < 100:
+        raise RuntimeError("the list has a new layout, so it wasn't used")
+    return "\n" + "\n".join(sorted(found)) + "\n"
+
+
+def scam_lists(targets):
+    """{host: [names of the lists it is on]}. Reads each list once and looks for all hosts, without loading a million of them."""
+    wanted = {t: f"\n{t}\n".encode() for t in targets if t}
+    on = {t: [] for t in wanted}
+    checked = []
+
+    def one(name, path):
+        with open(kept("scam-" + re.sub(r"\W+", "-", name.lower()) + ".txt", path, tidy_domains), "rb") as f:
+            data = f.read()
+        checked.append(name)
+        for t, needle in wanted.items():
+            if needle in data:
+                on[t].append(name)
+    E.run_parallel([(f"Scam list: {n}", lambda n=n, p=p: one(n, p)) for n, p in SCAM_LISTS], workers=5)
+    return {t: sorted(names) for t, names in on.items()}, len(checked)
+
+
+def scam_list_signal(names):
+    shown = " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
+    if len(names) >= 2:
+        return E.sig("bad", f"On {len(names)} separate scam lists ({shown})", "reports")
+    return E.sig("warn", f"On a scam list run by volunteers ({shown}). One list alone can be wrong", "reports")
+
+
+def security_dns(host):
+    """True if Cloudflare's protective name service blocks the site as malware or phishing."""
+    _, d, _ = E.look("https://security.cloudflare-dns.com/dns-query?type=A&name=" + urllib.parse.quote(host), headers={"Accept": "application/dns-json"})
+    if not isinstance(d, dict) or "Status" not in d:
+        raise RuntimeError("the service didn't give an answer")
+    return any("Censored" in str(c) or "Blocked" in str(c) for c in ([d["Comment"]] if isinstance(d.get("Comment"), str) else d.get("Comment") or [])) \
+        and all(a.get("data") == "0.0.0.0" for a in d.get("Answer") or [])
+
+
+def first_certificate(domain):
+    """The oldest security certificate of a site. For address endings that don't publish when a name was registered."""
+    status, d, _ = E.look("https://crt.sh/?output=json&q=" + urllib.parse.quote(domain), timeout=30)
+    if status != 200 or not isinstance(d, list):
+        raise RuntimeError(f"HTTP {status}")
+    return min((x for x in (E.parse_date(c.get("not_before")) for c in d if isinstance(c, dict)) if x), default=None)
+
+
+def hidden_connection(ip):
+    """"Tor", "VPN" or "hosting company" if an address belongs to one, else "". Compared on this computer."""
+    if ip in kept_list("tor.txt"):
+        return "Tor"
+    addr = ipaddress.ip_address(ip)
+    for name, kind in (("vpn.txt", "VPN"), ("hosting.txt", "hosting company")):
+        head = ip.split(".")[0] + "."
+        for line in kept_list(name):
+            if (line.startswith(head) or int(line.split("/")[-1]) < 8) and addr in ipaddress.ip_network(line, strict=False):
+                return kind
+    return ""
+
+
+# ---------------------------------------------------------------- wallets
+
+GOPLUS = {"phishing_activities": "phishing", "cybercrime": "cybercrime", "money_laundering": "money laundering", "financial_crime": "financial crime", "darkweb_transactions": "dark web trade",
+          "stealing_attack": "theft", "blackmail_activities": "blackmail", "sanctioned": "sanctions", "fake_kyc": "fake identity checks", "mixer": "hiding where money came from"}
+
+
+def wallet_jobs(w):
+    """Extra checks for one crypto address. Adds to it in place."""
+    addr, chain = w["address"], w["chain"]
+    jobs = [("Sanctioned wallets", lambda: sanctioned(w))]
+    if chain.startswith("Ethereum"):
+        jobs += [("Scam wallet lists", lambda: listed_wallet(w)), ("GoPlus", lambda: goplus(w, "1")), ("Blockscout", lambda: blockscout(w)), ("Web3 profile", lambda: web3_name(w))]
+    elif chain == "Tron":
+        jobs.append(("GoPlus", lambda: goplus(w, "tron")))
+    elif chain == "TON":
+        jobs = [("TON wallet", lambda: ton(w))]
+    return [(f"{n} {addr[:8]}", fn) for n, fn in jobs]
+
+
+def sanctioned(w):
+    coins = ("XBT",) if w["chain"] == "Bitcoin" else ("TRX", "USDT") if w["chain"] == "Tron" else ("ETH", "USDT", "USDC")
+    want = w["address"].lower()
+    if any(want in {a.lower() for a in kept_list(f"ofac-{c}.txt")} for c in coins):
+        w["signals"].append(E.sig("bad", "On the US sanctions list. Sending money to it is illegal for people in the US", "reports"))
+
+
+def listed_wallet(w):
+    want, names = w["address"].lower(), []
+    if want in {str(a).lower() for a in kept_list("wallets-scamsniffer.json")}:
+        names.append("ScamSniffer")
+    hit = next((x for x in kept_list("wallets-mew.json") if isinstance(x, dict) and str(x.get("address", "")).lower() == want), None)
+    if hit:
+        names.append("MyEtherWallet")
+        if hit.get("comment"):
+            w["facts"].append(E.fact("Reported for", str(hit["comment"])[:160]))
+    if names:
+        w["signals"].append(E.sig("bad", f"On {'the' if len(names) == 1 else 'both the'} {' and '.join(names)} list{'' if len(names) == 1 else 's'} of scam wallets", "reports"))
+
+
+def goplus(w, chain):
+    status, d, _ = E.look(f"https://api.gopluslabs.io/api/v1/address_security/{w['address']}?chain_id={chain}")
+    r = (d or {}).get("result")
+    if status != 200 or not isinstance(r, dict):
+        raise RuntimeError(f"HTTP {status}")
+    why = [words for key, words in GOPLUS.items() if str(r.get(key)) == "1"]
+    if why:
+        w["signals"].append(E.sig("bad", f"The security service GoPlus links it to {', '.join(why)}" + (f" (reported by {r['data_source']})" if r.get("data_source") else ""), "reports"))
+    elif str(r.get("blacklist_doubt")) == "1":
+        w["signals"].append(E.sig("warn", "The security service GoPlus has it as suspicious", "reports"))
+
+
+def blockscout(w):
+    status, d, _ = E.look("https://eth.blockscout.com/api/v2/addresses/" + w["address"], timeout=20)
+    if status == 404:
+        return
+    if status != 200 or not isinstance(d, dict):
+        raise RuntimeError(f"HTTP {status}")
+    try:
+        eth = int(d.get("coin_balance") or 0) / 1e18
+        w["facts"].append(E.fact("Balance now", f"{eth:,.4f} ETH" + (f" (${eth * float(d['exchange_rate']):,.0f})" if d.get("exchange_rate") and eth else "")))
+    except (TypeError, ValueError):
+        pass
+    tags = [t.get("display_name") or t.get("label") for t in [*(d.get("public_tags") or []), *((d.get("metadata") or {}).get("tags") or [])] if isinstance(t, dict)]
+    known = d.get("name") or next((t for t in tags if t), "")
+    if known:
+        w["facts"].append(E.fact("Known as", known))
+    if d.get("is_scam") or d.get("reputation") == "scam":
+        w["signals"].append(E.sig("bad", "The block explorer Blockscout marks it as a scam", "reports"))
+
+
+def web3_name(w):
+    """A name someone registered for their wallet, and the accounts they tied to it."""
+    d = got("https://api.web3.bio/profile/" + w["address"])
+    cards = [c for c in d or [] if isinstance(c, dict) and c.get("platform") not in ("ethereum", None)]
+    if not cards:
+        return
+    w["facts"].append(E.fact("Wallet name", ", ".join(dict.fromkeys(str(c.get("identity")) for c in cards[:3]))))
+    links = [v.get("link") for c in cards for v in (c.get("links") or {}).values() if isinstance(v, dict) and v.get("link")]
+    w["accounts"] = list(dict.fromkeys(links))[:20]
+    if w["accounts"]:
+        w["signals"].append(E.sig("info", "Its owner tied public accounts to this wallet: " + ", ".join(w["accounts"][:4]) + ". Compare them with who they say they are"))
+
+
+def ton(w):
+    status, d, _ = E.look("https://tonapi.io/v2/accounts/" + w["address"])
+    if status != 200 or not isinstance(d, dict):
+        raise RuntimeError(f"HTTP {status}")
+    w["facts"].append(E.fact("Balance now", f"{int(d.get('balance') or 0) / 1e9:,.2f} TON"))
+    if d.get("name"):
+        w["facts"].append(E.fact("Known as", d["name"]))
+    if day(d.get("last_activity")):
+        w["facts"].append(E.fact("Last used", E.iso_day(day(d["last_activity"]))))
+    if d.get("is_scam"):
+        w["signals"].append(E.sig("bad", "The TON network's own service marks it as a scam", "reports"))
+
+
+# ---------------------------------------------------------------- their story
+
+def quoted(s):
+    return "'" + s.upper().replace("'", "''") + "'"
+
+
+def by_two(first_col, last_col):
+    return lambda f, l: f"upper({last_col})={quoted(l)} AND upper({first_col}) like {quoted(f + '%')}"
+
+
+# State registers of licensed people, free to search. where() takes first and last name; row() gives name, licence, status, city, first issued.
+LICENCES = {
+    "CO": ("Colorado", "https://data.colorado.gov/resource/7s5z-vewr.json", by_two("firstname", "lastname"),
+           lambda r: (f"{r.get('firstname', '')} {r.get('lastname', '')}", r.get("licensetype"), r.get("licensestatusdescription"), r.get("city"), r.get("licensefirstissuedate"))),
+    "CT": ("Connecticut", "https://data.ct.gov/resource/ngch-56tr.json", lambda f, l: f"upper(name) like {quoted(f + '% ' + l)}",
+           lambda r: (r.get("name"), r.get("credential"), r.get("status"), r.get("city"), r.get("issuedate"))),
+    "DE": ("Delaware", "https://data.delaware.gov/resource/pjnv-eaih.json", by_two("first_name", "last_name"),
+           lambda r: (f"{r.get('first_name', '')} {r.get('last_name', '')}", r.get("license_type"), r.get("license_status"), r.get("city"), r.get("issue_date"))),
+    "IL": ("Illinois", "https://data.illinois.gov/resource/pzzh-kp68.json", by_two("first_name", "last_name"),
+           lambda r: (f"{r.get('first_name', '')} {r.get('last_name', '')}", r.get("description") or r.get("license_type"), r.get("license_status"), r.get("city"), r.get("original_issue_date"))),
+    "WA": ("Washington", "https://data.wa.gov/resource/qxh8-f4bd.json", by_two("firstname", "lastname"),
+           lambda r: (f"{r.get('firstname', '')} {r.get('lastname', '')}", r.get("credentialtype"), r.get("status"), "", r.get("firstissuedate"))),
+    "TX": ("Texas", "https://data.texas.gov/resource/7358-krk7.json", lambda f, l: f"upper(owner_name) like {quoted(l + ', ' + f + '%')}",
+           lambda r: (r.get("owner_name"), r.get("license_type"), "expires " + str(r.get("license_expiration_date_mmddccyy") or "")[:10], str(r.get("business_county") or "").title(), "")),
+}
+CO_CODES = {"RN": "Registered nurse", "PN": "Practical nurse", "DR": "Physician", "DEN": "Dentist", "PHA": "Pharmacist", "PE": "Professional engineer", "PLS": "Land surveyor", "COS": "Cosmetologist",
+            "JW": "Journeyman electrician", "ME": "Master electrician", "CPA": "Accountant", "NA": "Nurse aide", "VET": "Veterinarian", "PSY": "Psychologist", "PA": "Physician assistant"}
+SYNONYMS = ((r"\b(doctor|surgeon|physician|cardiologist|psychiatrist|pediatrician|anesthesiologist)", ("physician", "medical doctor", "surgeon")), (r"\bnurse", ("nurse",)), (r"\breal estate|\brealtor", ("real estate", "broker", "salesperson")),
+            (r"\baccountant", ("accountant", "cpa")), (r"\belectrician", ("electric",)), (r"\bengineer", ("engineer",)), (r"\b(hairdresser|barber|beautician)", ("cosmet", "barber")))
+TEXAS_TRADES = r"\b(electrician|hairdress|barber|beautician|cosmet|hair ?stylist|nail tech|esthetician|massage|tow truck|hvac|air condition|auctioneer|midwife|dietit)"
+LICENSED_JOBS = TEXAS_TRADES + (r"|\b(real estate|realtor|accountant|cpa\b|plumber|roofer|therapist|psycholog|counsell?or|social worker|pharmac|veterinar|optometrist|chiropract|physio|surveyor|architect|"
+                                r"contractor|security guard|private investigator|locksmith|funeral|insurance agent|appraiser|tattoo|home inspector)")
+LICENCE_SCOPE = {"WA": "health workers", "TX": "trades such as electricians, hairdressers and tow operators"}
+NY_LAWYERS = "https://data.ny.gov/resource/eqw2-r5nb.json"
+COMPANIES = {
+    "NY": ("New York", "https://data.ny.gov/resource/n9v6-gdp6.json", "current_entity_name", lambda r: (r.get("current_entity_name"), r.get("entity_type"), r.get("initial_dos_filing_date"))),
+    "TX": ("Texas", "https://data.texas.gov/resource/9cir-efmm.json", "taxpayer_name", lambda r: (r.get("taxpayer_name"), r.get("taxpayer_city"), r.get("sos_charter_date") or r.get("responsibility_beginning_date"))),
+    "CO": ("Colorado", "https://data.colorado.gov/resource/4ykn-tg5h.json", "entityname", lambda r: (r.get("entityname"), r.get("entitystatus"), r.get("entityformdate"))),
+    "CT": ("Connecticut", "https://data.ct.gov/resource/n7gp-d28j.json", "name", lambda r: (r.get("name"), r.get("status"), r.get("date_registration"))),
+}
+FINDER = {"CO": "https://apps2.colorado.gov/dora/licensing/lookup/licenselookup.aspx", "CT": "https://www.elicense.ct.gov/Lookup/LicenseLookup.aspx", "DE": "https://delpros.delaware.gov/OH_VerifyLicense",
+          "IL": "https://online-dfpr.micropact.com/lookup/licenselookup.aspx", "WA": "https://fortress.wa.gov/doh/providercredentialsearch/", "TX": "https://www.tdlr.texas.gov/LicenseSearch/"}
+
+
+def register(url, where, limit=50):
+    status, d, _ = E.look(url + "?" + urllib.parse.urlencode({"$where": where, "$limit": limit}), timeout=25)
+    if status != 200 or not isinstance(d, list):
+        raise RuntimeError(f"HTTP {status}")
+    return [r for r in d if isinstance(r, dict)]
+
+
+def year(text):
+    m = re.search(r"\b(19|20)\d{2}\b", str(text or ""))
+    return m.group(0) if m else ""
+
+
+def story_jobs(case, kinds, first, last, item):
+    """Register lookups that fit the job and place they claim. item() adds a result to the page."""
+    jobs, state = [], us_state(case.get("location", ""))
+    f, l = registry_spelling(first), registry_spelling(last)
+    job = fold(case.get("occupation", ""))
+
+    def same(name):
+        parts = str(name or "").split(",")
+        return names_match(" ".join(reversed(parts)) if len(parts) == 2 else str(name or ""), f"{f} {l}") is True
+
+    def licences():
+        name, url, where, row = LICENCES[state]
+        raw = register(url, where(f, l), 100)
+        rows = [(r[0], CO_CODES.get(r[1], f"type {r[1]}") if state == "CO" else r[1], *r[2:]) for r in map(row, raw) if same(r[0])]
+        words = [w[:6] for w in re.findall(r"[a-z]{4,}", job)] + [w for rx, more in SYNONYMS if re.search(rx, job) for w in more]
+        fits = lambda r: any(w in fold(str(r[1])) for w in words)   # noqa: E731
+        rows.sort(key=lambda r: (not fits(r), "activ" not in fold(str(r[2])) or "inactiv" in fold(str(r[2]))))
+        scope, n = LICENCE_SCOPE.get(state, "many kinds of licensed work"), sum(1 for r in rows if fits(r))
+        if rows:
+            item(f"{name} licence register", "found", f"{'At least ' if len(raw) >= 100 else ''}{plural(len(rows), 'licence')} in {name} under this name. {n or 'None'} of them {'looks' if n < 2 else 'look'} like the job they gave. "
+                 f"A matching name is not confirmation. {E.THIRD_PARTY}.",
+                 [{"label": str(r[0]).title(), "sub": " · ".join(str(x) for x in (r[1], str(r[2] or "").capitalize(), str(r[3] or "").title(), f"since {year(r[4])}" if year(r[4]) else "") if x), "url": FINDER[state]} for r in rows[:6]])
+        else:
+            item(f"{name} licence register", "not_found", f"No licence under \"{f} {l}\" in {name}. It covers {scope}, and not everyone needs a licence, so ask which one they have.", links=[{"label": "Search the register", "url": FINDER[state]}])
+
+    def lawyers():
+        rows = [r for r in register(NY_LAWYERS, by_two("first_name", "last_name")(f, l)) if same(f"{r.get('first_name')} {r.get('last_name')}")]
+        if rows:
+            item("New York lawyers", "found", f"{plural(len(rows), 'lawyer')} registered in New York under this name. A matching name is not confirmation. {E.THIRD_PARTY}.",
+                 [{"label": f"{r.get('first_name', '')} {r.get('last_name', '')}".title(), "sub": " · ".join(str(x) for x in (r.get("company_name"), r.get("city"), f"admitted {r.get('year_admitted')}" if r.get("year_admitted") else "", r.get("status")) if x),
+                   "url": "https://iapps.courts.state.ny.us/attorneyservices/search"} for r in rows[:6]])
+        else:
+            item("New York lawyers", "not_found", f"No lawyer registered in New York under \"{f} {l}\". Every lawyer who practises there has to be.", level="warn" if state == "NY" else "info")
+
+    def scholars():
+        status, d, _ = E.look("https://api.openalex.org/authors?per-page=25&search=" + urllib.parse.quote(f"{first} {last}"), timeout=20)
+        if status != 200 or not isinstance(d, dict):
+            raise RuntimeError(f"HTTP {status}")
+        rows = [r for r in d.get("results") or [] if isinstance(r, dict) and same(r.get("display_name"))]
+        rows.sort(key=lambda r: -(r.get("works_count") or 0))
+        if rows:
+            item("Published research (OpenAlex)", "found", f"{plural(len(rows), 'author')} with this name. Compare the field and the university with what they told you. {E.THIRD_PARTY}.",
+                 [{"label": r.get("display_name"), "sub": " · ".join(x for x in (plural(r.get("works_count") or 0, "publication"), ", ".join(str(i.get("display_name")) for i in (r.get("last_known_institutions") or [])[:2])) if x),
+                   "url": r.get("id")} for r in rows[:5]])
+        else:
+            item("Published research (OpenAlex)", "not_found", "No research published under this name. Unusual for a professor or scientist, normal for a lecturer or someone new.")
+
+    def employer():
+        full = case["employer"].strip()
+        key = E.company_key(full)
+        core = re.sub(r"[%_]", "", " ".join(re.sub(r"\b(ltd|limited|llc|inc|incorporated|corp|corporation|co|company|plc|gmbh)\b\.?", " ", full, flags=re.I).split())).strip(" ,.")
+        rows = []
+        if state in COMPANIES and len(key) >= 4:
+            _, url, col, row = COMPANIES[state]
+            rows += [(n, f"{COMPANIES[state][0]} register", extra, since) for n, extra, since in map(row, register(url, f"upper({col}) like {quoted(core + '%')}", 40)) if E.company_key(n or "").startswith(key)]
+        status, d, _ = E.look("https://api.gleif.org/api/v1/lei-records?page%5Bsize%5D=25&filter%5Bfulltext%5D=" + urllib.parse.quote(core))
+        if status != 200 or not isinstance(d, dict):
+            raise RuntimeError(f"HTTP {status}")
+        for r in d.get("data") or []:
+            e = ((r.get("attributes") or {}).get("entity")) or {}
+            n = (e.get("legalName") or {}).get("name") or ""
+            if E.company_key(n).startswith(key):
+                rows.append((n, "international company register", country_name((e.get("legalAddress") or {}).get("country")), e.get("creationDate")))
+        rows.sort(key=lambda r: (E.company_key(r[0]) != key, bool(re.search(r"dissol|delinq|reject|forfeit", f"{r[0]} {r[2]}", re.I))))
+        where = f"the {COMPANIES[state][0]} and international company registers" if state in COMPANIES else "the international company register"
+        if rows:
+            item("Their employer", "found", f"{plural(len(rows), 'company', 'companies')} with this name in {where}. That the company is real doesn't mean they work there: call it on a number you find yourself.",
+                 [{"label": str(n), "sub": " · ".join(str(x) for x in (src, extra, f"since {year(since)}" if year(since) else "") if x), "url": "https://www.google.com/search?q=" + urllib.parse.quote_plus(f'"{n}"')} for n, src, extra, since in rows[:6]])
+        else:
+            item("Their employer", "not_found", f"No company called \"{full}\" in {where}. Small firms and ones registered elsewhere won't be there, so look for a website and a phone number too.")
+
+    if os.environ.get("BRAVE_KEY"):
+        jobs += web_searches(case, item)
+    licensed = {"WA": "medical" in kinds, "TX": bool(re.search(TEXAS_TRADES, job))}   # the first lists only health workers, the second only some trades
+    if f and l and state in LICENCES and licensed.get(state, bool({"medical", "engineer"} & set(kinds) or re.search(LICENSED_JOBS, job))):
+        jobs.append((f"Licence register {state}", licences))
+    if f and l and "legal" in kinds and state in ("NY", "US"):
+        jobs.append(("New York lawyers", lawyers))
+    if first and last and "academic" in kinds:
+        jobs.append(("OpenAlex", scholars))
+    if len(E.company_key(case.get("employer") or "")) >= 4:
+        jobs.append(("Company register", employer))
+    return jobs
+
+
+def web_searches(case, item):
+    """Pages that mention their phone number, email address, usernames or name with their job. Needs a Brave Search key, and sends those words to it."""
+    number = e164(case)
+    forms = [number] if number else []
+    if number.startswith("+1") and len(number) == 12:
+        a, b, c = number[2:5], number[5:8], number[8:]
+        forms = [f"{a}-{b}-{c}", f"({a}) {b}-{c}", number]
+    asks = [("their phone number", " OR ".join(f'"{x}"' for x in forms))] if forms else []
+    asks += [("their email address", f'"{case["email"]}"')] if case.get("email") else []
+    asks += [(f"@{u}", f'"{u}"') for u in (case.get("usernames") or [])[:3]]
+    about = case.get("employer") or case.get("occupation")
+    asks += [("their name and job", f'"{case["name"]}" "{about}"')] if case.get("name") and about else []
+
+    def one(what, words):
+        status, d, _ = E.look("https://api.search.brave.com/res/v1/web/search?count=10&q=" + urllib.parse.quote(words), headers={"X-Subscription-Token": os.environ["BRAVE_KEY"], "Accept": "application/json"})
+        if status != 200 or not isinstance(d, dict):
+            raise RuntimeError(f"HTTP {status}")
+        rows = [r for r in (d.get("web") or {}).get("results") or [] if isinstance(r, dict) and str(r.get("url", "")).startswith("http")]
+        if rows:
+            item(f"On the web: {what}", "found", f"{plural(len(rows), 'page')} came up for this. Look for scam reports, another name, or a different place.",
+                 [{"label": plain(r.get("title"))[:120], "sub": plain(r.get("description"))[:200], "url": r["url"]} for r in rows[:6]], badge="On the web")
+        else:
+            item(f"On the web: {what}", "found", "No page came up for this.", badge="Nothing on the web")
+    return [(f"Web search {what}", lambda what=what, words=words: one(what, words)) for what, words in asks]
+
+
+# ---------------------------------------------------------------- places
+
+def place_name(lat, lon):
+    """The town at a position, from OpenStreetMap. Rounded to about a kilometre first: the town is all we need."""
+    d = got(f"https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&accept-language=en&lat={lat:.2f}&lon={lon:.2f}")
+    a = (d or {}).get("address") or {}
+    town = a.get("city") or a.get("town") or a.get("village") or a.get("municipality") or a.get("county") or a.get("state") or ""
+    return {"name": ", ".join(x for x in (town, a.get("country")) if x), "country": str(a.get("country_code") or "").upper()}

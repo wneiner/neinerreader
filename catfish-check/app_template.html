@@ -132,12 +132,13 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
       <section class="card">
         <header><h2>What will be checked</h2></header>
         <ul class="plan" id="plan"></ul>
-        <label class="opt" for="thorough"><input type="checkbox" id="thorough" checked><span>Search thoroughly<small id="thorough-note">About 8 minutes per username. Turn off for about 2.</small></span></label>
+        <label class="opt" for="thorough"><input type="checkbox" id="thorough" checked><span>Search thoroughly<small id="thorough-note">About 9 minutes per username. Turn off for about 3.</small></span></label>
         <label class="opt" for="email_probe"><input type="checkbox" id="email_probe"><span>See which sites the email is used on<small>Skips anything that would send them a message.</small></span></label>
+        <label class="opt" for="image_search"><input type="checkbox" id="image_search"><span>Look for their photos on other websites<small>Sends the photos to Google. The first 1,000 a month are free.</small></span></label>
         <label class="opt" for="twilio"><input type="checkbox" id="twilio"><span>Look up who the phone number is registered to<small>Uses your Twilio account, about 2 cents. Free if it was looked up before.</small></span></label>
         <div class="flag bad" id="error" role="alert" hidden style="margin:8px 0"><span></span></div>
         <button class="btn primary" id="go" type="submit" form="form" style="margin-top:8px">Start the check</button>
-        <p class="hint xs" style="margin:10px 0 0">Your photos, chat and documents stay on this computer. Names, usernames, jobs, emails, links and crypto addresses are looked up on public sites. The person isn't told.</p>
+        <p class="hint xs" style="margin:10px 0 0">Your photos, chat and documents stay on this computer, unless you tick a box that says otherwise. If a photo says where it was taken, that spot is looked up on a map. Names, usernames, jobs, emails, links and crypto addresses are looked up on public sites. The person isn't told.</p>
       </section>
       <section class="card" id="recent-card" hidden><header><h2>Recent checks</h2></header><ul class="recent" id="recent"></ul></section>
     </aside>
@@ -217,14 +218,14 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
     const rows = [
       [ph + vid, ph + vid ? [ph && plural(ph, "photo"), vid && plural(vid, "video")].filter(Boolean).join(" and ") + " for AI marks, edits, location and matches" : "Photos"],
       [chat || files.chat.length, chat || files.chat.length ? "The chat for scam patterns and reused scripts" : "Chat"],
-      [n, n ? plural(n, "username") + " across hundreds of sites" : "Usernames"],
-      [$("phone").value.trim(), $("phone").value.trim() ? "Where the phone number is from" : "Phone number"],
-      [$("email").value.trim(), $("email").value.trim() ? "Age and reputation of the email" : "Email address"],
+      [n, n ? plural(n, "username") + " across hundreds of sites, and which accounts belong together" : "Usernames"],
+      [$("phone").value.trim(), $("phone").value.trim() ? "Where the phone number is from, and complaints about it" : "Phone number"],
+      [$("email").value.trim(), $("email").value.trim() ? "Age, reputation and known leaks of the email" : "Email address"],
       [$("occupation").value.trim(), $("occupation").value.trim() ? "Whether their job fits public records" : "Job"],
       [sent, sent ? plural(sent, "thing") + " they sent you" : "Links, crypto, documents"],
     ];
     $("plan").replaceChildren(...rows.map(([on, text]) => el("li", { class: on ? "on" : null }, el("span", null, text, on ? null : el("span", { class: "sr", text: " (not given)" })))));
-    $("thorough").parentNode.hidden = !n; $("email_probe").parentNode.hidden = !$("email").value.trim(); $("twilio").parentNode.hidden = !D.twilio || !$("phone").value.trim();
+    $("thorough").parentNode.hidden = !n; $("email_probe").parentNode.hidden = !$("email").value.trim(); $("image_search").parentNode.hidden = !D.google || !ph; $("twilio").parentNode.hidden = !D.twilio || !$("phone").value.trim();
     $("go").textContent = uploading ? "Adding files…" : "Start the check"; $("go").disabled = uploading > 0;
     const known = D.cases.find((c) => c.title.toLowerCase() === $("title").value.trim().toLowerCase() && $("title").value.trim());
     $("title-note").textContent = known ? "This adds to your check from " + fmtDay(known.updated) + ". Earlier results are kept." : "Use the name of an earlier check to add to it.";
@@ -242,7 +243,7 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
   $("form").addEventListener("submit", async (e) => {
     e.preventDefault(); fail("");
     if (uploading) return;
-    const body = { batch, quick: !$("thorough").checked, email_probe: $("email_probe").checked && !!$("email").value.trim(), twilio: !!D.twilio && $("twilio").checked && !!$("phone").value.trim(), files: Object.fromEntries(Object.entries(files).map(([k, v]) => [k, v.map((f) => f.saved)])) };
+    const body = { batch, quick: !$("thorough").checked, email_probe: $("email_probe").checked && !!$("email").value.trim(), image_search: !!D.google && $("image_search").checked && files.images.length > 0, twilio: !!D.twilio && $("twilio").checked && !!$("phone").value.trim(), files: Object.fromEntries(Object.entries(files).map(([k, v]) => [k, v.map((f) => f.saved)])) };
     for (const id of ["title", "name", "platform", "location", "occupation", "phone", "email", "chat_text", "chat_them"]) body[id] = $(id).value.trim();
     if (body.chat_text && files.chat.length) return fail("Use the pasted chat or the exported file, not both. Remove one of them.");
     for (const id of ["usernames", "links", "wallets"]) body[id] = words(id);
@@ -254,9 +255,9 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
   // ---------- progress
   const clock = (s) => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
   let from = 0, step = null, tail = false, sentHere = false;
-  const PLAIN = [[/^==> (Sherlock|Maigret \(deep scan\)): checking (\d+) handle\(s\)\. About (\d+) minutes\.$/, (m, t, n, min) => "==> " + (t === "Sherlock" ? "Searching about 550 sites for " : "Searching deeper for ") + plural(+n, "username") + " (about " + min + " min)"],
+  const PLAIN = [[/^==> (Sherlock|WhatsMyName|Maigret \(deep scan\)): checking (\d+) handle\(s\)\. About (\d+) minutes?\.$/, (m, t, n, min) => "==> " + (t === "Sherlock" ? "Searching about 550 sites for " : t === "WhatsMyName" ? "Searching 600 sites another way for " : "Searching deeper for ") + plural(+n, "username") + " (about " + min + " min)"],
     [/^==> New case: .*/, "==> Saving what you gave us"], [/^==> Adding to case: .*/, "==> Adding to your earlier check"], [/^==> Extra checks.*/, "==> Looking up the rest: email, profiles, job, links, money, documents"], [/^==> Building the dashboard/, "==> Putting your results together"],
-    [/(\d+) photo\(s\)/, (m, n) => plural(+n, "photo")], [/for (\d+) handle\(s\)/, (m, n) => "for " + plural(+n, "username")], [/^(\s+[✓!] )(Sherlock|Maigret \(deep scan\)) \d+\/\d+ (@\S+)/, "$1$3"], [/Big-platform check \(socialscan\)/, "Big platforms"]];
+    [/(\d+) photo\(s\)/, (m, n) => plural(+n, "photo")], [/for (\d+) handle\(s\)/, (m, n) => "for " + plural(+n, "username")], [/^(\s+[✓!] )(Sherlock|WhatsMyName|Maigret \(deep scan\)) \d+\/\d+ (@\S+)/, "$1$3"], [/Big-platform check \(socialscan\)/, "Big platforms"]];
   function line(raw) {
     $("p-raw").textContent += raw + "\n";
     let text = raw; for (const [a, b] of PLAIN) text = text.replace(a, b);
@@ -322,11 +323,11 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
   const want = new URLSearchParams(location.search), earlier = D.cases.find((c) => c.id === want.get("case"));
   if (earlier || want.get("title")) {
     typed = true; $("title").value = earlier ? earlier.title : want.get("title").slice(0, 80);
-    for (const id of ["email", "phone", "chat_them"]) if (want.get(id)) $(id).value = want.get(id);
+    for (const id of ["email", "phone", "chat_them", "usernames", "links"]) if (want.get(id)) $(id).value = want.get(id);
     if (want.get("email_probe")) $("email_probe").checked = true;
     if (earlier) { $("h1").textContent = "Add to " + earlier.title; $("lead").textContent = "Fill in only what's new. Everything from before is kept."; }
-    const box = ["f-images", "usernames", "email", "phone"].includes(want.get("at")) ? $(want.get("at")) : want.get("chat_them") ? $("chat_them") : null;
-    if (box) { box.closest("section").scrollIntoView(); box.focus({ preventScroll: true }); }
+    const box = ["f-images", "usernames", "email", "phone"].includes(want.get("at")) ? $(want.get("at")) : want.get("links") ? ($("more").open = true, $("links")) : want.get("chat_them") ? $("chat_them") : null;
+    if (box) { (box.closest("section, details") || box).scrollIntoView(); box.focus({ preventScroll: true }); }
   }
   plan();
   if (D.running) watch();

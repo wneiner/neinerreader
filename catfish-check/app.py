@@ -36,7 +36,7 @@ ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 TEXT = {"name": "--name", "platform": "--platform", "location": "--location", "occupation": "--occupation", "employer": "--employer", "phone": "--phone",
         "email": "--email", "profile_url": "--profile-url", "their_timezone": "--their-timezone", "chat_them": "--chat-them"}
 LISTS = {"usernames": "--username", "links": "--link", "wallets": "--wallet", "ibans": "--iban"}
-SWITCHES = {"variants": "--variants", "email_probe": "--email-probe", "quick": "--quick", "twilio": "--twilio"}
+SWITCHES = {"variants": "--variants", "email_probe": "--email-probe", "quick": "--quick", "twilio": "--twilio", "image_search": "--image-search"}
 
 
 def safe_name(name):
@@ -182,7 +182,7 @@ class App:
             html = html.replace(key, text)
         config = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "catfish-check", "twilio.env")
         paid = os.path.isfile(config) or bool(os.environ.get("TWILIO_ACCOUNT_SID") and os.environ.get("TWILIO_AUTH_TOKEN"))
-        data = {"twilio": paid, "cases": self.cases(), "running": bool(self.job and self.job.ended is None), "overview": os.path.isfile(os.path.join(self.home, "overview.html"))}
+        data = {"twilio": paid, "google": bool(os.environ.get("GOOGLE_VISION_KEY")), "cases": self.cases(), "running": bool(self.job and self.job.ended is None), "overview": os.path.isfile(os.path.join(self.home, "overview.html"))}
         return html.replace("/*__CATFISH_DATA__*/null", json.dumps(data).replace("<", "\\u003c")).encode()
 
 
@@ -361,8 +361,12 @@ class Handler(BaseHTTPRequestHandler):
             if self.app.job and self.app.job.ended is None:
                 return self.send(409, {"error": "Another check is still running"})
             batch = str(form.get("batch"))
-            self.app.job = Job(self.app.script, args, folder, self.app.home, lambda: self.app.batches.update({batch: folder}))
-            self.app.batches.pop(batch, None)
+            self.app.batches.pop(batch, None)   # first, because a check can fail and give them back at once
+            try:
+                self.app.job = Job(self.app.script, args, folder, self.app.home, lambda: self.app.batches.update({batch: folder}))
+            except OSError:
+                self.app.batches[batch] = folder
+                raise
         return self.send(200, {})
 
 

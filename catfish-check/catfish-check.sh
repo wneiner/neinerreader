@@ -48,7 +48,7 @@ PINNED_ANTHROPIC="anthropic==2.24.0"
 
 RUN_FLAGS="--case --username --variants --email --phone --region --name --location --platform --profile-url --images
 --image-url --occupation --employer --their-timezone --my-timezone --link --wallet --iban --document --mrz --video
---email-headers --chat --chat-them --chat-me --llm --offline --email-probe --twilio --ai-model --quick --refresh --remove --no-open"
+--email-headers --chat --chat-them --chat-me --llm --offline --email-probe --twilio --image-search --ai-model --quick --refresh --remove --no-open"
 
 usage() {
   sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
@@ -108,6 +108,8 @@ What they sent you
 Extra checks
   --twilio             real line type and caller name for the phone (about 2 cents; needs twilio-setup)
   --email-probe        which sites the email is registered on (Holehe; password-reset checks disabled)
+  --image-search       find other web pages with their photos (sends the photos to Google; needs
+                       GOOGLE_VISION_KEY; the first 1,000 a month are free)
   --ai-model           local AI-image detector (needs setup --with-ai)
   --llm                have Claude review the chat (sends it to Anthropic; needs ANTHROPIC_API_KEY)
 
@@ -120,7 +122,8 @@ Speed and control
 
 Environment: CATFISH_HOME (cases folder), CATFISH_TOOLS (tool install folder),
              CATFISH_AI_MODEL, TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN,
-             IPQS_KEY, VT_API_KEY, CHAINABUSE_KEY, ANTHROPIC_API_KEY (all optional)
+             IPQS_KEY, VT_API_KEY, CHAINABUSE_KEY, ANTHROPIC_API_KEY, GOOGLE_VISION_KEY,
+             BRAVE_KEY (web searches for their number, email and usernames). All optional
 EOF
 }
 
@@ -208,7 +211,7 @@ cmd_doctor() {
   fi
   if load_twilio 2>/dev/null; then ok "Twilio credentials"; else warn "Twilio not configured (optional: twilio-setup)"; fi
   local k
-  for k in ANTHROPIC_API_KEY IPQS_KEY VT_API_KEY CHAINABUSE_KEY; do
+  for k in ANTHROPIC_API_KEY GOOGLE_VISION_KEY BRAVE_KEY IPQS_KEY VT_API_KEY CHAINABUSE_KEY; do
     [[ -n "${!k:-}" ]] && ok "$k set"
   done
   if is_wsl; then ok "WSL detected"; fi
@@ -350,6 +353,8 @@ run_sherlock() {
   "${cmd[@]}" --local
 }
 
+run_whatsmyname() { "$(report_python)" "$SCRIPT_DIR/whatsmyname.py" "$1" "$2"; }   # comes with this program
+
 run_maigret() { maigret "$1" -J simple --folderoutput "$2" --no-progressbar --no-recursion --timeout 15; }
 
 # Some sites say "yes" to any username. A nonsense one nobody can have shows which, about once a week.
@@ -374,7 +379,7 @@ decoy_fresh() { [[ -n "$(find "$TOOLS_HOME/decoy/$1/decoy.json" -mtime "-$DECOY_
 scan_handles() {
   local tool="$1" label="$2" mins="$3" u i=0 errs=0 blocked=0 kept=0 f good t0; shift 3
   local dir="$R/$tool"; local -a todo=()
-  if ! have "$tool"; then
+  if [[ $tool != whatsmyname ]] && ! have "$tool"; then
     skipped+=("$label isn't installed; run setup"); log_run "$tool" skipped 0 "not installed"; return
   fi
   mkdir -p "$dir"; touch "$dir/.handles"
@@ -385,7 +390,7 @@ scan_handles() {
   (( refresh )) && : >"$dir/.handles"
   for u in "$@"; do grep -qxF -- "$u" "$dir/.handles" || todo+=("$u"); done
   if (( ! ${#todo[@]} )); then ok "$label: nothing new to scan, reusing earlier results (--refresh redoes them)"; return; fi
-  info "$label: checking ${#todo[@]} handle(s). About $(( ${#todo[@]} * mins )) minutes."
+  info "$label: checking ${#todo[@]} handle(s). About $(( ${#todo[@]} * mins )) minute$( (( ${#todo[@]} * mins == 1 )) || echo s)."
   t0=$(date +%s)
   local decoy=""
   if ! decoy_fresh "$tool"; then decoy_scan "$tool" 9>&- & decoy=$!; fi   # alongside the first handle, so it costs little time
@@ -396,11 +401,7 @@ scan_handles() {
       if (( good )) && [[ -f "$dir/$f" ]]; then mkdir -p "$dir/.old"; mv -f "$dir/$f" "$dir/.old/"; else rm -f "$dir/$f"; fi
     done
     : >"$dir/$u.log"
-    if [[ $tool == sherlock ]]; then
-      run_step "$label $i/${#todo[@]} @$u" "$dir/$u.log" run_sherlock "$u" "$dir"
-    else
-      run_step "$label $i/${#todo[@]} @$u" "$dir/$u.log" run_maigret "$u" "$dir"
-    fi
+    run_step "$label $i/${#todo[@]} @$u" "$dir/$u.log" "run_$tool" "$u" "$dir"
     if (( STEP_RC == 0 && $(answered "$R" "$tool" "$u") > 0 )); then
       printf '%s\n' "$u" >>"$dir/.handles"
     else
@@ -565,7 +566,7 @@ cmd_wizard() {
 
 cmd_run() {
   local case_name="" email="" phone="" region="" name="" location="" platform=""
-  local profile_url="" email_probe=0 quick=0 no_open=0 variants=0 twilio=0 ai_model=0 u="" refresh=0
+  local profile_url="" email_probe=0 quick=0 no_open=0 variants=0 twilio=0 image_search=0 ai_model=0 u="" refresh=0
   local occupation="" employer="" their_tz="" my_tz="" mrz="" headers_file="" chat_file="" chat_them="" chat_me="" llm=0 offline=0
   local -a images=() image_urls=() usernames=() links=() wallets=() ibans=() documents=() videos=() removals=() skipped=() done_steps=()
 
@@ -609,6 +610,7 @@ cmd_run() {
       --offline) offline=1; shift ;;
       --email-probe) email_probe=1; shift ;;
       --twilio) twilio=1; shift ;;
+      --image-search) image_search=1; shift ;;
       --ai-model) ai_model=1; shift ;;
       --quick) quick=1; shift ;;
       --refresh) refresh=1; shift ;;
@@ -725,7 +727,7 @@ cmd_run() {
         with_entries(if (.value|type) == "array" then .value |= map(select(hit|not))
                      elif (.key|IN("id","title","created","updated")) then . elif (.value|type) == "string" and (.value|hit) then .value = "" else . end)' \
         "$CASE_DIR/case.json" >"$CASE_DIR/case.json.tmp" && mv "$CASE_DIR/case.json.tmp" "$CASE_DIR/case.json"
-      for z in sherlock maigret; do
+      for z in sherlock whatsmyname maigret; do
         [[ -n "$handle" ]] || continue
         rm -f -- "$R/$z/$handle.csv" "$R/$z/$handle.log" "$R/$z/report_${handle}_simple.json"
         [[ -f "$R/$z/.handles" ]] && { grep -vxF -- "$handle" "$R/$z/.handles" >"$R/$z/.h"; mv "$R/$z/.h" "$R/$z/.handles"; }
@@ -837,6 +839,7 @@ cmd_run() {
   # Username scans are slow, so only handles without a kept result are scanned (all of them with --refresh).
   if (( ${#usernames[@]} )); then
     scan_handles sherlock "Sherlock" 2 "${usernames[@]}" "${gen[@]+"${gen[@]}"}"
+    (( offline )) || scan_handles whatsmyname "WhatsMyName" 1 "${usernames[@]}"
     # Variants only go through Sherlock; Maigret is slow enough on the main handles.
     if (( quick )); then log_run maigret skipped 0 "--quick"; else scan_handles maigret "Maigret (deep scan)" 6 "${usernames[@]}"; fi
   fi
@@ -937,6 +940,20 @@ cmd_run() {
     else
       skipped+=("photo details (ExifTool isn't installed; run setup)"); log_run exiftool skipped 0 "not installed"
     fi
+  fi
+
+  # The town a photo was taken in, and other pages that use it (only when asked for).
+  if (( image_search )) || grep -q GPSPosition "$R/exif.json" 2>/dev/null || [[ -f "$R/photos.json" ]]; then
+    if (( image_search )) && [[ -z "${GOOGLE_VISION_KEY:-}" ]]; then
+      skipped+=("image search (set GOOGLE_VISION_KEY first; the README says how)"); log_run image-search skipped 0 "no key"; image_search=0
+    elif (( image_search )); then
+      info "Looking for their photos on the web (this sends them to Google)"
+    fi
+    local -a photo_args=("$CASE_DIR")
+    (( offline )) && photo_args+=(--offline)
+    (( image_search )) && photo_args+=(--image-search)
+    (( refresh )) && photo_args+=(--refresh)
+    "$PY" "$SCRIPT_DIR/photos.py" "${photo_args[@]}" || skipped+=("photo places and image search failed")
   fi
 
   # Dashboard (also flips images, hashes evidence, cross-checks other cases)

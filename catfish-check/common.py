@@ -1,11 +1,13 @@
 """Helpers shared by the catfish-check modules: name matching, countries, wording."""
 
+import hashlib
 import json
 import math
 import os
 import re
 import threading
 import unicodedata
+from urllib.parse import urlsplit
 
 # Every state: its code, its name and the time zone most people there live in.
 _STATES = """AL alabama Chicago, AK alaska Anchorage, AZ arizona Phoenix, AR arkansas Chicago, CA california Los_Angeles, CO colorado Denver, CT connecticut New_York,
@@ -84,9 +86,14 @@ MAJOR_SITES = {"instagram.com", "facebook.com", "fb.com", "twitter.com", "x.com"
                "zoom.us", "yahoo.com", "outlook.com", "live.com", "icloud.com", "github.com", "tinder.com", "bumble.com",
                "hinge.co", "match.com", "binance.com", "coinbase.com", "kraken.com", "crypto.com", "blockchain.com"}
 
+# Links that hide where they go.
+SHORTENERS = {"bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "is.gd", "buff.ly", "rebrand.ly", "cutt.ly",
+              "shorturl.at", "rb.gy", "t.ly", "tiny.cc", "lnkd.in", "s.id", "v.gd", "bitly.com", "tr.ee", "linktr.ee", "amzn.to", "tiny.one", "shorturl.gg"}
+
 # Shops, forms and pages that anyone can open under one address. A scam page there says nothing about the site itself.
 SHARED_SITES = {"gumroad.com", "medium.com", "notion.so", "linktr.ee", "ko-fi.com", "patreon.com", "etsy.com", "ebay.com", "eventbrite.com", "calendly.com",
-                "typeform.com", "jotform.com", "scribd.com", "issuu.com", "tumblr.com", "steamcommunity.com", "archive.org", "trustpilot.com", "change.org", "gofundme.com"}
+                "typeform.com", "jotform.com", "scribd.com", "issuu.com", "tumblr.com", "steamcommunity.com", "archive.org", "trustpilot.com", "change.org", "gofundme.com",
+                "surveymonkey.com", "docs.google.com", "drive.google.com", "forms.gle", "bing.com", "storage.googleapis.com", "about.me", "wix.com", "canva.com", "airtable.com", "beacons.ai"}
 
 
 def fold(s):
@@ -356,6 +363,33 @@ def load_case(path):
         elif isinstance(value, list) and key not in ("usernames", "variants", "links", "wallets", "ibans", "image_urls"):
             case[key] = ""
     return case
+
+
+STOCK = {"shutterstock.com", "istockphoto.com", "gettyimages.com", "alamy.com", "depositphotos.com", "dreamstime.com", "123rf.com", "stock.adobe.com", "freepik.com", "pexels.com", "unsplash.com",
+         "pixabay.com", "bigstockphoto.com", "stocksy.com", "vecteezy.com", "pond5.com", "canstockphoto.com", "agefotostock.com", "westend61.de", "stockfresh.com"}
+
+
+def is_stock(host):
+    return any(host == s or host.endswith("." + s) for s in STOCK)
+
+
+def host_of(url):
+    """Lowercase ASCII host of a link, or '' if it isn't a usable address. Never raises: links come from strangers."""
+    try:
+        host = (urlsplit(url).hostname or "").strip(". ").removeprefix("www.")
+        if not host.isascii():
+            host = host.encode("idna").decode("ascii")
+    except (ValueError, UnicodeError):
+        return ""
+    return host if len(host) <= 253 and re.fullmatch(r"[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})+", host) else ""
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def write_atomic(path, text):

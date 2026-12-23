@@ -26,7 +26,8 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import quote, quote_plus
 from zoneinfo import ZoneInfo
 
-from common import (MAJOR_SITES, SHARED_SITES, country_name, country_of, home_zone, km_outside, load_case, looks_like_name, names_match, parse_gps, plural,
+import correlate
+from common import (MAJOR_SITES, SHARED_SITES, SHORTENERS, country_name, country_of, home_zone, host_of, is_stock, km_outside, load_case, looks_like_name, names_match, parse_gps, plural, sha256,
                     the_country, us_state, write_atomic)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -38,8 +39,6 @@ DHASH_FLAT = 40    # hashes with fewer set (or unset) bits come from near-blank 
 THUMB = (480, 600)
 GPS_MARGIN_KM = 100  # country outlines are rough, so ignore anything near a border
 THIRD_PARTY = "This may be an unrelated person, or someone whose details were stolen. Don't contact them"
-SHORTENERS = {"bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "is.gd", "buff.ly", "rebrand.ly", "cutt.ly",
-              "shorturl.at", "rb.gy", "t.ly", "tiny.cc", "lnkd.in", "s.id", "v.gd", "bitly.com", "tr.ee", "linktr.ee"}
 
 try:
     from PIL import Image, ImageOps
@@ -96,14 +95,6 @@ def fooled_sites(results, tool):
     return {s for s in sites if isinstance(s, str)} if isinstance(sites, list) else set()
 
 
-def sha256(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
 
 _WIN_BASE = {}
 
@@ -150,6 +141,13 @@ def dhash_pair(im, n=16):
                 v = (v << 1) | (px[row * (n + 1) + col] > px[row * (n + 1) + col + 1])
         return f"{v:0{n * n // 4}x}"
     return bits(g), bits(ImageOps.mirror(g))
+
+
+def same_picture(a, b):
+    """The same photo, also when resized, saved again or flipped. Near-blank ones never count."""
+    if not (usable_hash(a.get("dhash")) and usable_hash(b.get("dhash"))):
+        return False
+    return a.get("sha256") == b.get("sha256") or min(hamming(a["dhash"], h) for h in (b["dhash"], b.get("dhash_mirror")) if h) <= DHASH_MATCH
 
 
 def hamming(a, b):
@@ -247,6 +245,36 @@ def readable_names(case_dir):
                 os.rename(os.path.join(folder, f), os.path.join(folder, clean))
 
 
+def photo_answers(results):
+    """What photos.py found: {"towns": {position: name}, "web": {photo: pages that use it}, "checks": [...]}."""
+    d = load_json(os.path.join(results, "photos.json"), {})
+    part = lambda key, kind: d[key] if isinstance(d, dict) and isinstance(d.get(key), kind) else kind()   # noqa: E731
+    web = {}
+    for photo, w in part("web", dict).items():
+        if isinstance(w, dict) and isinstance(w.get("pages"), list):
+            pages = [{"url": p["url"], "title": str(p.get("title") or ""), "whole": bool(p.get("whole"))} for p in w["pages"] if isinstance(p, dict) and isinstance(p.get("url"), str)]
+            web[photo] = {"pages": pages, "more": w["more"] if isinstance(w.get("more"), int) else 0, "guess": str(w.get("guess") or "")}
+    return {"towns": {k: v["name"] for k, v in part("towns", dict).items() if isinstance(v, dict) and isinstance(v.get("name"), str)}, "web": web,
+            "checks": [c for c in part("checks", list) if isinstance(c, dict)]}
+
+
+def web_flag(web, case):
+    """What Google's image search says about a photo, in one line."""
+    names = [u.lower() for u in case_usernames(case)]
+    others = [p for p in web.get("pages") or [] if not any(n in p["url"].lower() for n in names)]   # not their own pages
+    whole = [p for p in others if p.get("whole")]
+    sites = list(dict.fromkeys(h for h in (host_of(p["url"]) for p in whole) if h))
+    stock = [s for s in sites if is_stock(s)]
+    if stock:
+        return {"level": "bad", "tag": "stock", "text": f"Google found this photo on {stock[0]}, which sells or gives away stock photos. Anyone can download it there"}
+    if whole:
+        shown = ", ".join(sites[:3]) + (f" and {len(sites) - 3} more" if len(sites) > 3 else "")
+        return {"level": "warn", "tag": "elsewhere", "text": f"Google found this photo on {plural(len(whole), 'other web page')} ({shown}). Open them below and see whose name is with it"}
+    if others:
+        return {"level": "info", "text": f"Google found {plural(len(others), 'page')} with part of this photo or a changed copy. Look at them below"}
+    return {"level": "info", "text": "Google found no other pages with this photo. It misses many, so try the searches below too"}
+
+
 def build_images(case_dir, case):
     img_dir = os.path.join(case_dir, "images")
     flip_dir = os.path.join(img_dir, "flipped")
@@ -254,6 +282,7 @@ def build_images(case_dir, case):
     results = os.path.join(case_dir, "results")
     exif = {os.path.basename(e.get("SourceFile", "")): e
             for e in load_json(os.path.join(results, "exif.json"), []) if isinstance(e, dict)}
+    looked = photo_answers(results)
     model_out = load_json(os.path.join(results, "ai_model.json"), {}) or {}
     model_results = {k: v for k, v in model_out["results"].items() if isinstance(v, dict)} if isinstance(model_out.get("results"), dict) else {}
     cache_path = os.path.join(results, "imgcache.json")
@@ -303,18 +332,23 @@ def build_images(case_dir, case):
         gps = parse_gps(meta.get("GPSPosition"))
         if gps:
             away = km_outside(gps, country_of(case.get("location", "")))
-            flags.append({"level": "info", "text": f"The file says where it was taken: {gps[0]:.4f}, {gps[1]:.4f}. " + (
+            town = looked["towns"].get(f"{gps[0]:.2f},{gps[1]:.2f}")
+            flags.append({"level": "info", "text": f"The file says where it was taken: {f'{town} ({gps[0]:.4f}, {gps[1]:.4f})' if town else f'{gps[0]:.4f}, {gps[1]:.4f}'}. " + ("Compare that with where they say they live" if town and (away is None or away <= GPS_MARGIN_KM) else
                 "Paste that into a map and compare it with where they say they live" if away is None or away <= GPS_MARGIN_KM else
                 f"That is about {away:,.0f} km outside {the_country(country_of(case.get('location', '')))}, where they say they live. A trip explains this")})
         software = str(meta.get("Software", ""))
         if any(e in software.lower() for e in EDITORS):
             flags.append({"level": "warn", "text": "Edited with " + software + ". Filters and retouching are common on dating photos", "tag": "edited"})
-        origin = ("found" if re.match(r"found-(gravatar|github|telegram)-", name)
+        origin = ("found" if re.match(r"found-[a-z0-9]+-", name)
                   else "video" if re.match(r"video-.*-frame\d+\.jpg$", name) else "provided")
         if origin == "found":
             flags.insert(0, {"level": "info", "text": "Profile picture found online by the tool, not one they sent you. " + THIRD_PARTY})
         elif origin == "video":
             flags.insert(0, {"level": "info", "text": "Frame taken from a video they sent"})
+
+        web = looked["web"].get(c["sha256"])
+        if web and origin != "found":
+            flags.append(web_flag(web, case))
 
         ai, ai_level = ai_signals(c.get("markers") or {}, c.get("size"), c.get("png_keys"), software, model_results.get(name))
         ok = c.get("ok")
@@ -326,7 +360,7 @@ def build_images(case_dir, case):
             "win_path": win_path(path),
             "win_path_flipped": win_path(flip_path) if ok else "",
             "sha256": c["sha256"], "bytes": st.st_size, "gps": list(gps) if gps else None,
-            "exif": fields, "flags": flags, "ai": ai, "ai_level": ai_level, "url": "",
+            "web": web if origin != "found" else None, "exif": fields, "flags": flags, "ai": ai, "ai_level": ai_level, "url": "",
             "taken": photo_day(meta.get("DateTimeOriginal")),
             "dhash": c.get("dhash", ""), "dhash_mirror": c.get("dhash_mirror", ""),
         })
@@ -342,12 +376,18 @@ def build_images(case_dir, case):
     for im in images:
         if im["origin"] != "found" or not usable_hash(im["dhash"]) or not sent:
             continue
-        same = next((p for p in sent if p["sha256"] == im["sha256"] or min(hamming(im["dhash"], p["dhash"]),
-                                                                           hamming(im["dhash"], p["dhash_mirror"])) <= DHASH_MATCH), None)
+        same = next((p for p in sent if same_picture(im, p)), None)
         if same:
             im["flags"].insert(1, {"level": "info", "text": f"Looks like the same picture as {same['file']}, so this account uses the photos they sent you"})
 
     images.sort(key=lambda im: {"provided": 0, "video": 1}.get(im["origin"], 2))   # what they sent comes first
+    first = {}
+    for im in images:   # one profile picture used on five sites is shown once
+        if im["origin"] == "found":
+            top = first.setdefault(im["sha256"], im)
+            if top is not im:
+                im["same_as"] = top["file"]
+                top.setdefault("also", []).append(im["file"])
     for url in case.get("image_urls", []):
         images.append({"file": url.rsplit("/", 1)[-1][:60] or url, "origin": "provided", "src": url, "thumb": url, "flipped": "",
                        "win_path": "", "win_path_flipped": "", "sha256": "", "bytes": 0, "taken": "",
@@ -404,6 +444,7 @@ def sherlock_state(row):
 HOLEHE_EMPTY_NO = {"amazon", "archive", "armurerieauxerre", "axonaut", "blip", "bodybuilding", "caringbridge", "devrant", "diigo", "docker", "dominosfr", "envato", "fanpop",
                    "flickr", "freelancer", "gravatar", "laposte", "office365", "parler", "sevencups", "sporcle", "taringa", "tellonym", "wattpad"}
 HOLEHE_ALWAYS_YES = {"bodybuilding"}
+CSV_TOOLS = {"sherlock": "Sherlock", "whatsmyname": "WhatsMyName"}   # both write the same kind of file
 NOBODY = "zqxjkv"   # how the nonsense names start
 
 
@@ -421,8 +462,8 @@ def holehe_is_for(path, address):
 def coverage(results, tool, kind="", address="", handle=""):
     """How many site checks a tool got an answer to, as {answered, total}, or None if it left no results.
     Sites block these tools all the time, and a blocked check must never read as "nothing found"."""
-    if tool == "sherlock":
-        states = [sherlock_state(r) for r in _csv_rows(os.path.join(results, "sherlock", (glob.escape(handle) or "*") + ".csv"))]
+    if tool in CSV_TOOLS:
+        states = [sherlock_state(r) for r in _csv_rows(os.path.join(results, tool, (glob.escape(handle) or "*") + ".csv"))]
         states = [s for s in states if s != "illegal"]   # the site doesn't allow such a username, so there is nothing to check
         answered = sum(1 for s in states if s in ("claimed", "available"))
         return {"answered": answered, "total": len(states)} if states else None
@@ -465,7 +506,7 @@ def coverage_text(c):
     return f"{c['answered']}% of sites answered" if c.get("percent") else f"{c['answered']} of {c['total']} site checks got an answer"
 
 
-TOOL_JOB = {"sherlock": "Username scan (Sherlock)", "maigret": "Deep username scan (Maigret)",
+TOOL_JOB = {"sherlock": "Username scan (Sherlock)", "whatsmyname": "Second username scan (WhatsMyName)", "maigret": "Deep username scan (Maigret)",
             "holehe": "Email account check (Holehe)", "socialscan": "Big-platform check (socialscan)"}
 
 
@@ -494,8 +535,8 @@ def unchecked(accounts, email, enrich):
 
 def always_yes(results, tool, name):
     """Sites that claimed to have a nonsense username, so their "yes" means nothing."""
-    if tool == "sherlock":
-        sites = [r.get("name") for r in _csv_rows(os.path.join(results, "sherlock", glob.escape(name) + ".csv")) if sherlock_state(r) == "claimed"]
+    if tool in CSV_TOOLS:
+        sites = [r.get("name") for r in _csv_rows(os.path.join(results, tool, glob.escape(name) + ".csv")) if sherlock_state(r) == "claimed"]
     elif tool == "holehe":
         sites = [r.get("name") for p in glob.glob(os.path.join(results, "holehe", "*.csv")) if holehe_is_for(p, name) for r in _csv_rows(glob.escape(p)) if _true(r.get("exists"))]
     else:
@@ -505,14 +546,14 @@ def always_yes(results, tool, name):
 
 def build_accounts(results, case):
     accounts, doubtful = {}, {}
-    fooled = {t.title(): fooled_sites(results, t) for t in ("sherlock", "maigret")}
+    fooled = {n: fooled_sites(results, t) for t, n in (*CSV_TOOLS.items(), ("maigret", "Maigret"))}
     handles = case_usernames(case) + [v for v in case.get("variants", []) if v not in case_usernames(case)]
     current = {h.lower() for h in handles}
 
     def add(site, url, source, username, tags=None):
         if not url or username.lower() not in current:  # results for a handle since removed from the case
             return
-        key = url.rstrip("/").lower()
+        key = re.sub(r"^https?://(www\.)?|\?lang=\w+$|/$", "", url.lower()).rstrip("/")   # the tools write the same address in different ways
         if site in fooled.get(source, ()):
             doubtful.setdefault(key, {"site": site, "url": url, "username": username})
             return
@@ -524,15 +565,15 @@ def build_accounts(results, case):
             if t not in a["tags"]:
                 a["tags"].append(t)
 
-    ran = {"sherlock": False, "maigret": False}
-    for path in glob.glob(os.path.join(results, "sherlock", "*.csv")):
-        ran["sherlock"] = True
-        fallback = os.path.splitext(os.path.basename(path))[0]
-        with open(path, newline="", encoding="utf-8", errors="replace") as f:
-            for row in csv.DictReader(f):
-                if sherlock_state(row) == "claimed":
-                    add(row.get("name") or "", row.get("url_user") or "", "Sherlock",
-                        row.get("username") or fallback)
+    ran = {"sherlock": False, "maigret": False, "whatsmyname": False}
+    for tool, shown in CSV_TOOLS.items():
+        for path in glob.glob(os.path.join(results, tool, "*.csv")):
+            ran[tool] = True
+            fallback = os.path.splitext(os.path.basename(path))[0]
+            with open(path, newline="", encoding="utf-8", errors="replace") as f:
+                for row in csv.DictReader(f):
+                    if sherlock_state(row) == "claimed":
+                        add(row.get("name") or "", row.get("url_user") or "", shown, row.get("username") or fallback)
 
     for path in glob.glob(os.path.join(results, "maigret", "*_simple.json")):
         ran["maigret"] = True
@@ -556,7 +597,7 @@ def build_accounts(results, case):
 
     rows = sorted(accounts.values(), key=lambda a: (-len(a["sources"]), a["site"].lower()))
     counts = {h: sum(1 for r in rows if r["username"].lower() == h.lower()) for h in handles}
-    cov = {t: c for t in ("sherlock", "maigret", "socialscan") if (c := coverage(results, t, "username"))}
+    cov = {t: c for t in ("sherlock", "whatsmyname", "maigret", "socialscan") if (c := coverage(results, t, "username"))}
     ran["socialscan"] = "socialscan" in cov
     left_out = sorted((d for k, d in doubtful.items() if k not in accounts), key=lambda d: (d["site"].lower(), d["username"].lower()))
     return {"ran": ran, "rows": rows, "doubtful": left_out, "coverage": cov, "reach": combine(cov.values()),
@@ -736,6 +777,8 @@ def build_links(case, phone):
             {"label": "Reddit mentions", "url": "https://www.reddit.com/search/?q=" + quote_plus(f'"{u}"')},
             {"label": "Instagram", "url": f"https://www.instagram.com/{quote(u)}/"},
             {"label": "TikTok", "url": f"https://www.tiktok.com/@{quote(u)}"},
+            {"label": "Snapchat", "url": f"https://www.snapchat.com/@{quote(u)}"},
+            {"label": "Facebook", "url": f"https://www.facebook.com/{quote(u)}"},
         ]})
     if case_usernames(case):
         groups.append({"title": "Username tools", "links": [
@@ -884,7 +927,8 @@ def build_links(case, phone):
         {"label": "CFTC RED list", "url": "https://www.cftc.gov/LearnAndProtect/Resources/Check/redlist.htm"},
         {"label": "SEC PAUSE list", "url": "https://www.sec.gov/enforcement-litigation/public-alerts-unregistered-soliciting-entities"},
         {"label": "UK FCA warning list", "url": "https://www.fca.org.uk/scamsmart/warning-list"},
-        {"label": "IOSCO I-SCAN", "url": "https://www.iosco.org/i-scan/"},
+        {"label": "Australia investor alert list", "url": "https://moneysmart.gov.au/check-and-report-scams/investor-alert-list"},
+        {"label": "IOSCO I-SCAN (all regulators)", "url": "https://www.iosco.org/i-scan/"},
         {"label": "Chainabuse", "url": "https://www.chainabuse.com/"},
     ]})
     groups.append({"title": "Report it", "links": [
@@ -1030,6 +1074,16 @@ def cross_checks(case, enrich, chat, phone, images):
         out.append({"level": "warn", "tag": "hours", "cards": ["contact-card"], "text":
                     f"The email they sent was written on a device set to UTC{hdr:+g}; where they say they live is UTC{claimed_off:+g}. Travel explains this too"})
 
+    # Pages that keep the time zone they were set up in.
+    home = home_zone(case.get("location", ""))
+    for p in (enrich or {}).get("profiles") or []:
+        try:
+            there, here = (datetime.now(ZoneInfo(z)).utcoffset().total_seconds() / 3600 for z in (p.get("zone") or "", home))
+        except (ValueError, KeyError, OSError, AttributeError):
+            continue
+        if gap(there, here) >= 3:
+            out.append({"level": "warn", "tag": "hours", "cards": ["accounts-card"], "text": f"Their {p['platform']} page was set up in the time zone {p['zone']}, {gap(there, here):g} hours away from where they say they live. Check that the page is theirs"})
+
     # 4. Their Reply-To address is a second email worth checking.
     if h.get("reply_to") and h["reply_to"] != (case.get("email") or "").lower():
         out.append({"level": "info", "cards": ["contact-card"], "text":
@@ -1049,7 +1103,7 @@ def cross_checks(case, enrich, chat, phone, images):
 def build_timeline(case, enrich, chat, images):
     """Dated events in one list, flagged when something was created just before first contact or used before it existed."""
     e = enrich or {}
-    ev = [dict(x, kind="created") for x in (e.get("email") or {}).get("events", [])]
+    ev = [dict({"kind": "created"}, **x) for x in (e.get("email") or {}).get("events", [])]
     for p in e.get("profiles", []):
         if p.get("created"):
             ev.append({"date": p["created"], "what": f"{p['platform']} account @{p['handle']} created", "kind": "created"})
@@ -1098,7 +1152,7 @@ def build_timeline(case, enrich, chat, images):
     return sorted(valid, key=lambda x: x["date"]), signals
 
 
-def build_index(case, images, phone, accounts, enrich=None, chat=None):
+def build_index(case, images, phone, accounts, enrich=None, chat=None, identity=None):
     e = enrich or {}
     h = e.get("headers") or {}
     domains = {l.get("domain") for l in e.get("links", [])
@@ -1131,6 +1185,10 @@ def build_index(case, images, phone, accounts, enrich=None, chat=None):
         "found_names": sorted({n["name"] for n in collect_names(case, e, phone)}),
         "employer": (case.get("employer") or "").strip().lower(),
         "scripts": sorted(s for s in scripts if len(s.split()) >= 9),
+        "linked": (identity or {}).get("mentions", []),
+        "seen": sorted({x["value"].lower() for x in ((chat or {}).get("found") or {}).get("emails", [])} | {n for n, _ in chat_phones(chat)}
+                       | {x["value"] for x in (identity or {}).get("leads", []) if x["kind"] in ("email", "phone")}),
+        "registered": sorted({f"{l['registered']} {f['value']}|{l['domain']}" for l in e.get("links", []) if l.get("registered") for f in l.get("facts", []) if f["label"] == "Registrar"}),
         "hits": len(accounts["rows"]),
         "voip": bool(phone and phone.get("voip")),
         "ai_flag": any(im.get("ai_level") == "bad" for im in images),
@@ -1150,7 +1208,7 @@ def compare_index(a, b):
         for ib in sorted(b["images"], key=sent_first):
             if ia["file"] in seen_a or ib["file"] in seen_b:
                 continue
-            if ia["sha256"] == ib["sha256"]:
+            if ia["sha256"] == ib["sha256"] and (usable_hash(ia.get("dhash")) or not ia.get("dhash") or "found" not in (ia.get("origin"), ib.get("origin"))):   # not a picture a site gives to everyone
                 add("photo", "strong", f"Identical photo file ({ia['file']} and {ib['file']})", a=ia["file"], b=ib["file"])
                 seen_a.add(ia["file"])
                 seen_b.add(ib["file"])
@@ -1163,6 +1221,18 @@ def compare_index(a, b):
                         f"Looks like the same photo, {how} ({ia['file']} and {ib['file']}). Compare them by eye", a=ia["file"], b=ib["file"])
                     seen_a.add(ia["file"])
                     seen_b.add(ib["file"])
+    seen_a, seen_b = set(a.get("seen", [])), set(b.get("seen", []))
+    for x in sorted((seen_a & (seen_b | {b["phone"], b["email"]})) | (seen_b & {a["phone"], a["email"]})):
+        if x:
+            add("email" if "@" in x else "phone", "strong", f"{x} came up in both cases, in a chat or on a profile")
+    for x in sorted(set(a.get("linked", [])) & set(b.get("linked", [])))[:5]:
+        site, _, name = x.partition(":")
+        add("account", "medium", f"Accounts in both cases link to {name if site == 'web' else site + ' @' + name}")
+    for x in a.get("registered", []):
+        when, _, mine = x.partition("|")
+        for other in (y.partition("|")[2] for y in b.get("registered", []) if y.partition("|")[0] == when):
+            if other != mine:
+                add("link", "medium", f"{mine} and {other} were registered on the same day ({when[:10]}) through the same company")
     if a["phone"] and a["phone"] == b["phone"]:
         add("phone", "strong", "Same phone number " + a["phone"])
     if a["email"] and a["email"] in (b["email"], b.get("reply_to")) or (a.get("reply_to") and a["reply_to"] in (b["email"], b.get("reply_to"))):
@@ -1343,9 +1413,14 @@ def build_case(case_dir, index_only=False):
         phone["facts"] = enrich["phone"].get("facts", [])
         phone["flags"] += enrich["phone"].get("signals", [])
         phone["voip"] = phone.get("voip") or bool(enrich["phone"].get("voip"))
+        phone["voip_block"] = "" if phone.get("twilio") else enrich["phone"].get("voip_block", "")
+        if phone.get("twilio"):   # the phone company's own answer beats a guess from the block of numbers
+            phone["flags"] = [f for f in phone["flags"] if f.get("tag") != "voip-range"]
     images, ai_model = build_images(case_dir, case)
     accounts = build_accounts(results, case)
-    index = build_index(case, images, phone, accounts, enrich, chat if chat and not chat.get("error") else None)
+    lookups = sorted(enrich.get("checks", []) + photo_answers(results)["checks"], key=lambda c: str(c.get("name")))
+    identity = correlate.connect(case, enrich, images, same_picture)
+    index = build_index(case, images, phone, accounts, enrich, chat if chat and not chat.get("error") else None, identity)
     index_path = os.path.join(results, "index.json")
     if index_only:
         if load_json(index_path) != index:
@@ -1363,7 +1438,7 @@ def build_case(case_dir, index_only=False):
         "ai_model": ai_model,
         "accounts": accounts,
         "email": email,
-        "unchecked": unchecked(accounts, email, enrich),
+        "unchecked": unchecked(accounts, email, dict(enrich, checks=lookups)),
         "headers": enrich.get("headers"),
         "profiles": enrich.get("profiles", []),
         "wayback": enrich.get("wayback", []),
@@ -1376,7 +1451,8 @@ def build_case(case_dir, index_only=False):
         "chat": chat,
         "cross": cross_checks(case, enrich, usable_chat, phone, images) + time_signals,
         "timeline": timeline,
-        "lookups": enrich.get("checks", []),
+        "identity": identity,
+        "lookups": lookups,
         "network_down": bool(enrich.get("network_down")),
         "phone": phone,
         "links": build_links(case, phone),

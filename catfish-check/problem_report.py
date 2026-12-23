@@ -16,10 +16,14 @@ from collections import Counter, defaultdict
 
 from dashboard import coverage
 
-TOOLS = ("sherlock", "maigret", "socialscan", "holehe", "exiftool", "ffmpeg", "ai-model", "twilio", "llm")
+TOOLS = ("sherlock", "whatsmyname", "maigret", "socialscan", "holehe", "exiftool", "ffmpeg", "ai-model", "twilio", "llm")
 SERVICES = ("GitHub", "Reddit", "Telegram", "Gravatar", "Email MX records", "StopForumSpam email", "Disposable email list", "Email domain age (RDAP)", "Email origin IP",
             "Email headers", "Domain age", "Hosting", "Short link", "urlscan", "Wayback", "Tron wallet", "Bitcoin wallet", "Blockchair", "Chainabuse", "VirusTotal", "IPQS phone", "IPQS email", "IPQS",
             "Watchlist: California DFPI Crypto Scam Tracker", "Watchlist: CFTC RED list", "Watchlist: SEC PAUSE list", "Proton", "NPI", "ORCID", "FINRA",
+            "Bluesky", "Mastodon", "Keybase", "Duolingo", "X", "Steam", "Chess.com", "Lichess", "Docker Hub", "Hacker News", "dev.to", "Codeforces", "Gravatar name", "Gravatar accounts", "TikTok", "YouTube",
+            "SoundCloud", "Linktree", "about.me", "Reddit archive", "Well-known people", "Known data leaks", "Code published with the email", "Throwaway phone numbers", "FTC call complaints",
+            "FCC call complaints", "Phone number block", "Scam list", "Cloudflare safety filter", "Sanctioned wallets", "Scam wallet lists", "GoPlus", "Blockscout", "Web3 profile", "TON wallet",
+            "Licence register", "New York lawyers", "OpenAlex", "Company register", "Photo places", "Image search", "Web search",
             "Links", "Story", "Wallets", "IBAN", "Documents", "MRZ")
 SAFE_DETAIL = re.compile(r"\d+ handle\(s\), \d+ failed(, \d+ blocked)?|exit \d+|HTTP (\d{3}|none)|\d+ file\(s\)|not installed( \(setup --with-ai\))?|not requested \(--email-probe\)"
                          r"|--quick|no local images|no phone number|unparseable number")
@@ -87,7 +91,7 @@ def report(case_dir):
         m = SAFE_DETAIL.match(detail)
         status = e.get("status") if e.get("status") in ("ok", "error", "skipped") else "unknown"
         text = f"  {tool}: {status}, {int(e['seconds']) if isinstance(e.get('seconds'), (int, float)) else '?'}s" + (f", {m.group(0)}" if m else "")
-        kinds = {"sherlock": [""], "maigret": [""], "socialscan": ["username", "email"], "holehe": ["email"]}.get(tool, [])
+        kinds = {"sherlock": [""], "whatsmyname": [""], "maigret": [""], "socialscan": ["username", "email"], "holehe": ["email"]}.get(tool, [])
         for kind in kinds:
             c = coverage(results, tool, kind)
             if c:
@@ -99,7 +103,9 @@ def report(case_dir):
     enrich = load(os.path.join(results, "enrich.json"))
     enrich = enrich if isinstance(enrich, dict) else {}
     seen = defaultdict(Counter)
-    for c in enrich.get("checks") or []:
+    photos = load(os.path.join(results, "photos.json"))
+    photo_checks = photos.get("checks") if isinstance(photos, dict) else None
+    for c in [*(enrich.get("checks") or []), *(photo_checks if isinstance(photo_checks, list) else [])]:
         if isinstance(c, dict):
             seen[service(c.get("name"))]["ok" if c.get("status") == "ok" else "earlier answer used" if c.get("status") == "saved" else "skipped" if c.get("status") == "skipped" else reason(c.get("detail"))] += 1
     lines.append("\nOnline lookups")

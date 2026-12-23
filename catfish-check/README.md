@@ -7,6 +7,8 @@ and flags any that share photos, phone numbers, emails or usernames.
 
 ![All cases overview](screenshots/overview.png)
 
+[SOURCES.md](SOURCES.md) lists every place it looks, what each one is told, and the ones that were tried and left out.
+
 It only looks at public information. It doesn't log in anywhere, scrape behind logins, or
 contact the person. Use it on profiles that are talking to you, not to track people down.
 
@@ -14,30 +16,34 @@ contact the person. Use it on profiles that are talking to you, not to track peo
 
 | Check | How | Cost |
 |---|---|---|
-| Username footprint | Sherlock + Maigret, several handles per case, optional spelling variants | Free |
+| Username footprint | Sherlock, WhatsMyName and Maigret, several handles per case, optional spelling variants | Free |
+| Profile details | Age, name, place, bio and picture from 21 sites, such as X, TikTok, YouTube, Bluesky, Steam, GitHub, Reddit, Telegram and Linktree | Free |
+| How it all connects | Works out which accounts belong together and why, and lists new usernames, emails, numbers and sites they lead to | Free, offline |
 | Photo metadata | ExifTool (camera, dates, GPS, editing software) | Free |
 | AI-generated photos | IPTC/C2PA markers, generator names, Stable Diffusion settings, StyleGAN sizes; optional local detector model | Free |
 | Mirrored copies | Flipped version of every photo, since scammers mirror stolen pictures | Free |
 | Reverse image search | Google Lens, Bing, Yandex, TinEye buttons per photo | Free, one click each |
-| Phone | Offline: validity, type, region. With `--twilio`: real line type (VoIP), carrier, caller name | Free / ~$0.02 |
+| Automatic image search | Web pages that use their photos, with `--image-search` | Opt-in, Google key, 1,000 photos a month free |
+| Photo places | The town a photo was taken in, when the file says | Free |
+| Phone | Validity, type, region, which company the number block belongs to, FTC and FCC complaints, public throwaway numbers. With `--twilio`: real line type (VoIP), carrier, caller name | Free / ~$0.02 |
 | Email services | Holehe, password-reset modules disabled | Free, opt-in |
 | Cross-case matching | Same photo (even resized, re-saved or mirrored), phone, email, handle, profile URL, wallet, bank account or link | Free |
 | Evidence | SHA-256 of every image and result file | Free |
-| Their job | NPI Registry (doctors, nurses), FINRA BrokerCheck (brokers), ORCID (academics); links for military, pilots, lawyers, engineers, companies, ships | Free |
-| Links they send | Short-link expansion, IP-logger detection, domain age, hosting country, urlscan.io, regulator scam lists (DFPI, CFTC, SEC). The link is never opened | Free |
-| Crypto wallets | Chain, activity, total received, collection-wallet pattern | Free |
+| Their job | NPI Registry (doctors, nurses), FINRA BrokerCheck (brokers), ORCID and OpenAlex (academics), New York lawyers, licence registers of six states; links for military, pilots, lawyers, engineers, companies, ships | Free |
+| Their employer | Company registers of New York, Texas, Colorado and Connecticut, and the international one (GLEIF) | Free |
+| Links they send | Short-link expansion, IP-logger detection, domain age, hosting country, urlscan.io, regulator scam lists (DFPI, CFTC, SEC), ten volunteer scam lists, Cloudflare's safety filter, first security certificate. The link is never opened | Free |
+| Crypto wallets | Chain, activity, total received, collection-wallet pattern, US sanctions list, scam-wallet lists, GoPlus, names and accounts tied to it | Free |
 | Bank accounts | IBAN checksum and country | Free, offline |
 | Documents | Author, software and edit history of PDFs and images they send | Free, offline |
 | Passports / IDs | Check digits of the machine-readable lines, name and expiry | Free, offline |
 | Videos | Frames extracted and treated as photos | Free, offline |
-| Email extras | Gravatar name and photo, throwaway providers, domain age, mail servers, Proton creation date, StopForumSpam | Free |
-| Email headers | Real sending server, IP location, spoofing checks, sender's clock | Free |
-| Profile details | GitHub, Reddit and Telegram account age, name and photo for each handle | Free |
+| Email extras | How long it has been in known data leaks, code published with it, Gravatar name, photo and accounts, throwaway providers, domain age, mail servers, Proton creation date, StopForumSpam | Free |
+| Email headers | Real sending server, IP location, Tor, VPN and hosting addresses, spoofing checks, sender's clock | Free |
 | Chat export | Scam patterns, active hours against their claimed time zone, reused-script search | Free, offline |
 | Chat review by Claude | Tactics, contradictions, what counts in their favour, next steps | Opt-in, Anthropic API key |
 
-Reverse image search can't be fully automated without scraping Google, so each photo gets
-buttons instead. Clicking one opens the search site and copies the photo's Windows path to your
+Without a key, reverse image search can't be automated short of scraping Google, so each photo gets
+buttons. Clicking one opens the search site and copies the photo's Windows path to your
 clipboard. Paste it into the site's upload dialog. For images you pass with `--image-url`, the
 buttons search that URL directly. The page doesn't load such a picture until you press "Load it anyway",
 because the site it's on would see your address.
@@ -73,6 +79,19 @@ twilio.com (trial credit covers a lot of lookups), copy the Account SID and Auth
 console, and run `twilio-setup`. They're saved to `~/.config/catfish-check/twilio.env`, readable
 only by you, and passed to curl via stdin so they never show in the process list. Each `--twilio`
 lookup costs about $0.008 for line type plus $0.01 for caller name.
+
+### Image and web search (optional)
+
+- **Google Cloud Vision** finds other web pages that use their photos. Make a project at console.cloud.google.com,
+  turn on the Cloud Vision API, create an API key, and set `GOOGLE_VISION_KEY`. Then add `--image-search`, or tick
+  "Look for their photos on other websites" in the app. The first 1,000 photos a month are free, then $3.50 per
+  1,000. The photos are sent to Google, without the location and camera details in the file. It never runs unless
+  you ask, and a photo is never sent twice.
+- **Brave Search** looks for pages that mention their number, email address, usernames, or name and job. Set
+  `BRAVE_KEY` (api-dashboard.search.brave.com). It then runs with every check and uses up to six searches.
+
+Both were built from the services' documentation and tested against made-up answers, not with a real key. If one
+doesn't work, the page shows it as not checked, and `problem` says why.
 
 ## Use
 
@@ -140,7 +159,7 @@ Things they told you or sent you:
 - `--email-headers`: in Gmail use "Show original", in Outlook "View message source", and save it.
 - `--offline` looks nothing up in these extra checks. Answers from earlier runs are used, with their date.
 
-Optional keys, set as environment variables: `IPQS_KEY` (phone and email fraud scores),
+Optional keys, set as environment variables: `GOOGLE_VISION_KEY` and `BRAVE_KEY` (above), `IPQS_KEY` (phone and email fraud scores),
 `VT_API_KEY` (VirusTotal verdict on links), `CHAINABUSE_KEY` (crypto scam reports).
 
 Everything except the name is optional. `./catfish-check.sh run --help` lists every flag by
@@ -170,6 +189,8 @@ one stays), so adding one photo takes seconds. Each run also cross-checks the ca
 
 ![Things that do not add up](screenshots/cross-checks.png)
 
+![How the accounts connect](screenshots/connections.png)
+
 - **What we found / What to do now**: at the top. The verdict stays "Not reviewed yet" until you
   tick the checklist. It never shows a green all-clear on its own.
 - **Matches with your other cases**: shown when any evidence is shared.
@@ -177,6 +198,10 @@ one stays), so adding one photo takes seconds. Each run also cross-checks the ca
   giving a different name, pointing to another country, or showing another time zone.
   Photos that carry a GPS position are compared with the country they claim: one is treated as a trip,
   several with none at home as a question to ask.
+- **How it all connects**: accounts that link to each other, use the same picture, the same words or the same full
+  name are put together, with the reasons. The same username alone never joins two accounts. A group that uses a photo
+  they sent you is marked. Under it are new leads: other usernames, emails, numbers and sites those profiles
+  point to, each with a "Check it" button.
 - **Timeline**: when accounts, sites and wallets were created against when you started talking.
 - **Photos**: original and mirrored side by side, EXIF, warnings, an AI-generated check, search
   buttons, and a result picker. Marking a photo "found under a different name" ticks that item on
@@ -213,6 +238,11 @@ storage between local files. Firefox may not, so scores can show "Not scored" th
 
 ## How the checks work
 
+- **Joining accounts** needs a reason you can check yourself: a link, a shared link, the same picture, the same bio
+  (20 characters or more), or the same first and last name.
+- **The volunteer scam lists** all have mistakes, so a site on one of them is a caution and only two or more
+  count as serious. They are downloaded once a week (about 30 MB) and searched on your computer, so nobody is told which site
+  you looked up.
 - **Photo matching** uses a 256-bit difference hash of each photo and its mirror image, so
   resized, recompressed and flipped copies still match. Different photos of similar poses don't.
 - **AI markers** are strong when present (an IPTC `trainedAlgorithmicMedia` tag, a generator
@@ -226,7 +256,8 @@ storage between local files. Firefox may not, so scores can show "Not scored" th
 
 - **Active hours** needs about 40 of their messages and is weak evidence. Night-shift workers
   and insomniacs look "foreign" too.
-- **Registry lookups are US-only** and match by name. A common name will always find someone,
+- **Registry lookups are mostly US-only** and match by name. The licence registers cover Colorado, Connecticut, Delaware,
+  Illinois, Texas (trades) and Washington (health workers). A common name will always find someone,
   and a missing record is only meaningful for jobs that require a license.
 - **Passport check digits** catch crude fakes. Scammers mostly send real passports stolen from
   other victims, which pass.
@@ -238,10 +269,15 @@ storage between local files. Firefox may not, so scores can show "Not scored" th
   Etherscan for it.
 - **Proton addresses**: Proton answers the same way for new addresses and for ones that don't exist,
   so only old ones get a date.
-- **Profile pictures found online** (Gravatar, GitHub, Telegram) are saved into the case as
+- **Call complaints** count people who complained about a number. Callers can fake the number shown, so its owner isn't
+  always to blame.
+- **The company behind a number** is the one its block was first given to. Numbers move between companies, so this is only a hint
+  that a number may be an app number.
+- **Data leaks**: only how many and when. Which sites leaked an address can reveal private things about someone, so
+  that isn't shown or kept.
+- **X, Reddit and Wikidata** turn away many lookups. The page then says they couldn't be checked.
+- **Profile pictures found online** are saved into the case as
   `found-*` so they join reverse search and cross-case matching.
-- The FTC's Do Not Call complaint data isn't included: it can't be searched by number without
-  downloading the full daily files.
 
 ## How it avoids wrong accusations
 
@@ -257,8 +293,8 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
   spelling".
 - Photos match across cases only when they are nearly identical; near-blank images never match.
 - Big sites (Instagram, PayPal...) and unexpanded short links never link two cases.
-- The scam lists were run against the 100,000 most-visited sites in December 2026: none came up as
-  serious, and two as a same-name hint. A page on a site anyone can post to, like Etsy or Zendesk,
+- The scam lists were run against the 100,000 most-visited sites in December 2026. The regulators' lists gave none as
+  serious, and two as a same-name hint. Two or more volunteer lists agreed on one, a site known for malware. A page on a site anyone can post to, like Etsy or Zendesk,
   never counts against the site itself.
 - Some sites say yes to any username. About once a week the tool also searches for a nonsense one, and
   leaves out every site that claims to have it. They're listed under the results.
@@ -275,8 +311,8 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 python3 -m unittest discover -s tests
 ```
 
-158 tests cover the offline logic directly, every online service through canned responses in
-`tests/mock_services.py`, and regression cases for false positives (innocent chat messages,
+204 tests cover the offline logic directly, every online service through canned responses in
+`tests/mock_services.py`, how accounts are joined, and regression cases for false positives (innocent chat messages,
 accented names, foreign phone numbers, common job titles). They don't prove the live services still answer in that format.
 
 ## Files
@@ -292,7 +328,8 @@ accented names, foreign phone numbers, common job titles). They don't prove the 
     input/               chat export and email headers
     results/             raw tool output, enrich.json, chat.json, runlog.jsonl, index.json,
                          imgcache.json (so rebuilds don't re-read every photo),
-                         answers/ (what each online lookup said last)
+                         answers/ (what each online lookup said last),
+                         photos.json (places and pages found for the photos)
     evidence/sha256.txt  hashes of everything above
 ```
 
@@ -335,6 +372,11 @@ They can hold chats, photos and passport details, so delete them when you're don
 ```bash
 ./catfish-check.sh delete hinge-mark     # asks you to type the name first
 ```
+
+What leaves your computer: names, usernames, jobs, employers, emails, phone numbers, links and wallet addresses go to the services
+in [SOURCES.md](SOURCES.md). For a photo with a location in it, the position goes to OpenStreetMap, rounded to
+about a kilometre. The photos, chat and documents themselves stay here unless you use `--image-search` (photos to
+Google) or `--llm` (chat to Anthropic).
 
 Ticks and notes live in your browser, not in the case. Use "Erase my ticks and notes" on the
 page before deleting.

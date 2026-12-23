@@ -1,0 +1,186 @@
+"""Works out which of the accounts found belong together, and why, and what new leads they give.
+
+The same username on two sites proves nothing: people share usernames. So accounts are only joined when something else ties them:
+one links to the other, they use the same picture, the same words about themselves, or the same full name. Everything here comes from
+what the lookups already found; nothing is asked online.
+"""
+
+import re
+from datetime import datetime, timezone
+from urllib.parse import unquote, urlsplit
+
+from common import MAJOR_SITES, SHARED_SITES, SHORTENERS, clean_person_name, country_name, fold, names_match, plural
+
+# Where the account name sits in an address, for the sites people link to most.
+SITES = {
+    "instagram.com": ("Instagram", r"/([^/]+)"), "x.com": ("X", r"/([^/]+)"), "twitter.com": ("X", r"/([^/]+)"), "tiktok.com": ("TikTok", r"/@([^/]+)"), "facebook.com": ("Facebook", r"/([^/]+)"),
+    "fb.com": ("Facebook", r"/([^/]+)"), "snapchat.com": ("Snapchat", r"/(?:add/|@)([^/]+)"), "youtube.com": ("YouTube", r"/(?:@|c/|user/)([^/]+)"), "t.me": ("Telegram", r"/([^/]+)"),
+    "telegram.me": ("Telegram", r"/([^/]+)"), "threads.net": ("Threads", r"/@([^/]+)"), "threads.com": ("Threads", r"/@([^/]+)"), "linkedin.com": ("LinkedIn", r"/in/([^/]+)"),
+    "github.com": ("GitHub", r"/([^/]+)/?$"), "reddit.com": ("Reddit", r"/(?:u|user)/([^/]+)"), "soundcloud.com": ("SoundCloud", r"/([^/]+)"), "twitch.tv": ("Twitch", r"/([^/]+)"),
+    "pinterest.com": ("Pinterest", r"/([^/]+)"), "linktr.ee": ("Linktree", r"/([^/]+)"), "bsky.app": ("Bluesky", r"/profile/([^/]+)"), "steamcommunity.com": ("Steam", r"/id/([^/]+)"),
+    "keybase.io": ("Keybase", r"/([^/]+)"), "medium.com": ("Medium", r"/@([^/]+)"), "onlyfans.com": ("OnlyFans", r"/([^/]+)"), "cash.app": ("Cash App", r"/\$([^/]+)"),
+    "venmo.com": ("Venmo", r"/(?:u/)?([^/]+)"), "paypal.me": ("PayPal", r"/([^/]+)"), "mastodon.social": ("Mastodon", r"/@([^/]+)"), "about.me": ("about.me", r"/([^/]+)"),
+    "dev.to": ("dev.to", r"/([^/]+)"), "news.ycombinator.com": ("Hacker News", r"/user\?id=([^&]+)"), "duolingo.com": ("Duolingo", r"/profile/([^/]+)"), "chess.com": ("Chess.com", r"/member/([^/]+)"),
+    "lichess.org": ("Lichess", r"/@/([^/]+)"), "gravatar.com": ("Gravatar", r"/([^/]+)"), "vk.com": ("VK", r"/([^/]+)"), "discord.gg": ("Discord", r"/([^/]+)"), "hub.docker.com": ("Docker Hub", r"/u/([^/]+)"),
+    "codeforces.com": ("Codeforces", r"/profile/([^/]+)")}
+NOT_A_NAME = {"share", "sharer", "intent", "home", "p", "reel", "reels", "explore", "watch", "channel", "hashtag", "search", "pages", "groups", "profile.php", "login", "company", "status", "stories", "music", "playlist", "about", "legal", "help"}
+IN_WORDS = re.compile(r"(?<![\w@])(instagram|insta|ig|snapchat|snap|sc|tiktok|tik tok|tt|twitter|telegram|tg|youtube|yt|facebook|fb|threads|twitch|onlyfans|cash ?app|venmo|paypal)(?:\s*[:\-–>|]+\s*[@$]?|\s+is\s+@|\s*[@$])(?!https?:|www\.)([A-Za-z0-9_][\w.]{2,29})", re.I)
+WORD_SITE = {"ig": "Instagram", "insta": "Instagram", "instagram": "Instagram", "snap": "Snapchat", "sc": "Snapchat", "snapchat": "Snapchat", "tt": "TikTok", "tiktok": "TikTok", "tik tok": "TikTok", "twitter": "X",
+             "tg": "Telegram", "telegram": "Telegram", "yt": "YouTube", "youtube": "YouTube", "fb": "Facebook", "facebook": "Facebook", "threads": "Threads", "twitch": "Twitch", "onlyfans": "OnlyFans",
+             "cashapp": "Cash App", "cash app": "Cash App", "venmo": "Venmo", "paypal": "PayPal"}
+LINK = re.compile(r"(?:https?://|www\.)[^\s<>\"')\]]+|(?<![\w@.])(?:" + "|".join(re.escape(s) for s in SITES) + r")/[^\s<>\"')\]]+", re.I)
+EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}\b")
+PHONE = re.compile(r"(?<![\w/])\+\d[\d ().-]{8,16}\d(?!\w)")
+
+
+def account(url):
+    """("Instagram", "bob") for a link to a profile, ("web", "example.com") for another site, or None."""
+    if not isinstance(url, str):
+        return None
+    try:
+        u = urlsplit(url if "://" in url else "https://" + url)
+        host = (u.hostname or "").lower().removeprefix("www.").removeprefix("m.")
+    except ValueError:
+        return None
+    path = unquote(u.path) + ("?" + u.query if u.query and "ycombinator" in host else "")
+    if host in SITES:
+        site, rx = SITES[host]
+        m = re.match(rx, path)
+        name = m.group(1).strip("@ ") if m else ""
+        return (site, name.lower()) if name and name.lower() not in NOT_A_NAME else None
+    if not re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", host) or any(host == s or host.endswith("." + s) for s in MAJOR_SITES | SHARED_SITES | SHORTENERS):
+        return None
+    return "web", host
+
+
+def mentions(p):
+    """{(site, name): how} for every account and site a profile points to. "proven" ones were checked by the site itself, or are the page's own list of links."""
+    out = {}
+    for how, links in (("proven", p.get("proven") or []), ("link", p.get("links") or []), ("bio", LINK.findall(p.get("bio") or ""))):
+        for link in links:
+            a = account(str(link).rstrip(".,;:!?"))
+            if a:
+                out.setdefault(a, how)
+    for word, name in IN_WORDS.findall(p.get("bio") or ""):
+        site = WORD_SITE.get(re.sub(r"\s+", " ", word.lower()))
+        if site and name.lower() not in WORD_SITE and not name.isdigit():
+            out.setdefault((site, name.lower().rstrip(".")), "bio")
+    return out
+
+
+def full_name(name):
+    """The first and last name, in no order, or None. "Mark W" fits thousands of people, and "Mark Mark" is no name."""
+    ends = {fold(part).strip(".") for part in clean_person_name(name)}
+    return ends if len(ends) == 2 and min(map(len, ends)) >= 2 else None
+
+
+def label(p):
+    return f"{p['platform']} @{p['handle']}"
+
+
+def reasons(ties):
+    """The ties of one group in words. What several accounts share goes in one line."""
+    shared, links = {}, []
+    for t in ties:
+        if isinstance(t, tuple):
+            shared.setdefault(t[0], dict.fromkeys(())).update(dict.fromkeys(t[1:]))
+        else:
+            links.append(t)
+    return [f"{', '.join(list(who)[:-1])} and {list(who)[-1]} {what}" for what, who in shared.items()] + list(dict.fromkeys(links))
+
+
+def connect(case, enrich, images, same_picture):
+    """Groups of accounts that belong together, new leads, and what stands out. same_picture(a, b) compares two image records."""
+    e = enrich or {}
+    people = [p for p in e.get("profiles") or [] if isinstance(p, dict) and p.get("platform") not in ("Well-known people",)]
+    pics = {im["file"]: im for im in images}
+    sent = [im for im in images if im.get("origin") == "provided" and not im.get("url")]
+    nodes = []
+    for p in people:
+        nodes.append({"label": label(p), "url": p.get("url") or "", "at": account(p.get("url") or ""), "to": mentions(p), "name": p.get("name") or "", "place": p.get("country") or "",
+                      "bio": re.sub(r"\W+", " ", fold(p.get("bio") or "")).strip(), "pic": pics.get(p.get("image") or ""), "created": p.get("created") or ""})
+    email = e.get("email") or {}
+    if email.get("accounts"):
+        nodes.append({"label": "Their email address", "url": "", "at": None, "to": {a: "proven" for a in map(account, email["accounts"]) if a}, "name": next((n["name"] for n in email.get("names") or []), ""),
+                      "place": "", "bio": "", "pic": pics.get(email.get("found_image") or ""), "created": ""})
+    for w in e.get("wallets") or []:
+        if w.get("accounts"):
+            nodes.append({"label": "Crypto wallet " + w["address"][:8] + "…", "url": "", "at": None, "to": {a: "proven" for a in map(account, w["accounts"]) if a}, "name": "", "place": "", "bio": "", "pic": None, "created": ""})
+
+    parent = list(range(len(nodes)))
+
+    def root(i):
+        while parent[i] != i:
+            i = parent[i]
+        return i
+    ties = []
+    for i, a in enumerate(nodes):
+        for j in range(i + 1, len(nodes)):
+            b, why = nodes[j], []
+            there, back = b["at"] and a["to"].get(b["at"]), a["at"] and b["to"].get(a["at"])
+            if there and back:
+                why.append(f"{a['label']} and {b['label']} link to each other")
+            elif there or back:
+                src, dst = (a, b) if there else (b, a)
+                why.append(f"{src['label']} {'is confirmed as the owner of' if (there or back) == 'proven' and src['label'].startswith('Keybase') else 'links to'} {dst['label']}")
+            shared = sorted(s for s in set(a["to"]) & set(b["to"]) if s not in (a["at"], b["at"]))
+            if shared:
+                why.append(f"{a['label']} and {b['label']} both link to " + (shared[0][1] if shared[0][0] == "web" else f"{shared[0][0]} @{shared[0][1]}"))
+            if a["pic"] and b["pic"] and same_picture(a["pic"], b["pic"]):
+                why.append(("use the same picture", a["label"], b["label"]))
+            if len(a["bio"]) >= 20 and a["bio"] == b["bio"]:
+                why.append(("describe themselves in the same words", a["label"], b["label"]))
+            if full_name(a["name"]) and full_name(a["name"]) == full_name(b["name"]):
+                why.append((f"use the name {a['name']}", a["label"], b["label"]))
+            if why:
+                parent[root(j)] = root(i)
+                ties.append((i, why))
+    groups = {}
+    for i in range(len(nodes)):
+        groups.setdefault(root(i), []).append(i)
+    known = {u.lower() for u in case.get("usernames") or []}
+    out, theirs = [], set()
+    for members in sorted(groups.values(), key=len, reverse=True):
+        mine = [nodes[i] for i in members]
+        photo = next((f"{n['label']} uses a photo they sent you" for n in mine if n["pic"] and any(same_picture(n["pic"], s) for s in sent)), "")
+        if photo:
+            theirs |= set(members)
+        if len(members) < 2:
+            continue
+        out.append({"accounts": [{"label": n["label"], "url": n["url"]} for n in mine], "why": ([photo] if photo else []) + reasons([w for i, why in ties if i in members for w in why])[:8],
+                    "names": sorted({n["name"] for n in mine if n["name"]}), "places": sorted({country_name(n["place"]) for n in mine if n["place"]}), "photo": bool(photo),
+                    "since": min((n["created"] for n in mine if n["created"]), default="")})
+
+    leads = {}
+    have = {n["at"] for n in nodes if n["at"]} | {("web", x) for l in e.get("links") or [] for x in (l.get("domain"), l.get("host")) if x}
+    for p, n in zip(people, nodes):
+        for (site, name), how in n["to"].items():
+            if (site, name) in have or name in known:
+                continue
+            kind = "website" if site == "web" else "username"
+            leads.setdefault((kind, name), {"kind": kind, "value": name, "site": "" if site == "web" else site, "from": [], "sure": how == "proven"})["from"].append(label(p))
+        for kind, rx in (("email", EMAIL), ("phone", PHONE)):
+            for value in rx.findall(p.get("bio") or ""):
+                value = value.lower() if kind == "email" else "+" + re.sub(r"\D", "", value)
+                if value not in ((case.get("email") or "").lower(), re.sub(r"[^\d+]", "", case.get("phone") or "")):
+                    leads.setdefault((kind, value), {"kind": kind, "value": value, "site": "", "from": [], "sure": False})["from"].append(label(p))
+    rank = {"phone": 0, "email": 1, "username": 2, "website": 3}
+    found = sorted(leads.values(), key=lambda x: (rank[x["kind"]], -len(x["from"]), x["value"]))
+    for x in found:
+        x["from"] = sorted(set(x["from"]))
+
+    signals = []
+    dated = sorted((p["created"], label(p)) for p in people if p.get("created") and p["platform"] != "Reddit archive")
+    if dated:
+        age = (datetime.now(timezone.utc) - datetime.fromisoformat(dated[0][0]).replace(tzinfo=timezone.utc)).days
+        if len(dated) >= 3 and age < 180:
+            signals.append({"level": "warn", "tag": "young", "text": f"All {len(dated)} accounts that show a date were made in the last {plural(max(1, age // 30), 'month')}. Most people have at least one that is years old"})
+        mine = {nodes[i]["label"]: nodes[i]["name"] for i in theirs}
+        other = next(((d, l) for d, l in dated if l in mine and case.get("name") and names_match(mine[l], case["name"]) is False), None)
+        old = next(((d, l) for d, l in dated if l in mine), None)
+        if other:
+            signals.append({"level": "warn", "tag": "owner", "text": f"{other[1]} is tied to the photos they sent you, goes by {mine[other[1]]} and has existed since {other[0][:4]}. Either they gave you a different name, or the photos are somebody else's"})
+        elif old and (datetime.now(timezone.utc) - datetime.fromisoformat(old[0]).replace(tzinfo=timezone.utc)).days > 3 * 365:
+            signals.append({"level": "info", "text": f"{old[1]} is tied to the photos they sent you and has existed since {old[0][:4]}, which counts in their favour"})
+    return {"groups": out[:6], "leads": found[:20], "more_leads": max(0, len(found) - 20), "signals": signals,
+            "mentions": sorted({f"{s}:{n}" for node in nodes for s, n in node["to"]})[:200]}

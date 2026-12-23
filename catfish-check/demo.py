@@ -22,6 +22,7 @@ import chat  # noqa: E402
 import dashboard  # noqa: E402
 import enrich  # noqa: E402
 import mock_services  # noqa: E402
+from common import sha256  # noqa: E402
 
 NOW = datetime.now().replace(minute=0, second=0, microsecond=0)
 START = NOW - timedelta(days=20)
@@ -146,6 +147,13 @@ def build_mark(home):
          "GPSPosition": "55 deg 36' 18.00\" N, 13 deg 0' 13.00\" E", "Software": "Adobe Photoshop 24.1"},
         {"SourceFile": "mark_beach.jpg", "Make": "Apple", "Model": "iPhone 13", "DateTimeOriginal": "2019:07:02 12:10:44",
          "GPSPosition": "55 deg 25' 40.00\" N, 13 deg 49' 12.00\" E"}, {"SourceFile": "mark_office.png"}])
+    # What the photo lookups would leave behind: the towns, and pages that use the first photo.
+    put_json(os.path.join(r, "photos.json"), {
+        "towns": {"55.61,13.00": {"name": "Malmo, Sweden", "country": "SE"}, "55.43,13.82": {"name": "Ystad, Sweden", "country": "SE"}},
+        "web": {sha256(os.path.join(d, "images", "mark_rig.jpg")): {"guess": "offshore worker", "more": 0, "pages": [
+            {"url": "https://sailing-club.example/members/peter-lindqvist", "title": "Peter Lindqvist, Malmo Sailing Club", "whole": True},
+            {"url": "https://scam-warnings.example/thread/8812", "title": "Same photos used by \"James Carter\" on Tinder", "whole": True}]}},
+        "checks": [{"name": "Photo places 1", "status": "ok"}, {"name": "Photo places 2", "status": "ok"}, {"name": "Image search mark_rig.jpg", "status": "ok"}]})
     run_log(d, [("sherlock", 74, "2 handle(s), 0 failed"), ("maigret", 212, "1 handle(s), 0 failed"), ("holehe", 38, "exit 0"), ("twilio", 1, "line type and caller name")])
     return d
 
@@ -182,7 +190,9 @@ def services(case_id):
     """The tests' canned answers, with the demo's own invented second identity for Mark and an ordinary history for Sam."""
     if case_id != "example-mark":
         years = 6 if case_id == "example-sam" else 0.1
-        return {"https://api.github.com/users/": (404, {"message": "Not Found"}, {}),
+        steam = "<profile><steamID64>1</steamID64><steamID>samk</steamID><realname>Sam Keller</realname><memberSince>March 4, 2014</memberSince><location>Boulder, Colorado, United States</location></profile>"
+        return {**({"https://steamcommunity.com/": (200, steam, {})} if case_id == "example-sam" else {}),
+                "https://api.github.com/users/": (404, {"message": "Not Found"}, {}),
                 "https://www.reddit.com/user/": (200, {"data": {"created_utc": mock_services.NOW - years * 365 * 86400, "total_karma": int(700 * years)}}, {})}
     ago = lambda days: (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT00:00:00Z")   # noqa: E731
     with open(os.path.join(ART, "mark_rig.jpg"), "rb") as f:
@@ -195,6 +205,15 @@ def services(case_id):
                                                           "created_at": ago(30), "public_repos": 0, "followers": 1,
                                                           "avatar_url": "https://avatars.githubusercontent.com/u/1"}, {}),
         "https://t.me/markw_rig99": mock_services.ROUTES["https://t.me/markw_rig99"],
+        "https://www.tiktok.com/@markw_rig99": (200, '<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">' + json.dumps({"__DEFAULT_SCOPE__": {"webapp.user-detail": {
+            "statusCode": 0, "userInfo": {"user": {"nickname": "Peter Lindqvist", "createTime": int((datetime.now() - timedelta(days=2400)).timestamp()), "signature": "Sailing, Malmo. ig: peter.lindqvist.sail",
+                                                   "avatarLarger": "https://avatars.githubusercontent.com/u/2", "privateAccount": False}, "stats": {"followerCount": 214, "videoCount": 31}}}}}) + "</script>", {}),
+        "https://linktr.ee/markw_rig99": (200, '<script id="__NEXT_DATA__" type="application/json">' + json.dumps({"props": {"pageProps": {
+            "account": {"pageTitle": "Mark W", "createdAt": int((datetime.now() - timedelta(days=26)).timestamp() * 1000), "timezone": "Europe/Stockholm"},
+            "links": [{"url": "https://www.quantum-fx-pro.com/register"}, {"url": "https://t.me/markw_rig99"}], "socialLinks": []}}}) + "</script>", {}),
+        "https://www.usacallerlookup.com/": (200, {"complaints": {"total": 7, "first_seen": ago(300)[:10], "last_seen": ago(12)[:10], "top_subjects": [{"subject": "Impersonation"}]}}, {}),
+        "list:MetaMask/": {"blacklist": [f"fake-wallet-{i}.example" for i in range(200)] + ["quantum-fx-pro.com"]},
+        "list:phishdestroy/": "\n".join([f"known-scam-{i}.example" for i in range(200)] + ["quantum-fx-pro.com"]),
         "https://ipinfo.io/203.0.113.9": mock_services.ROUTES["https://ipinfo.io/203.0.113.9"],
         "https://ipinfo.io/": (200, {"city": "Malmo", "region": "Skane", "country": "SE", "org": "Example Broadband AB"}, {}),
     }
