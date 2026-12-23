@@ -24,6 +24,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote_plus
 
+import clues
 from common import fold, home_zone, load_case, name_tokens, write_atomic
 
 try:
@@ -103,9 +104,10 @@ FOUND = {
     "links": r"\bhttps?://[^\s<>\"')\]]{1,2000}|(?<![\w@.-])(?:[a-z0-9-]{1,63}\.){1,5}"
              r"(?:(?:com|net|org|io|xyz|top|vip|site|online|club|shop|cc)\b(?:/[^\s<>\"')\]]{0,2000})?"
              r"|(?:co|app|live|pro|info|me|ly|link)/[^\s<>\"')\]]{1,2000})(?!@)",
-    "wallets": r"\b(?:bc1[a-z0-9]{20,80}|[13][a-km-zA-HJ-NP-Z1-9]{25,34}|0x[0-9a-fA-F]{40}|T[1-9A-HJ-NP-Za-km-z]{33}|(?:EQ|UQ)[A-Za-z0-9_-]{46})(?![\w-])",
+    "wallets": r"\b(?:bc1[a-z0-9]{20,80}|[13][a-km-zA-HJ-NP-Z1-9]{25,34}|0x[0-9a-fA-F]{40}|T[1-9A-HJ-NP-Za-km-z]{33}|ltc1[a-z0-9]{20,80}|r[1-9A-HJ-NP-Za-km-z]{27,34}|(?:EQ|UQ)[A-Za-z0-9_-]{46})(?![\w-])",
     "emails": r"(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,5}\b",
     "phones": r"(?<![\w/])\+?\d[\d ().-]{8,16}\d(?!\w)",
+    "addresses": clues.STREET.pattern,
     "ibans": r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b",
 }
 
@@ -381,7 +383,12 @@ def analyse(messages, case, phone_tz=""):
         read_hours(theirs, case, phone_tz, out)
     else:
         out["signals"].append({"level": "info", "text": "This chat has no dates, so their active hours and how fast things moved can't be checked"})
+    my_tz = zone(case.get("my_timezone")) or system_zone()[0]
+    home = zone(case.get("their_timezone")) or zone(home_zone(case.get("location", "")))
+    extra, out["told"], out["weather"] = clues.read_chat(messages, them, case, home, my_tz, stamp)
+    out["signals"] += extra
     read_words(theirs, messages[0]["at"], out)
+    out["signals"].sort(key=lambda s: {"bad": 0, "warn": 1}.get(s["level"], 2))
     return out, [m for _, m in theirs]
 
 

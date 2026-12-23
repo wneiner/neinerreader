@@ -426,10 +426,10 @@ const DATA = /*__CATFISH_DATA__*/null;
 
   // ---------- checklist. auto() returns {text, card} when the checks spotted this item.
   const CHECKS = [
-    { id: "photo_other", w: 2, text: "A photo of theirs appears elsewhere under a different name", auto: () => (images.some((im) => state.photos[im.file] === "match") && { text: "You marked a photo as found under another name", card: "photos-card" }) || (hasTag(images, "elsewhere") && { text: "Google found a photo on other pages. Look whose name is with it", card: "photos-card" }) },
+    { id: "photo_other", w: 2, text: "A photo of theirs appears elsewhere under a different name", auto: () => (images.some((im) => state.photos[im.file] === "match") && { text: "You marked a photo as found under another name", card: "photos-card" }) || (cross.some((c) => c.tag === "faces" && c.level === "warn") && { text: "Their photos don't seem to show one person", card: "photos-card" }) || (hasTag(images, "elsewhere") && { text: "Google found a photo on other pages. Look whose name is with it", card: "photos-card" }) },
     { id: "photo_stock", w: 2, text: "A photo of theirs is a stock, model or AI-generated image", auto: () => (images.some((im) => state.photos[im.file] === "stock") && { text: "You marked a photo as stock or AI", card: "photos-card" }) || (hasTag(images, "stock") && { text: "Google found a photo on a stock photo site", card: "photos-card" }) || (aiFlagged.length && { text: plural(aiFlagged.length, "photo") + (aiFlagged.length === 1 ? " carries" : " carry") + " an AI label", card: "photos-card" }) || (aiWarn.length && { text: plural(aiWarn.length, "photo") + (aiWarn.length === 1 ? " has" : " have") + " weaker signs of AI", card: "photos-card" }) },
     { id: "linked", w: 2, text: "The same photo, phone, email or handle shows up in another case", auto: () => linked.length && { text: "Matches " + plural(linked.length, "other case"), card: "linked-card" } },
-    { id: "bio", w: 2, text: "A major part of their story doesn't hold up (name, job, location, age)", auto: () => (nameIssues.length && { text: "A different name turned up in the checks", card: cross.some((c) => c.tag === "name") ? "cross-card" : "contact-card" }) || (placeIssues.length && { text: "Several findings point to another country", card: "cross-card" }) || (storyMiss.length && { text: "No record found for the registration they would need", card: "story-card" }) },
+    { id: "bio", w: 2, text: "A major part of their story doesn't hold up (name, job, location, age)", auto: () => (nameIssues.length && { text: "A different name turned up in the checks", card: cross.some((c) => c.tag === "name") ? "cross-card" : "contact-card" }) || (placeIssues.length && { text: "Several findings point to another country", card: "cross-card" }) || (chat && hasTag([chat], "story") && { text: "Things they said about themselves don't fit together", card: "chat-card" }) || (chat && hasTag([chat], "weather") && { text: "The weather they described wasn't there", card: "chat-card" }) || (storyMiss.length && { text: "No record found for the registration they would need", card: "story-card" }) },
     { id: "video", w: 2, text: "They avoid or keep cancelling a live video call", auto: () => pat("novideo") && { text: plural(pat("novideo").count, "message") + " in the chat " + (pat("novideo").count === 1 ? "matches" : "match") + " excuses about video or calls", card: "chat-card" } },
     { id: "money", w: 3, text: "They asked for money, gift cards, crypto or a login code, or pitched an investment", auto: () => (pat("money") && { text: plural(pat("money").count, "message") + (pat("money").count === 1 ? " matches" : " match") + " money requests", card: "chat-card" }) || (pat("investment") && { text: "Messages match an investment pitch", card: "chat-card" }) || (pat("codes") && { text: "They asked for a login or verification code", card: "chat-card" }) || ((wallets.length || ibans.length) && { text: "They gave you a wallet or bank account", card: "sent-card" }) },
     { id: "sent", w: 2, text: "A link, account or document they sent is reported, brand new or fails checks", auto: () => (hasLevel(sentAll, "bad") && { text: "See the red items", card: "sent-card" }) || (hasTag(sentAll, "edited") && { text: "A document shows signs of editing", card: "sent-card" }) },
@@ -439,6 +439,7 @@ const DATA = /*__CATFISH_DATA__*/null;
     { id: "reports", w: 1, text: "Their phone, email, username, link or photos appear in scam reports", auto: () => reportHits && { text: "A reputation list or regulator list has an entry", card: hasTag(sentAll, "reports") ? "sent-card" : "contact-card" } },
     { id: "handles", w: 1, text: "Their username belongs to accounts with other identities or places", auto: () => (D.profiles || []).some((p) => (p.signals || []).some((s) => s.tag === "famous")) && { text: "It is a well-known person's account", card: "accounts-card" } },
     { id: "abroad", w: 1, text: "They claim a job overseas (oil rig, military, doctor abroad, ship)", auto: () => (story && (story.kinds || []).some((k) => ["military", "oil", "sea"].includes(k)) && { text: "The job they gave is one scammers often claim", card: "story-card" }) || (pat("persona") && { text: "Mentioned in the chat", card: "chat-card" }) },
+    { id: "script", w: 1, text: "Their messages look copied, or meant for somebody else", auto: () => chat && hasTag([chat], "script") && { text: "See the notes on the conversation", card: "chat-card" } },
     { id: "lovebomb", w: 1, text: "Intense affection very early, talk of fate or marriage", auto: () => pat("lovebomb") && pat("lovebomb").first_day && pat("lovebomb").first_day <= 7 && { text: "Declarations of love by day " + pat("lovebomb").first_day, card: "chat-card" } },
     { id: "live_ok", w: -2, text: "You had a live video call and they matched their photos" },
     { id: "aligned", w: -1, text: "Several independent details check out (name, job, mutual friends)" },
@@ -645,6 +646,8 @@ const DATA = /*__CATFISH_DATA__*/null;
       if (web.length) body.append(el("details", { class: "more" }, el("summary", { text: "Web pages with this photo (" + (web.length + (im.web.more || 0)) + ")" }), im.web.guess ? el("p", { class: "hint xs", style: "margin:4px 0", text: "Google's guess at what it shows: " + im.web.guess }) : null,
         el("ul", { class: "why", style: "margin-top:6px" }, web.map((p) => el("li", null, extLink(p.url, p.title || hostOf(p.url)), el("div", { class: "hint xs", text: hostOf(p.url) + (p.whole ? "" : ", part of the photo or a changed copy") }))))));
 
+      if (im.text) body.append(el("details", { class: "more" }, el("summary", { text: "Text in the picture" }), el("p", { class: "hint", style: "margin:4px 0;white-space:pre-wrap", text: im.text })));
+
       if (im.ai && im.ai.length) {
         const model = im.ai.find((s) => s.model_pct != null);
         const det = el("details", { class: "more" + (im.ai_level === "info" ? " no-print" : ""), open: im.ai_level !== "info" }, el("summary", { text: "AI-generated check" }));
@@ -780,11 +783,17 @@ const DATA = /*__CATFISH_DATA__*/null;
     const profiles = D.profiles || [];
     const pw = (D.wayback || []).filter((w) => C.profile_url && w.url === C.profile_url);
     if (!profiles.length && !pw.length) return;
-    $("accounts").append(el("div", { class: "sub-title", text: "Profile details" }), el("div", { class: "items" },
-      profiles.map((p) => el("div", { class: "item " + levelOf(p.signals) },
+    // The ones that matter most come first, and the rest are folded away.
+    const tied = new Set((D.identity || {}).tied || []), grouped = new Set(((D.identity || {}).groups || []).flatMap((g) => g.accounts.map((a) => a.label)));
+    const weight = (p) => { const l = p.platform + " @" + p.handle; return (tied.has(l) ? 8 : 0) + (LEVEL_RANK[levelOf(p.signals) || "info"] || 0) * 2 + (grouped.has(l) ? 2 : 0) + (p.name ? 1 : 0); };
+    const ranked = profiles.map((p, i) => [p, i]).sort((a, b) => weight(b[0]) - weight(a[0]) || a[1] - b[1]).map(([p]) => p);
+    const card = (p) => el("div", { class: "item " + levelOf(p.signals) },
         el("div", { class: "head" }, el("span", { class: "title" }, p.platform + " · ", extLink(p.url, "@" + p.handle)),
           p.image && images.some((im) => im.file === p.image) ? el("a", { class: "badge info no-print", href: "#photo-" + encodeURIComponent(p.image), "data-tip": "Its profile picture was saved to the photos above, so you can search it too", text: "Photo saved ↑" }) : null),
-        factList(p.facts), signalList(p.signals, "margin-top:8px"))),
+        factList(p.facts), signalList(p.signals, "margin-top:8px"));
+    const rest = ranked.length > 8 ? ranked.splice(6) : [];
+    $("accounts").append(el("div", { class: "sub-title", text: "Profile details" }), el("div", { class: "items" }, ranked.map(card),
+      rest.length ? el("details", { class: "more" }, el("summary", { text: "Show " + plural(rest.length, "more profile") + " (" + rest.slice(0, 3).map((p) => p.platform).join(", ") + (rest.length > 3 ? "…" : "") + ")" }), el("div", { class: "items", style: "margin-top:12px" }, rest.map(card))) : null,
       pw.map((w) => el("div", { class: "item" }, el("div", { class: "head" }, el("span", { class: "title", text: "Dating profile history" })),
         el("p", { class: "detail", text: w.first ? "First saved by the Wayback Machine on " + fmtDay(w.first) + " (" + w.age + ")." : "The Wayback Machine has never saved this profile. That is normal for app profiles." }),
         w.link ? pills([{ label: "Open the oldest copy", url: w.link }]) : null))),
@@ -896,12 +905,22 @@ const DATA = /*__CATFISH_DATA__*/null;
       const cmd = (C[field] ? D.command + "-" + field : D.command) + " --" + field + " " + shellQuote(value);
       return el("button", { type: "button", class: "sm no-print", "data-tip": cmd, onclick: () => copy(cmd, "the command. Paste it in your terminal"), text: "Check it" });
     };
-    const kinds = [["links", "Links"], ["wallets", "Crypto wallets"], ["emails", "Email addresses"], ["phones", "Phone numbers"], ["ibans", "Bank accounts"]].filter(([k]) => (found[k] || []).length);
+    const kinds = [["links", "Links"], ["wallets", "Crypto wallets"], ["emails", "Email addresses"], ["phones", "Phone numbers"], ["ibans", "Bank accounts"], ["addresses", "Street addresses"]].filter(([k]) => (found[k] || []).length);
     if (kinds.length) {
       box.append(el("div", { class: "sub-title", text: "Things they wrote in the chat" }),
         el("p", { class: "hint no-print", style: "margin:0 0 8px" }, "Links and wallets are checked automatically under ", el("a", { href: "#sent-card", text: "what they sent" }), IN_APP ? ". Use 'Check it' to look up an email or number." : ". 'Check it' copies the command that looks up an email or number."),
         el("dl", { class: "kv" }, kinds.flatMap(([k, label]) => [el("dt", { text: label }), el("dd", null, found[k].map((x) => el("div", { class: "mono" }, x.value, " ", copyBtn(x.value, label.toLowerCase()), checkBtn(k, x.value), el("span", { class: "hint xs", text: x.at ? "  " + fmtDay(x.at) : "" }))), (chat.found_more || {})[k] ? el("div", { class: "hint", text: "and " + chat.found_more[k] + " more in the chat" }) : null)])));
     }
+    const told = chat.told || [];
+    if (told.length) {
+      box.append(el("div", { class: "sub-title", text: "What they said about themselves" }),
+        el("p", { class: "hint", style: "margin:0 0 8px", text: "Read these next to each other. Stories that were made up tend to change." }),
+        el("dl", { class: "kv told" }, told.flatMap((t) => [el("dt", { text: t.label }), el("dd", null, t.quotes.map((q) => el("div", null, "“" + q.text + "”", el("span", { class: "hint xs", text: q.at ? "  " + fmtDay(q.at) : "  message " + q.n }))), t.more ? el("div", { class: "hint xs", text: "and " + t.more + " more" }) : null)])));
+    }
+    const sky = (D.weather && D.weather.rows) || [];
+    if (sky.length) box.append(el("details", { class: "more", style: "margin-top:12px", open: sky.some((r) => !r.fits) }, el("summary", { text: "What they said about the weather, and what it was (" + sky.length + ")" }),
+      el("div", { class: "table-wrap", style: "margin-top:8px" }, el("table", { "aria-label": "Weather" }, el("thead", null, el("tr", null, ["Day", "They wrote", "Where they say they live"].map((h) => el("th", { scope: "col", text: h })))),
+        el("tbody", null, sky.map((r) => el("tr", null, el("td", { text: fmtDay(r.at) }), el("td", { text: "“" + r.text + "”" }), el("td", null, badge(r.fits ? "good" : "warn", r.fits ? "Fits" : "Doesn't fit"), " " + r.was))))))));
     if (chat.scripts.length) {
       box.append(el("div", { class: "sub-title no-print", text: "Search for reused scripts" }),
         el("p", { class: "hint no-print", style: "margin:0 0 8px", text: "Scammers copy and paste. One of these sentences turning up word for word on a scam-report site is strong evidence the text is a reused script." }),
@@ -914,7 +933,7 @@ const DATA = /*__CATFISH_DATA__*/null;
     const lvl = levelOf(o.signals);
     return el("div", { class: "item " + (lvl === "info" ? "" : lvl) },
       el("div", { class: "head" }, el("span", { class: "title mono" }, title, copyWhat ? copyBtn(title.replace(/\s+/g, copyWhat === "account number" ? "" : " "), copyWhat) : null,
-        o.source === "chat" ? badge("info", "From the chat", "They wrote this in the chat, so it was checked automatically") : null), tag ? badge("info", tag) : null),
+        o.source === "chat" ? badge("info", "From the chat", "They wrote this in the chat, so it was checked automatically") : o.source === "photo" ? badge("info", "From a photo", "It was in a QR code or in writing on a picture they sent") : null), tag ? badge("info", tag) : null),
       extra || null, factList(o.facts || o.fields), signalList(o.signals, "margin:8px 0"), pills(o.links));
   }
   function renderSent() {

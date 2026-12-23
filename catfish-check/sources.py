@@ -69,7 +69,8 @@ def meta(html, prop):
 
 PLACEHOLDER = re.compile(r"default|noavatar|no_avatar|missing\.png|placeholder|fef49e7fa7e1997310d705b2a6158ff8dc1cdfeb|initials", re.I)   # pictures a site hands to everyone
 ALPHABET = {"Bluesky": r"[a-z0-9.-]{3,60}", "Mastodon": r"[a-z0-9_]{1,30}", "X": r"[a-z0-9_]{1,15}", "Duolingo": r"[a-z0-9_.-]{3,30}", "Keybase": r"[a-z0-9_]{2,16}",
-            "Lichess": r"[a-z0-9_-]{2,30}", "Chess.com": r"[a-z0-9_-]{3,25}", "Docker Hub": r"[a-z0-9]{4,30}", "TikTok": r"[a-z0-9_.]{2,24}", "SoundCloud": r"[a-z0-9_-]{3,40}"}
+            "Lichess": r"[a-z0-9_-]{2,30}", "Chess.com": r"[a-z0-9_-]{3,25}", "Docker Hub": r"[a-z0-9]{4,30}", "TikTok": r"[a-z0-9_.]{2,24}", "Twitch": r"[a-z0-9_]{3,25}", "PayPal.Me": r"[a-z0-9]{1,20}", "Pinterest": r"[a-z0-9_]{3,30}", "Calendly": r"[a-z0-9_-]{2,60}", "Dailymotion": r"[a-z0-9_.-]{3,40}", "Freelancer": r"[a-z][a-z0-9]{2,15}",
+            "Trello": r"[a-z0-9_]{3,40}", "SoundCloud": r"[a-z0-9_-]{3,40}"}
 
 
 def got(url, **kw):
@@ -297,7 +298,146 @@ def reddit_archive(u):
                 facts=[("Last active", E.iso_day(day(last))), ("Posts and comments", (m.get("num_posts") or 0) + (m.get("num_comments") or 0)), ("Karma", m.get("total_karma"))])
 
 
-PROFILES = (("Bluesky", bluesky), ("Mastodon", mastodon), ("Keybase", keybase), ("Duolingo", duolingo), ("X", x_twitter), ("Steam", steam), ("Chess.com", chess_com), ("Lichess", lichess),
+def born_with(object_id):
+    """When an account was made, from an ID of the kind that starts with the time it was handed out."""
+    return day(int(object_id[:8], 16)) if re.fullmatch("[0-9a-f]{24}", str(object_id or "")) else None
+
+
+def freelancer(u):
+    d = got(f"https://www.freelancer.com/api/users/0.1/users?usernames%5B%5D={urllib.parse.quote(u)}&compact=true&avatar=true&display_info=true&country_details=true")
+    who = next(iter((((d or {}).get("result") or {}).get("users") or {}).values()), None)
+    if not who:
+        return None
+    where, clock = who.get("location") or {}, who.get("timezone") or {}
+    country = where.get("country") or {}
+    return dict(url="https://www.freelancer.com/u/" + u, name=who.get("public_name") if " " in str(who.get("public_name") or "") else "", created=day(who.get("registration_date")),
+                place=", ".join(x for x in (where.get("city"), country.get("name")) if x), country=str(country.get("code") or "").upper(), zone=clock.get("timezone"),
+                image="https:" + who["avatar_large_cdn"] if str(who.get("avatar_large_cdn") or "").startswith("//") and "unknown" not in who["avatar_large_cdn"] else "", facts=[("Uses the site to", {"freelancer": "find work", "employer": "hire people"}.get(who.get("role")))])
+
+
+def calendly(u):
+    d = got("https://calendly.com/api/booking/profiles/" + urllib.parse.quote(u.lower()))
+    return d and dict(url="https://calendly.com/" + u.lower(), name=d.get("name"), bio="" if str(d.get("description")).startswith("Welcome to my") else d.get("description"), image=d.get("avatar_url"), zone=d.get("timezone"),
+                      facts=[("Set to time zone", d.get("timezone"))])
+
+
+def hackerrank(u):
+    d = (got(f"https://www.hackerrank.com/rest/contests/master/hackers/{urllib.parse.quote(u)}/profile") or {}).get("model")
+    return d and dict(url="https://www.hackerrank.com/profile/" + u, name=d.get("name") or " ".join(x for x in (d.get("personal_first_name"), d.get("personal_last_name")) if x), created=E.parse_date(d.get("created_at")),
+                      place=d.get("country"), bio=d.get("short_bio"), image=d.get("avatar"), links=[d.get(k) for k in ("website", "linkedin_url", "github_url")], facts=[("School", d.get("school")), ("Company", d.get("company"))])
+
+
+def mixcloud(u):
+    d = got(f"https://api.mixcloud.com/{urllib.parse.quote(u)}/")
+    return d and dict(url=d.get("url"), name=d.get("name"), created=E.parse_date(d.get("created_time")), place=", ".join(x for x in (d.get("city"), d.get("country")) if x), bio=d.get("biog"),
+                      image=(d.get("pictures") or {}).get("large"), facts=[("Followers", d.get("follower_count"))])
+
+
+def dailymotion(u):
+    d = got(f"https://api.dailymotion.com/user/{urllib.parse.quote(u)}?fields=id,username,screenname,description,avatar_720_url,country,created_time,url")
+    return d and dict(url=d.get("url"), name=d.get("screenname"), created=day(d.get("created_time")), country=str(d.get("country") or "").upper(), bio=d.get("description"), image=d.get("avatar_720_url"))
+
+
+def wattpad(u):
+    status, d, _ = E.look("https://www.wattpad.com/api/v3/users/" + urllib.parse.quote(u), also=(400,))
+    if status == 400 and "not found" in str((d or {}).get("message", "")).lower():
+        return None
+    E.answered(status, 200)
+    return dict(url="https://www.wattpad.com/user/" + u, name=d.get("name"), created=E.parse_date(d.get("createDate")), place=d.get("location"), bio=d.get("description"), image=d.get("avatar"), links=[d.get("website")],
+                facts=[("Followers", d.get("numFollowers"))])
+
+
+def minds(u):
+    d = got("https://www.minds.com/api/v1/channel/" + urllib.parse.quote(u))
+    c = d.get("channel")
+    if not c:
+        if "NotFound" in str(d.get("type")):
+            return None
+        raise RuntimeError("the service didn't give an answer")
+    return dict(url="https://www.minds.com/" + u, name=c.get("name"), created=day(c.get("time_created")), place=c.get("city"), bio=c.get("briefdescription"), links=[c.get("website")] + [p.get("value") for p in c.get("social_profiles") or [] if isinstance(p, dict)])
+
+
+def etoro(u):
+    d = got("https://www.etoro.com/api/logininfo/v1.1/users/" + urllib.parse.quote(u))
+    return d and dict(url="https://www.etoro.com/people/" + u.lower(), name=" ".join(x for x in (d.get("firstName"), d.get("lastName")) if x) if d.get("allowDisplayFullName") else "", bio=d.get("aboutMe"), facts=[("Language", d.get("languageIsoCode"))])
+
+
+def vivino(u):
+    d = got("https://api.vivino.com/users/" + urllib.parse.quote(u))
+    if not d:
+        return None
+    at = d.get("address") or {}
+    return dict(url="https://www.vivino.com/users/" + u, name=d.get("alias"), place=", ".join(x for x in (at.get("city"), at.get("state")) if x), country=str(at.get("country") or "").upper(), bio=d.get("bio"), links=[d.get("website")])
+
+
+def speedrun(u):
+    d = got("https://www.speedrun.com/api/v1/users?lookup=" + urllib.parse.quote(u))
+    r = next((x for x in (d or {}).get("data") or [] if isinstance(x, dict)), None)
+    if not r:
+        return None
+    where = r.get("location") or {}
+    best = where.get("region") or where.get("country") or {}
+    return dict(url=r.get("weblink"), created=E.parse_date(r.get("signup")), place=(best.get("names") or {}).get("international"), country=str((where.get("country") or {}).get("code") or "")[:2].upper(),
+                links=[(r.get(k) or {}).get("uri") for k in ("twitch", "youtube", "twitter")])
+
+
+def trello(u):
+    d = got("https://api.trello.com/1/members/" + urllib.parse.quote(u))
+    return d and dict(url=d.get("url"), name=d.get("fullName"), created=born_with(d.get("id")), bio=d.get("bio"), image=d["avatarUrl"] + "/170.png" if d.get("avatarUrl") else "")
+
+
+def substack(u):
+    d = got(f"https://substack.com/api/v1/user/{urllib.parse.quote(u.lower())}/public_profile")
+    return d and dict(url="https://substack.com/@" + u.lower(), name=d.get("name"), created=E.parse_date(d.get("profile_set_up_at")), bio=d.get("bio"), image=d.get("photo_url"), links=[x.get("value") or x.get("url") for x in d.get("userLinks") or [] if isinstance(x, dict)])
+
+
+def hugging_face(u):
+    d = got(f"https://huggingface.co/api/users/{urllib.parse.quote(u)}/overview")
+    return d and dict(url="https://huggingface.co/" + u, name=d.get("fullname"), created=born_with(d.get("_id")) or E.parse_date(d.get("createdAt")), bio=d.get("details"), image=d.get("avatarUrl"))
+
+
+def twitch(u):
+    text = (got(f"https://decapi.me/twitch/creation/{urllib.parse.quote(u)}?format=Y-m-d", as_json=False) or "").strip()
+    if text.startswith("User not found"):
+        return None
+    made = written_day(text, "%Y-%m-%d")
+    if not made:
+        raise RuntimeError("the answer couldn't be read")
+    pic = (got("https://decapi.me/twitch/avatar/" + urllib.parse.quote(u), as_json=False) or "").strip()
+    return dict(url="https://www.twitch.tv/" + u, created=made, image=pic if pic.startswith("https://") else "")
+
+
+def inaturalist(u):
+    d = got("https://api.inaturalist.org/v1/users/autocomplete?per_page=5&q=" + urllib.parse.quote(u))
+    r = next((x for x in (d or {}).get("results") or [] if str(x.get("login", "")).lower() == u.lower()), None)
+    return r and dict(url="https://www.inaturalist.org/people/" + u, name=r.get("name"), created=E.parse_date(r.get("created_at")), image=r.get("icon_url"), facts=[("Sightings", r.get("observations_count"))])
+
+
+def pinterest(u):
+    def pick(html):
+        return json.dumps([meta(html, "og:title"), meta(html, "og:description"), meta(html, "og:image"), "User not found" in html])
+    title, about, pic, nobody = json.loads(got(f"https://www.pinterest.com/{urllib.parse.quote(u.lower())}/", as_json=False, pick=pick) or '["", "", "", true]')
+    if not re.search(rf"\({re.escape(u)}\)", title, re.I):
+        if nobody:
+            return None
+        raise RuntimeError("the page came without the profile in it")
+    return dict(url=f"https://www.pinterest.com/{u.lower()}/", name=title.split(" (")[0], bio=re.sub(r"^.*? \| ", "", about), image=pic)
+
+
+def paypal_me(u):
+    """The name on a PayPal.Me page. PayPal shows it to everyone, so people can see whom they are about to pay."""
+    title = got("https://www.paypal.com/paypalme/" + urllib.parse.quote(u), as_json=False, pick=lambda h: meta(h, "og:title"))
+    m = re.match(r"Pay (.{2,60}) using PayPal", title or "")
+    if not m:
+        if "your very own" in (title or "") or title is None:
+            return None
+        raise RuntimeError("the page came without a name in it")
+    return dict(url="https://paypal.me/" + u, name=m.group(1))
+
+
+PROFILES = (("Freelancer", freelancer), ("Calendly", calendly), ("HackerRank", hackerrank), ("Mixcloud", mixcloud), ("Dailymotion", dailymotion), ("Wattpad", wattpad), ("Minds", minds), ("eToro", etoro), ("Vivino", vivino),
+            ("Speedrun", speedrun), ("Trello", trello), ("Substack", substack), ("Hugging Face", hugging_face), ("Twitch", twitch), ("iNaturalist", inaturalist), ("Pinterest", pinterest), ("PayPal.Me", paypal_me),
+            ("Bluesky", bluesky), ("Mastodon", mastodon), ("Keybase", keybase), ("Duolingo", duolingo), ("X", x_twitter), ("Steam", steam), ("Chess.com", chess_com), ("Lichess", lichess),
             ("Docker Hub", docker_hub), ("Hacker News", hacker_news), ("dev.to", dev_to), ("Codeforces", codeforces), ("Gravatar name", gravatar_name), ("TikTok", tiktok), ("YouTube", youtube),
             ("SoundCloud", soundcloud), ("Linktree", linktree), ("about.me", about_me), ("Reddit archive", reddit_archive))
 
@@ -511,7 +651,7 @@ SCAM_LISTS = (   # run by volunteers. Each has mistakes, so one alone is a cauti
     ("PhishDestroy", "phishdestroy/destroylist/main/list.txt"), ("Jarelllama", "jarelllama/Scam-Blocklist/main/lists/wildcard_domains/scams.txt"),
     ("Global Anti-Scam Org", "elliotwutingfeng/GlobalAntiScamOrg-blocklist/main/global-anti-scam-org-scam-urls.txt"), ("DurableNapkin", "durablenapkin/scamblocklist/master/hosts.txt"),
     ("Crypto Scam Feed", "spmedia/Crypto-Scam-and-Crypto-Phishing-Threat-Intel-Feed/main/detected_urls.txt"), ("Spam404", "Spam404/lists/master/main-blacklist.txt"),
-    ("Polkadot", "polkadot-js/phishing/master/all.json"), ("CryptoScamDB", "CryptoScamDB/blacklist/master/data/urls.yaml"))
+    ("OpenPhish", "openphish/public_feed/refs/heads/main/feed.txt"), ("Polkadot", "polkadot-js/phishing/master/all.json"), ("CryptoScamDB", "CryptoScamDB/blacklist/master/data/urls.yaml"))
 OFAC = "0xB10C/ofac-sanctioned-digital-currency-addresses/lists/sanctioned_addresses_"
 OTHER_LISTS = {"throwaway-numbers.json": "iP1SMS/disposable-phone-numbers/master/number-list.json", "wallets-scamsniffer.json": "scamsniffer/scam-database/main/blacklist/address.json",
                "wallets-mew.json": "MyEtherWallet/ethereum-lists/master/src/addresses/addresses-darklist.json", "tor.txt": "SecOps-Institute/Tor-IP-Addresses/master/tor-exit-nodes.lst",
@@ -537,7 +677,7 @@ def kept(name, path, tidy=None):
     fresh = os.path.isfile(file) and datetime.now().timestamp() - os.path.getmtime(file) < LIST_DAYS * 86400
     if not fresh:
         try:
-            body = E.fetch_list(RAW + path)
+            body = E.fetch_list(path if path.startswith("https://") else RAW + path)
             os.makedirs(folder, mode=0o700, exist_ok=True)
             E.write_atomic(file, tidy(body) if tidy else body.decode("utf-8", "replace"))
         except Exception:
@@ -561,7 +701,7 @@ def tidy_domains(body):
         rows = data if isinstance(data, list) else data.get("blacklist") or data.get("deny") or []
     else:
         rows = [re.sub(r"^(?:- name: |0\.0\.0\.0\s+|127\.0\.0\.1\s+|\*\.)", "", line.strip()) for line in text.splitlines() if line.strip() and line[0] not in "#![ "]
-    found = {str(r).strip().lower().removeprefix("www.") for r in rows}
+    found = {re.sub(r"^https?://|[/?#:].*$", "", str(r).strip().lower()).removeprefix("www.") for r in rows}
     found = {r for r in found if re.fullmatch(r"[a-z0-9_-]+(\.[a-z0-9_-]+)+", r)}
     if len(found) < 100:
         raise RuntimeError("the list has a new layout, so it wasn't used")
@@ -630,14 +770,19 @@ GOPLUS = {"phishing_activities": "phishing", "cybercrime": "cybercrime", "money_
 
 def wallet_jobs(w):
     """Extra checks for one crypto address. Adds to it in place."""
+    import traces
     addr, chain = w["address"], w["chain"]
     jobs = [("Sanctioned wallets", lambda: sanctioned(w))]
     if chain.startswith("Ethereum"):
-        jobs += [("Scam wallet lists", lambda: listed_wallet(w)), ("GoPlus", lambda: goplus(w, "1")), ("Blockscout", lambda: blockscout(w)), ("Web3 profile", lambda: web3_name(w))]
+        jobs += [("Frozen by Tether", lambda: traces.frozen(w)), ("Where the money went", lambda: traces.eth_flow(w)), ("Scam wallet lists", lambda: listed_wallet(w)), ("GoPlus", lambda: goplus(w, "1")), ("Blockscout", lambda: blockscout(w)), ("Web3 profile", lambda: web3_name(w))]
     elif chain == "Tron":
-        jobs.append(("GoPlus", lambda: goplus(w, "tron")))
+        jobs += [("GoPlus", lambda: goplus(w, "tron")), ("Frozen by Tether", lambda: traces.frozen(w)), ("Where the money went", lambda: traces.tron_flow(w))]
+    elif chain == "Bitcoin":
+        jobs.append(("Where the money went", lambda: traces.btc_owner(w)))
     elif chain == "TON":
         jobs = [("TON wallet", lambda: ton(w))]
+    elif chain in ("Litecoin", "XRP", "Solana"):
+        jobs = [(f"{chain} wallet", lambda: {"Litecoin": traces.litecoin, "XRP": traces.ripple, "Solana": traces.solana}[chain](w))]
     return [(f"{n} {addr[:8]}", fn) for n, fn in jobs]
 
 

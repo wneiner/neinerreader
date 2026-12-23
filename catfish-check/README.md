@@ -17,9 +17,13 @@ contact the person. Use it on profiles that are talking to you, not to track peo
 | Check | How | Cost |
 |---|---|---|
 | Username footprint | Sherlock, WhatsMyName and Maigret, several handles per case, optional spelling variants | Free |
-| Profile details | Age, name, place, bio and picture from 21 sites, such as X, TikTok, YouTube, Bluesky, Steam, GitHub, Reddit, Telegram and Linktree | Free |
+| Profile details | Age, name, place, bio and picture from 38 sites, such as X, TikTok, YouTube, Pinterest, Steam, Trello, Freelancer, PayPal.Me and Telegram | Free |
 | How it all connects | Works out which accounts belong together and why, and lists new usernames, emails, numbers and sites they lead to | Free, offline |
+| Posting hours | Which time zone an account seems to live in, from the hours it posts (Bluesky, Mastodon, Lichess, Chess.com, GitHub) | Free |
 | Photo metadata | ExifTool (camera, dates, GPS, editing software) | Free |
+| Where a photo file came from | Names and marks left by Facebook, stock sites, AI tools, screenshots; phones that didn't exist yet; the camera's time zone; many different cameras | Free, offline |
+| Writing in photos | QR codes, watermarks, @usernames, links and numbers in the pictures (Tesseract, ZBar) | Free, offline |
+| Faces | Whether their photos show one person, and whether a profile picture shows the same one, with `--faces`. Nobody is looked up by their face | Free, offline, opt-in |
 | AI-generated photos | IPTC/C2PA markers, generator names, Stable Diffusion settings, StyleGAN sizes; optional local detector model | Free |
 | Mirrored copies | Flipped version of every photo, since scammers mirror stolen pictures | Free |
 | Reverse image search | Google Lens, Bing, Yandex, TinEye buttons per photo | Free, one click each |
@@ -30,16 +34,21 @@ contact the person. Use it on profiles that are talking to you, not to track peo
 | Cross-case matching | Same photo (even resized, re-saved or mirrored), phone, email, handle, profile URL, wallet, bank account or link | Free |
 | Evidence | SHA-256 of every image and result file | Free |
 | Their job | NPI Registry (doctors, nurses), FINRA BrokerCheck (brokers), ORCID and OpenAlex (academics), New York lawyers, licence registers of six states; links for military, pilots, lawyers, engineers, companies, ships | Free |
-| Their employer | Company registers of New York, Texas, Colorado and Connecticut, and the international one (GLEIF) | Free |
-| Links they send | Short-link expansion, IP-logger detection, domain age, hosting country, urlscan.io, regulator scam lists (DFPI, CFTC, SEC), ten volunteer scam lists, Cloudflare's safety filter, first security certificate. The link is never opened | Free |
-| Crypto wallets | Chain, activity, total received, collection-wallet pattern, US sanctions list, scam-wallet lists, GoPlus, names and accounts tied to it | Free |
-| Bank accounts | IBAN checksum and country | Free, offline |
+| Their employer | Company registers of New York, Texas, Colorado, Connecticut, Norway, Finland, Czechia and France, and the international one (GLEIF) | Free |
+| Links they send | Short-link expansion, IP-logger detection, domain age, hosting country, urlscan.io, regulator scam lists (DFPI, CFTC, SEC), official lists from Poland, Singapore and Hong Kong, fake banks and couriers (Artists Against 419), real US banks (FDIC), eleven volunteer scam lists, copies of the same site, Cloudflare's safety filter, first security certificate. The link is never opened | Free |
+| Invite and app links | What is behind Discord, Telegram and WhatsApp invites, App Store and Google Play apps, TestFlight and PayPal.Me links | Free |
+| Crypto wallets | Where the money went next and which exchange can name the owner, wallets frozen by Tether, activity, total received, collection-wallet pattern, US sanctions list, scam-wallet lists, GoPlus, names and accounts tied to it | Free |
+| Bank accounts | IBAN checksum, country and bank, and whether it is one that opens accounts online in minutes | Free |
+| Their name | How many Americans share it, and whether someone well known has it | Free |
+| An address they gave | Whether it exists, and whether it is a home, a hotel or a parcel depot | Free |
+| Reports on Reddit | Posts on r/Scams that mention their number, email, username or wallet | Free |
 | Documents | Author, software and edit history of PDFs and images they send | Free, offline |
 | Passports / IDs | Check digits of the machine-readable lines, name and expiry | Free, offline |
 | Videos | Frames extracted and treated as photos | Free, offline |
 | Email extras | How long it has been in known data leaks, code published with it, Gravatar name, photo and accounts, throwaway providers, domain age, mail servers, Proton creation date, StopForumSpam | Free |
 | Email headers | Real sending server, IP location, Tor, VPN and hosting addresses, spoofing checks, sender's clock | Free |
-| Chat export | Scam patterns, active hours against their claimed time zone, reused-script search | Free, offline |
+| Chat export or screenshots | Scam patterns, active hours and "good morning"s against their claimed time zone, messages with template blanks or somebody else's name in them, pasted text, stories that change, reused-script search | Free, offline |
+| The weather they described | Compared with what it was where they say they live | Free |
 | Chat review by Claude | Tactics, contradictions, what counts in their favour, next steps | Opt-in, Anthropic API key |
 
 Without a key, reverse image search can't be automated short of scraping Google, so each photo gets
@@ -65,6 +74,7 @@ In an Ubuntu WSL terminal, from this folder:
 chmod +x catfish-check.sh
 ./catfish-check.sh setup              # core tools
 ./catfish-check.sh setup --with-ai    # optional: also the local AI detector (~1 GB)
+./catfish-check.sh setup --with-faces # optional: also the face comparison (~150 MB)
 ./catfish-check.sh twilio-setup       # optional: Twilio Lookup credentials
 ./catfish-check.sh doctor             # shows what's installed
 ```
@@ -144,9 +154,16 @@ Things they told you or sent you:
 - `--chat` takes a WhatsApp "Export chat" .txt or .zip, a Telegram `result.json`, an Instagram or
   Facebook `message_1.json` (from "Download your information"), or plain
   `2026-01-31 21:04 Name: text` lines. Hinge, Tinder and Bumble have no export, so copy or type the
-  chat into a text file with each message starting with `Me:` or their name and a colon. Without
+  chat into a text file with each message starting with `Me:` or their name and a colon, or use `--chat-image`. Without
   dates it can still check the wording, but not their active hours. If it can't tell which person in the chat is them, it asks
   rather than guesses: answer with `--chat-them NAME` (or `--chat-me NAME`).
+- `--chat-image` takes screenshots of the chat, or a folder of them, oldest first. They're read on your computer: what
+  starts at the left edge is theirs, what is set in is yours, and messages shown on two screenshots are counted once. Look through
+  the text it made (the path is printed) and correct it, because it does misread words. Screenshots have no usable dates, so
+  the checks of hours and days need an export.
+- `--address` checks a street address they gave you. One they wrote in the chat is found automatically.
+- `--faces` compares the faces in the photos. It keeps only how alike two pictures are, no face data. Age, sunglasses,
+  filters and poor light fool it, and it makes more mistakes with some people's faces than with others.
 - Links and wallets they wrote in the chat are found and checked automatically. Emails and phone
   numbers get a "Check it" button that copies the command to look them up.
 - Their active hours are compared with where they say they live, so `--location "Houston, TX"` is enough.
@@ -202,6 +219,7 @@ one stays), so adding one photo takes seconds. Each run also cross-checks the ca
   name are put together, with the reasons. The same username alone never joins two accounts. A group that uses a photo
   they sent you is marked. Under it are new leads: other usernames, emails, numbers and sites those profiles
   point to, each with a "Check it" button.
+- **What they said about themselves**: their age, family, work and home in their own words, next to each other with dates.
 - **Timeline**: when accounts, sites and wallets were created against when you started talking.
 - **Photos**: original and mirrored side by side, EXIF, warnings, an AI-generated check, search
   buttons, and a result picker. Marking a photo "found under a different name" ticks that item on
@@ -241,8 +259,14 @@ storage between local files. Firefox may not, so scores can show "Not scored" th
 - **Joining accounts** needs a reason you can check yourself: a link, a shared link, the same picture, the same bio
   (20 characters or more), or the same first and last name.
 - **The volunteer scam lists** all have mistakes, so a site on one of them is a caution and only two or more
-  count as serious. They are downloaded once a week (about 30 MB) and searched on your computer, so nobody is told which site
+  count as serious. They are downloaded once a week (about 35 MB) and searched on your computer, so nobody is told which site
   you looked up.
+- **One username is one source.** Fifteen accounts called @peter that give another name are one finding, not fifteen, and
+  only a note, because many people share a username like that. It becomes serious when something else agrees, like the
+  email or the phone.
+- **Where the money went**: the last 200 dollar-coin transfers of a Tron wallet, the last 50 of an Ethereum one and the last
+  25 of a Bitcoin one. When the money reached an exchange, that exchange knows who owns the account, and the police can ask it.
+- **Posting hours** need 40 posts on 7 or more days. An account with no quiet hours says nothing.
 - **Photo matching** uses a 256-bit difference hash of each photo and its mirror image, so
   resized, recompressed and flipped copies still match. Different photos of similar poses don't.
 - **AI markers** are strong when present (an IPTC `trainedAlgorithmicMedia` tag, a generator
@@ -273,9 +297,12 @@ storage between local files. Firefox may not, so scores can show "Not scored" th
   always to blame.
 - **The company behind a number** is the one its block was first given to. Numbers move between companies, so this is only a hint
   that a number may be an app number.
+- **Weather**: only snow, or two or more days that don't fit, count. The day before and after are compared too.
+- **"Copies" of a site** share its exact page title. A company with many addresses can look the same.
+- **Writing in photos**: small, slanted or faint text is often missed.
 - **Data leaks**: only how many and when. Which sites leaked an address can reveal private things about someone, so
   that isn't shown or kept.
-- **X, Reddit and Wikidata** turn away many lookups. The page then says they couldn't be checked.
+- **X, Reddit, Wikipedia and Wikidata** turn away many lookups. The page then says they couldn't be checked.
 - **Profile pictures found online** are saved into the case as
   `found-*` so they join reverse search and cross-case matching.
 
@@ -311,7 +338,7 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 python3 -m unittest discover -s tests
 ```
 
-204 tests cover the offline logic directly, every online service through canned responses in
+254 tests cover the offline logic directly, every online service through canned responses in
 `tests/mock_services.py`, how accounts are joined, and regression cases for false positives (innocent chat messages,
 accented names, foreign phone numbers, common job titles). They don't prove the live services still answer in that format.
 
@@ -375,7 +402,8 @@ They can hold chats, photos and passport details, so delete them when you're don
 
 What leaves your computer: names, usernames, jobs, employers, emails, phone numbers, links and wallet addresses go to the services
 in [SOURCES.md](SOURCES.md). For a photo with a location in it, the position goes to OpenStreetMap, rounded to
-about a kilometre. The photos, chat and documents themselves stay here unless you use `--image-search` (photos to
+about a kilometre. For weather they described, the town they gave and the dates go to Open-Meteo. An address they gave goes to the US Census
+Bureau and OpenStreetMap. The photos, chat and documents themselves stay here unless you use `--image-search` (photos to
 Google) or `--llm` (chat to Anthropic).
 
 Ticks and notes live in your browser, not in the case. Use "Erase my ticks and notes" on the

@@ -89,8 +89,9 @@ def reasons(ties):
     return [f"{', '.join(list(who)[:-1])} and {list(who)[-1]} {what}" for what, who in shared.items()] + list(dict.fromkeys(links))
 
 
-def connect(case, enrich, images, same_picture):
-    """Groups of accounts that belong together, new leads, and what stands out. same_picture(a, b) compares two image records."""
+def connect(case, enrich, images, same_picture, same_face=(), written=None):
+    """Groups of accounts that belong together, new leads, and what stands out. same_picture(a, b) compares two image records.
+    same_face holds the pairs of files whose faces look alike, written what was read in each photo."""
     e = enrich or {}
     people = [p for p in e.get("profiles") or [] if isinstance(p, dict) and p.get("platform") not in ("Well-known people",)]
     pics = {im["file"]: im for im in images}
@@ -128,6 +129,8 @@ def connect(case, enrich, images, same_picture):
                 why.append(f"{a['label']} and {b['label']} both link to " + (shared[0][1] if shared[0][0] == "web" else f"{shared[0][0]} @{shared[0][1]}"))
             if a["pic"] and b["pic"] and same_picture(a["pic"], b["pic"]):
                 why.append(("use the same picture", a["label"], b["label"]))
+            elif a["pic"] and b["pic"] and frozenset((a["pic"]["file"], b["pic"]["file"])) in same_face:
+                why.append(("seem to show the same person in different pictures", a["label"], b["label"]))
             if len(a["bio"]) >= 20 and a["bio"] == b["bio"]:
                 why.append(("describe themselves in the same words", a["label"], b["label"]))
             if full_name(a["name"]) and full_name(a["name"]) == full_name(b["name"]):
@@ -142,7 +145,8 @@ def connect(case, enrich, images, same_picture):
     out, theirs = [], set()
     for members in sorted(groups.values(), key=len, reverse=True):
         mine = [nodes[i] for i in members]
-        photo = next((f"{n['label']} uses a photo they sent you" for n in mine if n["pic"] and any(same_picture(n["pic"], s) for s in sent)), "")
+        photo = next((f"{n['label']} uses a photo they sent you" for n in mine if n["pic"] and any(same_picture(n["pic"], s) for s in sent)), "") or \
+            next((f"The person in the picture of {n['label']} looks like the one in the photos they sent you" for n in mine if n["pic"] and any(frozenset((n["pic"]["file"], s["file"])) in same_face for s in sent)), "")
         if photo:
             theirs |= set(members)
         if len(members) < 2:
@@ -164,6 +168,12 @@ def connect(case, enrich, images, same_picture):
                 value = value.lower() if kind == "email" else "+" + re.sub(r"\D", "", value)
                 if value not in ((case.get("email") or "").lower(), re.sub(r"[^\d+]", "", case.get("phone") or "")):
                     leads.setdefault((kind, value), {"kind": kind, "value": value, "site": "", "from": [], "sure": False})["from"].append(label(p))
+    for file, r in (written or {}).items():   # a watermark or a number in a photo
+        for kind, key in (("username", "handles"), ("email", "emails"), ("phone", "phones")):
+            for value in r.get(key) or [] if isinstance(r.get(key), list) else []:
+                value = str(value).lower() if kind != "phone" else ("+" if str(value).strip().startswith("+") else "") + re.sub(r"\D", "", str(value))
+                if value not in known and value not in ((case.get("email") or "").lower(), re.sub(r"[^\d+]", "", case.get("phone") or "")):
+                    leads.setdefault((kind, value), {"kind": kind, "value": value, "site": "", "from": [], "sure": False})["from"].append(f"written on {file}")
     rank = {"phone": 0, "email": 1, "username": 2, "website": 3}
     found = sorted(leads.values(), key=lambda x: (rank[x["kind"]], -len(x["from"]), x["value"]))
     for x in found:
@@ -182,5 +192,5 @@ def connect(case, enrich, images, same_picture):
             signals.append({"level": "warn", "tag": "owner", "text": f"{other[1]} is tied to the photos they sent you, goes by {mine[other[1]]} and has existed since {other[0][:4]}. Either they gave you a different name, or the photos are somebody else's"})
         elif old and (datetime.now(timezone.utc) - datetime.fromisoformat(old[0]).replace(tzinfo=timezone.utc)).days > 3 * 365:
             signals.append({"level": "info", "text": f"{old[1]} is tied to the photos they sent you and has existed since {old[0][:4]}, which counts in their favour"})
-    return {"groups": out[:6], "leads": found[:20], "more_leads": max(0, len(found) - 20), "signals": signals,
+    return {"tied": sorted({nodes[i]["label"] for i in theirs}), "groups": out[:6], "leads": found[:20], "more_leads": max(0, len(found) - 20), "signals": signals,
             "mentions": sorted({f"{s}:{n}" for node in nodes for s, n in node["to"]})[:200]}

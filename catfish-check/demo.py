@@ -36,15 +36,20 @@ STORY = [
     (1, 8, "M", "Good morning my queen, I never felt this way about anyone before in my whole life and I thank God every day"),
     (1, 16, "J", "That's sweet, but we only started talking yesterday :)"),
     (1, 17, "M", "When you know, you know. I love you already and I want to marry you one day"),
+    (2, 12, "M", "I am 45 years old, a widower, and my daughter is my whole world"),
     (3, 10, "M", "This app is not good on the rig. Text me on WhatsApp so we can talk properly"),
     (4, 16, "J", "Could we do a quick video call tonight?"),
     (4, 17, "M", "My camera is broken on the rig and the network here is very bad, we are not allowed video calls for security reasons"),
+    (5, 20, "M", "It's snowing here today, very cold on the rig"),
     (6, 9, "M", "Please don't tell your family about us yet, people get jealous and I want to surprise them"),
     (8, 11, "M", "My dear I have an emergency, the customs office is holding my equipment and I need to pay a clearance fee"),
     (8, 16, "J", "Oh no. Can't your company sort that out?"),
     (8, 17, "M", "My bank account is frozen while I am offshore. I need you to send $2,000 by gift cards today, I will pay you back double when I land"),
+    (9, 10, "M", "Good morning Susan, I dreamed of you all night"),
+    (9, 11, "J", "Who is Susan?"),
     (9, 16, "J", "I'm not comfortable with that"),
     (9, 17, "M", "I thought you loved me. If you trusted me you would help"),
+    (11, 13, "M", "I'm 52, I don't have children, only you matter to me"),
     (12, 10, "M", "My mentor showed me a trading platform with guaranteed profit, you should invest too: https://bit.ly/3xyz"),
     (13, 11, "M", "Just send the first deposit in USDT to this wallet address TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE and I will guide you"),
     (15, 9, "M", "You will get a text now, send me the 6 digit code so I can verify your account"),
@@ -153,6 +158,8 @@ def build_mark(home):
         "web": {sha256(os.path.join(d, "images", "mark_rig.jpg")): {"guess": "offshore worker", "more": 0, "pages": [
             {"url": "https://sailing-club.example/members/peter-lindqvist", "title": "Peter Lindqvist, Malmo Sailing Club", "whole": True},
             {"url": "https://scam-warnings.example/thread/8812", "title": "Same photos used by \"James Carter\" on Tinder", "whole": True}]}},
+        "read": {sha256(os.path.join(d, "images", "mark_beach.jpg")): {"handles": ["peter.lindqvist.sail"], "qr": [], "mark": "", "text": ""}},
+        "people": {"faces": {"mark_rig.jpg": 1, "mark_beach.jpg": 1, "mark_office.png": 1}, "pairs": [["mark_beach.jpg", "mark_office.png", 0.79], ["mark_beach.jpg", "mark_rig.jpg", 0.38], ["mark_office.png", "mark_rig.jpg", 0.77]]},
         "checks": [{"name": "Photo places 1", "status": "ok"}, {"name": "Photo places 2", "status": "ok"}, {"name": "Image search mark_rig.jpg", "status": "ok"}]})
     run_log(d, [("sherlock", 74, "2 handle(s), 0 failed"), ("maigret", 212, "1 handle(s), 0 failed"), ("holehe", 38, "exit 0"), ("twilio", 1, "line type and caller name")])
     return d
@@ -198,6 +205,8 @@ def services(case_id):
     with open(os.path.join(ART, "mark_rig.jpg"), "rb") as f:
         photo = f.read()
     picture = (200, photo, {"Content-Type": "image/jpeg"})
+    week = [(START + timedelta(days=n)).date().isoformat() for n in range(20)]
+    weather = {"time": week, "temperature_2m_min": [17.0] * 20, "temperature_2m_max": [26.0] * 20, "precipitation_sum": [0.0] * 20, "snowfall_sum": [0.0] * 20}
     return {
         "https://www.gravatar.com/avatar/": picture, "https://avatars.githubusercontent.com/": picture, "https://cdn4.telesco.pe/": picture,
         "https://www.gravatar.com/": (200, {"entry": [{"displayName": "Peter L.", "currentLocation": "Malmo, Sweden", "accounts": []}]}, {}),
@@ -211,6 +220,7 @@ def services(case_id):
         "https://linktr.ee/markw_rig99": (200, '<script id="__NEXT_DATA__" type="application/json">' + json.dumps({"props": {"pageProps": {
             "account": {"pageTitle": "Mark W", "createdAt": int((datetime.now() - timedelta(days=26)).timestamp() * 1000), "timezone": "Europe/Stockholm"},
             "links": [{"url": "https://www.quantum-fx-pro.com/register"}, {"url": "https://t.me/markw_rig99"}], "socialLinks": []}}}) + "</script>", {}),
+        "https://archive-api.open-meteo.com/": (200, {"daily": weather}, {}),
         "https://www.usacallerlookup.com/": (200, {"complaints": {"total": 7, "first_seen": ago(300)[:10], "last_seen": ago(12)[:10], "top_subjects": [{"subject": "Impersonation"}]}}, {}),
         "list:MetaMask/": {"blacklist": [f"fake-wallet-{i}.example" for i in range(200)] + ["quantum-fx-pro.com"]},
         "list:phishdestroy/": "\n".join([f"known-scam-{i}.example" for i in range(200)] + ["quantum-fx-pro.com"]),

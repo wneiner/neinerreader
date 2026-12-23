@@ -45,10 +45,11 @@ is_wsl() { grep -qi microsoft /proc/version 2>/dev/null; }
 # Tool versions whose output format the parsers were checked against.
 PINNED_TOOLS="sherlock-project==0.16.2 maigret==0.6.7 holehe==1.61 socialscan==2.0.1"
 PINNED_ANTHROPIC="anthropic==2.24.0"
+PINNED_FACES="dlib-bin==20.0.1.post1 face_recognition_models==0.3.0 numpy>=2.2,<3"
 
 RUN_FLAGS="--case --username --variants --email --phone --region --name --location --platform --profile-url --images
---image-url --occupation --employer --their-timezone --my-timezone --link --wallet --iban --document --mrz --video
---email-headers --chat --chat-them --chat-me --llm --offline --email-probe --twilio --image-search --ai-model --quick --refresh --remove --no-open"
+--image-url --occupation --employer --address --their-timezone --my-timezone --link --wallet --iban --document --mrz --video
+--email-headers --chat --chat-image --chat-them --chat-me --llm --offline --email-probe --twilio --image-search --faces --ai-model --quick --refresh --remove --no-open"
 
 usage() {
   sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
@@ -77,6 +78,7 @@ Who they say they are
   --location "L"       where they say they live ("Houston, TX" or "Paris, France")
   --occupation "JOB"   job they claim (doctor, pilot, army, oil rig engineer, broker...)
   --employer "CO"      company or organisation they say they work for
+  --address "A"        street address they gave you, to see whether it exists and what is there
   --platform P         where you met (Hinge, Tinder, Instagram...)
   --profile-url URL    public profile link
   --their-timezone TZ  their time zone, as an IANA name (America/Chicago)
@@ -95,6 +97,8 @@ What they sent you
   --chat FILE          exported chat (WhatsApp .txt or .zip, Telegram result.json,
                        Instagram or Facebook message_1.json), or a text file you typed or
                        pasted, with each message starting with "Me:" or their name and a colon
+  --chat-image PATH    screenshot of the chat, or a folder of them, for apps with no export
+                       (repeatable; read on this computer, oldest first)
   --chat-them NAME     their name as it appears in the chat export
   --chat-me NAME       your name as it appears in the chat export
   --my-timezone TZ     time zone of the device that exported the chat (default: this computer's)
@@ -108,6 +112,8 @@ What they sent you
 Extra checks
   --twilio             real line type and caller name for the phone (about 2 cents; needs twilio-setup)
   --email-probe        which sites the email is registered on (Holehe; password-reset checks disabled)
+  --faces              compare the faces in the photos with each other and with the profile
+                       pictures found, on this computer (needs setup --with-faces)
   --image-search       find other web pages with their photos (sends the photos to Google; needs
                        GOOGLE_VISION_KEY; the first 1,000 a month are free)
   --ai-model           local AI-image detector (needs setup --with-ai)
@@ -130,13 +136,16 @@ EOF
 # ---------------------------------------------------------------- setup
 
 cmd_setup() {
-  local with_ai=0
-  case "${1:-}" in
-    -h|--help|help) echo "$SELF setup [--with-ai]   installs the tools (needs sudo). --with-ai adds the AI image detector (about 1 GB)."; return ;;
-    --with-ai) with_ai=1 ;;
-    "") ;;
-    *) die "unknown option for setup: $1 (try: $SELF setup --help)" ;;
-  esac
+  local with_ai=0 with_faces=0 opt
+  for opt in "$@"; do
+    case "$opt" in
+      -h|--help|help) echo "$SELF setup [--with-ai] [--with-faces]   installs the tools (needs sudo). --with-ai adds the AI image detector (about 1 GB), --with-faces the face comparison (about 150 MB)."; return ;;
+      --with-ai) with_ai=1 ;;
+      --with-faces) with_faces=1 ;;
+      "") ;;
+      *) die "unknown option for setup: $opt (try: $SELF setup --help)" ;;
+    esac
+  done
 
   info "Installing system packages (needs sudo)"
   have apt-get || die "setup needs a Debian or Ubuntu system (apt-get wasn't found)"
@@ -145,7 +154,7 @@ cmd_setup() {
   sudo -v || die "setup needs your Linux password to install packages"
   sudo apt-get update -qq >>"$log" 2>&1 || { tail -n 5 "$log" >&2; die "couldn't refresh the package list. Check your internet connection, then run setup again (full log: $log)"; }
   sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 python3-venv python3-pip pipx \
-    libimage-exiftool-perl jq ca-certificates curl ffmpeg tzdata >>"$log" 2>&1 || { tail -n 5 "$log" >&2; die "installing packages failed (full log: $log)"; }
+    libimage-exiftool-perl jq ca-certificates curl ffmpeg tzdata tesseract-ocr zbar-tools >>"$log" 2>&1 || { tail -n 5 "$log" >&2; die "installing packages failed (full log: $log)"; }
   if is_wsl && ! have wslview; then
     sudo apt-get install -y -qq wslu >/dev/null 2>&1 || warn "wslu not installed; will fall back to explorer.exe"
   fi
@@ -184,6 +193,12 @@ cmd_setup() {
       || warn "AI detector install failed; --ai-model will be skipped"
   fi
 
+  if (( with_faces )); then
+    info "Installing the face comparison for --faces (about 150 MB)"
+    # shellcheck disable=SC2086
+    "$VENV/bin/pip" install -q $PINNED_FACES && ok "face comparison" || warn "face comparison install failed; --faces will be skipped"
+  fi
+
   echo
   cmd_doctor
   echo
@@ -193,10 +208,12 @@ cmd_setup() {
   echo "    $SELF"
 }
 
+has_faces() { [[ -x "$VENV/bin/python" ]] && "$VENV/bin/python" -c "import dlib, numpy, importlib.util as u; raise SystemExit(u.find_spec('face_recognition_models') is None)" 2>/dev/null; }
+
 cmd_doctor() {
   info "Tool check"
   local t
-  for t in sherlock maigret holehe socialscan exiftool ffmpeg jq curl python3; do
+  for t in sherlock maigret holehe socialscan exiftool ffmpeg tesseract zbarimg jq curl python3; do
     if ! have "$t"; then warn "$t missing (run setup)"
     elif [[ " sherlock maigret holehe socialscan " == *" $t "* ]] && ! runs "$t"; then warn "$t is installed but doesn't start (run setup again to repair it)"
     else ok "$t"; fi
@@ -209,6 +226,7 @@ cmd_doctor() {
   else
     warn "AI detector model not installed (optional: setup --with-ai)"
   fi
+  if has_faces; then ok "face comparison"; else warn "Face comparison not installed (optional: setup --with-faces)"; fi
   if load_twilio 2>/dev/null; then ok "Twilio credentials"; else warn "Twilio not configured (optional: twilio-setup)"; fi
   local k
   for k in ANTHROPIC_API_KEY GOOGLE_VISION_KEY BRAVE_KEY IPQS_KEY VT_API_KEY CHAINABUSE_KEY; do
@@ -567,8 +585,8 @@ cmd_wizard() {
 cmd_run() {
   local case_name="" email="" phone="" region="" name="" location="" platform=""
   local profile_url="" email_probe=0 quick=0 no_open=0 variants=0 twilio=0 image_search=0 ai_model=0 u="" refresh=0
-  local occupation="" employer="" their_tz="" my_tz="" mrz="" headers_file="" chat_file="" chat_them="" chat_me="" llm=0 offline=0
-  local -a images=() image_urls=() usernames=() links=() wallets=() ibans=() documents=() videos=() removals=() skipped=() done_steps=()
+  local occupation="" employer="" their_tz="" my_tz="" mrz="" address="" faces=0 headers_file="" chat_file="" chat_them="" chat_me="" llm=0 offline=0
+  local -a images=() chat_images=() image_urls=() usernames=() links=() wallets=() ibans=() documents=() videos=() removals=() skipped=() done_steps=()
 
   # A flag that takes a value must be followed by one.
   need() { [[ $# -ge 2 && -n "$2" && "$2" != --* ]] || die "$1 needs a value after it. See: $SELF run --help"; }
@@ -594,6 +612,7 @@ cmd_run() {
       --image-url) need "$@"; image_urls+=("$2"); shift 2 ;;
       --occupation) need "$@"; occupation="$2"; shift 2 ;;
       --employer) need "$@"; employer="$2"; shift 2 ;;
+      --address) need "$@"; address="$2"; shift 2 ;;
       --their-timezone) need "$@"; their_tz="$2"; shift 2 ;;
       --my-timezone) need "$@"; my_tz="$2"; shift 2 ;;
       --link) need "$@"; links+=("$2"); shift 2 ;;
@@ -604,6 +623,8 @@ cmd_run() {
       --mrz) need "$@"; mrz="$2"; shift 2 ;;
       --email-headers) need "$@"; headers_file="$2"; shift 2 ;;
       --chat) need "$@"; chat_file="$2"; shift 2 ;;
+      --chat-image) need "$@"; chat_images+=("$2"); shift 2 ;;
+      --faces) faces=1; shift ;;
       --chat-them) need "$@"; chat_them="$2"; shift 2 ;;
       --chat-me) need "$@"; chat_me="$2"; shift 2 ;;
       --llm) llm=1; shift ;;
@@ -684,7 +705,7 @@ cmd_run() {
   new="$(jq -n --arg id "$slug" --arg title "$case_name" --arg email "$email" \
     --arg phone "$phone" --arg region "$region" --arg name "$name" --arg location "$location" \
     --arg platform "$platform" --arg profile_url "$profile_url" --arg now "$(date -Is)" \
-    --arg occupation "$occupation" --arg employer "$employer" --arg their_timezone "$their_tz" --arg my_timezone "$my_tz" \
+    --arg occupation "$occupation" --arg employer "$employer" --arg address "$address" --arg their_timezone "$their_tz" --arg my_timezone "$my_tz" \
     --arg mrz "$mrz" --arg chat_them "$chat_them" --arg chat_me "$chat_me" \
     --argjson image_urls "$(json_array "${image_urls[@]+"${image_urls[@]}"}")" \
     --argjson usernames "$(json_array "${usernames[@]+"${usernames[@]}"}")" \
@@ -694,7 +715,7 @@ cmd_run() {
     --argjson ibans "$(json_array "${ibans[@]+"${ibans[@]}"}")" \
     '{id:$id,title:$title,email:$email,phone:$phone,region:$region,name:$name,location:$location,
       platform:$platform,profile_url:$profile_url,image_urls:$image_urls,usernames:$usernames,
-      variants:$variants,occupation:$occupation,employer:$employer,their_timezone:$their_timezone,
+      variants:$variants,occupation:$occupation,employer:$employer,address:$address,their_timezone:$their_timezone,
       my_timezone:$my_timezone,mrz:$mrz,chat_them:$chat_them,chat_me:$chat_me,links:$links,
       wallets:$wallets,ibans:$ibans,updated:$now}
      | with_entries(select(.value != "" and .value != []))')"
@@ -796,6 +817,33 @@ cmd_run() {
       fi
     else
       skipped+=("chat file not found: $chat_file")
+    fi
+  fi
+
+  # Chat screenshots are kept, and read again together, so more can be added later.
+  if (( ${#chat_images[@]} )); then
+    local -a shots=(); local n=0 screens="$CASE_DIR/input/screens"
+    mkdir -p "$screens"; n="$(find "$screens" -type f | wc -l)"
+    for src in "${chat_images[@]}"; do
+      p="$(to_linux_path "$src")"
+      if [[ -d "$p" ]]; then while IFS= read -r -d '' f; do shots+=("$f"); done < <(find "$p" -maxdepth 1 -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' \) -print0 | sort -z)
+      elif [[ -f "$p" ]]; then shots+=("$p"); else skipped+=("chat screenshot not found: $src"); fi
+    done
+    for p in "${shots[@]+"${shots[@]}"}"; do
+      find "$screens" -type f -exec cmp -s -- "$p" {} \; -print -quit | grep -q . && continue   # already here
+      printf -v f '%s/%04d.%s' "$screens" "$((++n))" "${p##*.}"
+      cp -- "$p" "$f" || skipped+=("chat screenshot couldn't be copied: $p")
+    done
+    if ! have tesseract; then skipped+=("chat screenshots (Tesseract isn't installed; run setup)")
+    elif compgen -G "$screens/*" >/dev/null; then
+      info "Reading the chat screenshots"
+      if "$PY" "$SCRIPT_DIR/screens.py" "$CASE_DIR/input/.new-chat" "$(jq -r '.name // "" | if . == "" then "Them" else . end' "$CASE_DIR/case.json")" "$screens"/*; then
+        rm -f "$CASE_DIR"/input/chat.*
+        mv "$CASE_DIR/input/.new-chat" "$CASE_DIR/input/chat.txt"
+        echo "  Check what was read, and correct it if needed: $CASE_DIR/input/chat.txt"
+      else
+        rm -f "$CASE_DIR/input/.new-chat"; skipped+=("no messages could be read from the chat screenshots")
+      fi
     fi
   fi
 
@@ -906,6 +954,12 @@ cmd_run() {
     fi
   fi
 
+  # QR codes, watermarks and writing in the pictures, so links in them are checked too.
+  if { have tesseract || have zbarimg; } && { (( have_images )) || compgen -G "$CASE_DIR/documents/*.*" >/dev/null; }; then
+    info "Reading what is written in the pictures"
+    "$PY" "$SCRIPT_DIR/photos.py" "$CASE_DIR" --read || skipped+=("reading the pictures failed")
+  fi
+
   # Chat first: links and wallets written in the chat are passed on to the checks below.
   if compgen -G "$CASE_DIR/input/chat.*" >/dev/null; then
     info "Reading the chat"
@@ -943,7 +997,7 @@ cmd_run() {
   fi
 
   # The town a photo was taken in, and other pages that use it (only when asked for).
-  if (( image_search )) || grep -q GPSPosition "$R/exif.json" 2>/dev/null || [[ -f "$R/photos.json" ]]; then
+  if (( image_search || faces )) || grep -q GPSPosition "$R/exif.json" 2>/dev/null || [[ -f "$R/photos.json" ]]; then
     if (( image_search )) && [[ -z "${GOOGLE_VISION_KEY:-}" ]]; then
       skipped+=("image search (set GOOGLE_VISION_KEY first; the README says how)"); log_run image-search skipped 0 "no key"; image_search=0
     elif (( image_search )); then
@@ -952,6 +1006,9 @@ cmd_run() {
     local -a photo_args=("$CASE_DIR")
     (( offline )) && photo_args+=(--offline)
     (( image_search )) && photo_args+=(--image-search)
+    if (( faces )); then
+      if has_faces; then info "Comparing the faces in the photos"; photo_args+=(--faces); else skipped+=("face comparison (install it with: $SELF setup --with-faces)"); fi
+    fi
     (( refresh )) && photo_args+=(--refresh)
     "$PY" "$SCRIPT_DIR/photos.py" "${photo_args[@]}" || skipped+=("photo places and image search failed")
   fi

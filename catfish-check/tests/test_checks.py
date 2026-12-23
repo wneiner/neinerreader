@@ -450,6 +450,27 @@ class CrossChecks(unittest.TestCase):
         self.assertEqual(dashboard.cross_checks({"name": "Mark Williams", "location": "Houston, TX"}, enr, None, None, []), [])
 
 
+class OneUsernameIsOneSource(unittest.TestCase):
+    def cross(self, handle, sites, **extra):
+        e = {"profiles": [{"platform": s, "handle": handle, "name": "Peter Lind", "place": "Lyon", "country": "FR"} for s in sites], **extra}
+        return dashboard.cross_checks({"name": "Mark Webb", "location": "Houston, TX"}, e, None, None, [])
+
+    def test_a_popular_username_accuses_nobody(self):
+        out = self.cross("peter", ["Steam", "Bluesky", "Lichess", "Trello", "Minds"])
+        self.assertEqual([(c["level"], c["tag"]) for c in out], [("info", "shared-name")])
+        self.assertIn("accounts called @peter (Bluesky, Lichess, Minds and 2 more)", out[0]["text"].replace("Accounts", "accounts"))
+
+    def test_an_unusual_one_is_a_caution(self):
+        self.assertEqual([(c["level"], c["tag"]) for c in self.cross("peter_rig99", ["Steam", "Bluesky"])], [("warn", "name")])
+        self.assertEqual(self.cross("peter_rig99", ["Steam"]), [])
+
+    def test_something_else_has_to_agree(self):
+        mail = {"names": [{"source": "Gravatar", "name": "Peter Lind"}], "places": [{"source": "Gravatar", "text": "Lyon", "country": "FR"}]}
+        out = self.cross("peter", ["Steam", "Bluesky", "Lichess"], email=mail)
+        self.assertEqual([(c["level"], c["tag"]) for c in out], [("bad", "name"), ("bad", "place")])
+        self.assertIn("2 separate sources", out[0]["text"])
+
+
 class Phone(unittest.TestCase):
     def setUp(self):
         try:

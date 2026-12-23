@@ -102,8 +102,8 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
         <div class="field"><label for="chat_text">Paste the messages</label>
           <textarea id="chat_text" name="chat_text" placeholder="Me: hey, how was work?&#10;Mark: Good morning my queen&#10;Mark: my camera is broken, no video calls"></textarea>
           <small id="chat-note">Start each message with Me: or their name.</small></div>
-        <div style="margin-top:12px"><label class="drop slim" data-kind="chat"><input class="sr" type="file" id="f-chat" accept=".txt,.json,.zip"><span><strong>Or add an exported chat</strong> <span class="hint">WhatsApp, Telegram, Instagram or Facebook</span></span></label>
-        <ul class="files" id="list-chat" aria-label="Chat file added"></ul></div>
+        <div style="margin-top:12px"><label class="drop slim" data-kind="chat"><input class="sr" type="file" id="f-chat" accept=".txt,.json,.zip,image/*" multiple><span><strong>Or add screenshots or an exported chat</strong> <span class="hint">Screenshots from Hinge, Tinder or Bumble, oldest first. Exports from WhatsApp, Telegram, Instagram or Facebook</span></span></label>
+        <ul class="files" id="list-chat" aria-label="Chat file added"></ul><ul class="files" id="list-screens" aria-label="Chat screenshots added"></ul></div>
         <label class="field" style="margin-top:12px"><span>Their name in the chat</span><input id="chat_them" name="chat_them" maxlength="80" placeholder="Only needed if it isn't clear who is who"></label>
       </section>
 
@@ -117,10 +117,11 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
       </section>
 
       <details class="card" id="more">
-        <summary>Things they sent you: links, crypto addresses, bank details, documents</summary>
+        <summary>Things they sent you: links, addresses, crypto, bank details, documents</summary>
         <div class="grid" style="margin-top:14px">
           <label class="field wide"><span>Links</span><input id="links" name="links" placeholder="https://bit.ly/3xyz"><small>Never opened. Only checked from the outside. Separate several with spaces.</small></label>
           <label class="field"><span>Crypto addresses</span><input id="wallets" name="wallets"></label>
+          <label class="field wide"><span>Street address they gave you</span><input id="address" name="address" maxlength="200" placeholder="12 Main Street, Houston, TX 77002"></label>
           <label class="field"><span>Bank account (IBAN)</span><input id="ibans" name="ibans" placeholder="GB82 WEST 1234 5698 7654 32"></label>
           <div class="wide"><label class="drop slim" data-kind="documents"><input class="sr" type="file" id="f-documents" accept=".pdf,image/*" multiple><span><strong>Add documents</strong> <span class="hint">PDFs or pictures of letters, IDs, contracts</span></span></label>
           <ul class="files" id="list-documents" aria-label="Documents added"></ul></div>
@@ -134,6 +135,7 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
         <ul class="plan" id="plan"></ul>
         <label class="opt" for="thorough"><input type="checkbox" id="thorough" checked><span>Search thoroughly<small id="thorough-note">About 9 minutes per username. Turn off for about 3.</small></span></label>
         <label class="opt" for="email_probe"><input type="checkbox" id="email_probe"><span>See which sites the email is used on<small>Skips anything that would send them a message.</small></span></label>
+        <label class="opt" for="faces"><input type="checkbox" id="faces"><span>Check if their photos show one person<small>Compares the faces on this computer. Nobody is looked up by their face.</small></span></label>
         <label class="opt" for="image_search"><input type="checkbox" id="image_search"><span>Look for their photos on other websites<small>Sends the photos to Google. The first 1,000 a month are free.</small></span></label>
         <label class="opt" for="twilio"><input type="checkbox" id="twilio"><span>Look up who the phone number is registered to<small>Uses your Twilio account, about 2 cents. Free if it was looked up before.</small></span></label>
         <div class="flag bad" id="error" role="alert" hidden style="margin:8px 0"><span></span></div>
@@ -165,7 +167,7 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
   const D = /*__CATFISH_DATA__*/null || { cases: [] };
   initTheme($("theme"));
   const batch = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
-  const files = { images: [], videos: [], chat: [], documents: [] };   // {name, saved, url, busy}
+  const files = { images: [], videos: [], chat: [], screens: [], documents: [] };   // {name, saved, url, busy}
   let uploading = 0;
   const words = (id) => $(id).value.split(id === "links" ? /\s+|,(?=\s|https?:)|,$/ : /[\s,]+/).filter(Boolean);   // a comma can be part of a link
   const post = async (path, body, raw) => {
@@ -192,9 +194,9 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
   async function add(where, list) {
     fail("");
     for (const file of list) {
-      const kind = where === "images" && /^video\//.test(file.type) ? "videos" : where;
+      const kind = where === "images" && /^video\//.test(file.type) ? "videos" : where === "chat" && /^image\//.test(file.type) ? "screens" : where;
       if (file.size > MAX_FILE || !file.size) { fail("\"" + file.name + "\" is " + (file.size ? "over 200 MB. Cut or shrink it first" : "empty")); continue; }
-      const f = { name: file.name || "pasted.png", busy: true, url: kind === "images" && /^image\//.test(file.type) ? URL.createObjectURL(file) : null };
+      const f = { name: file.name || "pasted.png", busy: true, url: (kind === "images" || kind === "screens") && /^image\//.test(file.type) ? URL.createObjectURL(file) : null };
       if (kind === "chat") files.chat = [];
       files[kind].push(f); uploading++; drawFiles(kind); plan();
       try { f.saved = (await post("/api/upload?batch=" + batch + "&kind=" + kind + "&name=" + encodeURIComponent(f.name), file, true)).name; }
@@ -214,10 +216,10 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
 
   // ---------- live summary
   function plan() {
-    const n = words("usernames").length, chat = $("chat_text").value.trim(), ph = files.images.length, vid = files.videos.length, sent = words("links").length + words("wallets").length + ($("ibans").value.trim() ? 1 : 0) + files.documents.length;
+    const n = words("usernames").length, chat = $("chat_text").value.trim(), ph = files.images.length, vid = files.videos.length, sent = words("links").length + words("wallets").length + ($("ibans").value.trim() ? 1 : 0) + ($("address").value.trim() ? 1 : 0) + files.documents.length;
     const rows = [
       [ph + vid, ph + vid ? [ph && plural(ph, "photo"), vid && plural(vid, "video")].filter(Boolean).join(" and ") + " for AI marks, edits, location and matches" : "Photos"],
-      [chat || files.chat.length, chat || files.chat.length ? "The chat for scam patterns and reused scripts" : "Chat"],
+      [chat || files.chat.length || files.screens.length, chat || files.chat.length || files.screens.length ? "The chat for scam patterns, reused scripts and stories that don't fit" : "Chat"],
       [n, n ? plural(n, "username") + " across hundreds of sites, and which accounts belong together" : "Usernames"],
       [$("phone").value.trim(), $("phone").value.trim() ? "Where the phone number is from, and complaints about it" : "Phone number"],
       [$("email").value.trim(), $("email").value.trim() ? "Age, reputation and known leaks of the email" : "Email address"],
@@ -225,7 +227,7 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
       [sent, sent ? plural(sent, "thing") + " they sent you" : "Links, crypto, documents"],
     ];
     $("plan").replaceChildren(...rows.map(([on, text]) => el("li", { class: on ? "on" : null }, el("span", null, text, on ? null : el("span", { class: "sr", text: " (not given)" })))));
-    $("thorough").parentNode.hidden = !n; $("email_probe").parentNode.hidden = !$("email").value.trim(); $("image_search").parentNode.hidden = !D.google || !ph; $("twilio").parentNode.hidden = !D.twilio || !$("phone").value.trim();
+    $("thorough").parentNode.hidden = !n; $("email_probe").parentNode.hidden = !$("email").value.trim(); $("image_search").parentNode.hidden = !D.google || !ph; $("faces").parentNode.hidden = !D.faces || !ph; $("twilio").parentNode.hidden = !D.twilio || !$("phone").value.trim();
     $("go").textContent = uploading ? "Adding files…" : "Start the check"; $("go").disabled = uploading > 0;
     const known = D.cases.find((c) => c.title.toLowerCase() === $("title").value.trim().toLowerCase() && $("title").value.trim());
     $("title-note").textContent = known ? "This adds to your check from " + fmtDay(known.updated) + ". Earlier results are kept." : "Use the name of an earlier check to add to it.";
@@ -243,9 +245,9 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
   $("form").addEventListener("submit", async (e) => {
     e.preventDefault(); fail("");
     if (uploading) return;
-    const body = { batch, quick: !$("thorough").checked, email_probe: $("email_probe").checked && !!$("email").value.trim(), image_search: !!D.google && $("image_search").checked && files.images.length > 0, twilio: !!D.twilio && $("twilio").checked && !!$("phone").value.trim(), files: Object.fromEntries(Object.entries(files).map(([k, v]) => [k, v.map((f) => f.saved)])) };
-    for (const id of ["title", "name", "platform", "location", "occupation", "phone", "email", "chat_text", "chat_them"]) body[id] = $(id).value.trim();
-    if (body.chat_text && files.chat.length) return fail("Use the pasted chat or the exported file, not both. Remove one of them.");
+    const body = { batch, quick: !$("thorough").checked, email_probe: $("email_probe").checked && !!$("email").value.trim(), faces: !!D.faces && $("faces").checked && files.images.length > 0, image_search: !!D.google && $("image_search").checked && files.images.length > 0, twilio: !!D.twilio && $("twilio").checked && !!$("phone").value.trim(), files: Object.fromEntries(Object.entries(files).map(([k, v]) => [k, v.map((f) => f.saved)])) };
+    for (const id of ["title", "name", "platform", "location", "occupation", "phone", "email", "address", "chat_text", "chat_them"]) body[id] = $(id).value.trim();
+    if (!!body.chat_text + !!files.chat.length + !!files.screens.length > 1) return fail("Give the chat in one way only: pasted, as a file, or as screenshots. Remove the others.");
     for (const id of ["usernames", "links", "wallets"]) body[id] = words(id);
     body.ibans = $("ibans").value.trim() ? [$("ibans").value.trim()] : [];
     $("go").disabled = true;
@@ -323,7 +325,7 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
   const want = new URLSearchParams(location.search), earlier = D.cases.find((c) => c.id === want.get("case"));
   if (earlier || want.get("title")) {
     typed = true; $("title").value = earlier ? earlier.title : want.get("title").slice(0, 80);
-    for (const id of ["email", "phone", "chat_them", "usernames", "links"]) if (want.get(id)) $(id).value = want.get(id);
+    for (const id of ["email", "phone", "chat_them", "usernames", "links", "address"]) if (want.get(id)) $(id).value = want.get(id);
     if (want.get("email_probe")) $("email_probe").checked = true;
     if (earlier) { $("h1").textContent = "Add to " + earlier.title; $("lead").textContent = "Fill in only what's new. Everything from before is kept."; }
     const box = ["f-images", "usernames", "email", "phone"].includes(want.get("at")) ? $(want.get("at")) : want.get("links") ? ($("more").open = true, $("links")) : want.get("chat_them") ? $("chat_them") : null;

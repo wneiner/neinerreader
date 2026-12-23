@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
-"""Things about the photos that need the internet: the town a photo was taken in, and other web pages that use it.
+"""A closer look at the photos: what is written in them, the town they were taken in, whether they show one person, and other web pages that use them.
 
-Usage: photos.py CASE_FOLDER [--offline] [--image-search] [--refresh]
+Usage: photos.py CASE_FOLDER --read
+       photos.py CASE_FOLDER [--offline] [--faces] [--image-search] [--refresh]
+
+--read finds QR codes, watermarks, usernames, links and numbers in the pictures and documents (ZBar and Tesseract, on this computer), so the other
+checks can use them. --faces compares the faces in the photos with each other and with the profile pictures found online (dlib, on this computer).
+Only how alike two pictures are is kept, no face data. It never looks anyone up by their face.
 
 Towns come from OpenStreetMap, which is sent the position rounded to about a kilometre, never the photo.
 --image-search sends the photos themselves to Google (Cloud Vision, web detection) and needs GOOGLE_VISION_KEY. The first 1,000 photos a month
@@ -9,13 +14,18 @@ are free. It runs only when asked for. Answers are kept in results/photos.json, 
 """
 
 import base64
+import importlib.util
 import io
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 import enrich
 import sources
@@ -26,6 +36,12 @@ try:
 except ImportError:
     Image = None
 
+FACES = {".jpg", ".jpeg", ".jfif", ".png", ".webp", ".bmp"}
+MAX_READ = 60        # pictures read per run
+MAX_FACES = 60
+SAME_FACE, OTHER_FACE = 0.48, 0.68   # distance between two faces. Under the first they look like one person, over the second like two. In between nobody can say
+WATERMARKS = re.compile(r"\b(shutterstock|getty ?images|istock(?:photo)?|alamy|depositphotos|dreamstime|123rf|adobe ?stock|freepik|vecteezy|bigstock)\b", re.I)
+HANDLE = re.compile(r"(?<![\w@.])@([A-Za-z0-9_](?:[A-Za-z0-9_.]{1,28}[A-Za-z0-9_]))(?![\w@])")
 MAX_PLACES = 20
 MAX_SEARCHES = 25    # photos sent per run
 PHOTO_TYPES = {".jpg", ".jpeg", ".jfif", ".png", ".webp", ".gif", ".bmp"}
@@ -69,6 +85,103 @@ def web_pages(path, key):
     return {"pages": pages[:20], "more": max(0, len(pages) - 20), "guess": str(next((g.get("label") for g in found.get("bestGuessLabels") or [] if isinstance(g, dict) and g.get("label")), ""))[:80]}
 
 
+def read_picture(path):
+    """What is written in a picture: {"qr": [...], "handles": [...], "links": [...], "emails": [...], "phones": [...], "wallets": [...], "mark": stock site, "text": ...}."""
+    import chat
+    import screens
+    out = {"qr": [], "handles": [], "links": [], "emails": [], "phones": [], "wallets": [], "mark": "", "text": ""}
+    if shutil.which("zbarimg"):
+        run = subprocess.run(["zbarimg", "-q", "--raw", "-Sdisable", "-Sqrcode.enable", path], capture_output=True, timeout=30)
+        out["qr"] = [x[:500] for x in run.stdout.decode("utf-8", "replace").splitlines() if x.strip()][:5]
+    if shutil.which("tesseract") and Image is not None:
+        with tempfile.TemporaryDirectory() as tmp:
+            seen = []
+            for flat in (False, True):   # dark letters, and pale ones laid over a picture
+                rows = {}
+                try:
+                    for key, *_, word in screens.words(screens.shrink(path, tmp, 1600, flat)[0], "11", 70, patience=10):
+                        rows.setdefault(key, []).append(word)
+                except subprocess.TimeoutExpired:
+                    break
+                seen.append("\n".join(" ".join(w) for w in rows.values()))
+        text = "\n".join(seen)
+        for kind in ("links", "emails", "phones", "wallets"):
+            hits = (h.rstrip(".,;:!?") for h in re.findall(chat.FOUND[kind], text, re.I if kind in ("links", "emails") else 0))
+            out[kind] = list(dict.fromkeys(h for h in hits if kind != "phones" or len(re.sub(r"\D", "", h)) >= 10))[:5]
+        out["handles"] = list(dict.fromkeys(h for h in HANDLE.findall(text) if not h.isdigit()))[:5]
+        mark = WATERMARKS.search(text)
+        out["mark"] = mark.group(1).title() if mark else ""
+        best = max(seen or [""], key=lambda t: len(re.findall(r"[A-Za-z']{3,}", t)))
+        out["text"] = " ".join(best.split())[:600] if len(re.findall(r"[A-Za-z']{3,}", best)) >= 6 else ""   # a few stray words in a landscape are nothing
+    return out
+
+
+def read_all(case_dir, kept):
+    """Reads every photo and pictured document once."""
+    files = {}
+    for sub in ("images", "documents"):
+        folder = os.path.join(case_dir, sub)
+        for f in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+            if os.path.splitext(f)[1].lower() in PHOTO_TYPES and not re.match(r"found-[a-z0-9]+-", f):
+                files.setdefault(sha256(os.path.join(folder, f)), os.path.join(folder, f))
+    kept = {k: v for k, v in kept.items() if k in files}
+    todo = [k for k in files if k not in kept][:MAX_READ]
+
+    def one(k):
+        try:
+            return k, read_picture(files[k])
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+            print(f"  ! {os.path.basename(files[k])}: {type(exc).__name__}", file=sys.stderr)
+            return k, None
+    with ThreadPoolExecutor(3) as pool:
+        kept.update((k, v) for k, v in pool.map(one, todo) if v)
+    if todo:
+        n = sum(1 for k in todo if (kept.get(k) or {}).get("qr"))
+        print(f"  Read {plural(len(todo), 'picture')}" + (f", {plural(n, 'QR code')} found" if n else ""))
+    return kept
+
+
+def face_vectors(path, tools):
+    """One list of 128 numbers per face that is large enough to compare, the largest face first."""
+    detect, shape, describe, np = tools
+    with Image.open(path) as im:
+        im = ImageOps.exif_transpose(im).convert("RGB")
+        im.thumbnail((900, 900))
+        pixels = np.array(im)
+    boxes = sorted((b for b in detect(pixels, 1) if b.width() >= 50), key=lambda b: -b.area())
+    return [np.array(describe.compute_face_descriptor(pixels, shape(pixels, b))) for b in boxes[:6]]
+
+
+def face_tools():
+    import dlib
+    import numpy as np
+    spec = importlib.util.find_spec("face_recognition_models")   # only its two files are needed, and importing it needs parts newer Pythons lack
+    if spec is None or not spec.submodule_search_locations:
+        raise ImportError("face_recognition_models")
+    folder = os.path.join(list(spec.submodule_search_locations)[0], "models")
+    return dlib.get_frontal_face_detector(), dlib.shape_predictor(os.path.join(folder, "shape_predictor_5_face_landmarks.dat")), \
+        dlib.face_recognition_model_v1(os.path.join(folder, "dlib_face_recognition_resnet_model_v1.dat")), np
+
+
+def compare_faces(vectors, distance):
+    """{"faces": {file: how many}, "pairs": [[file, file, distance]]}. With several faces in a picture, the closest pair counts."""
+    names = [f for f, v in vectors.items() if v]
+    pairs = [[a, b, round(min(float(distance(x, y)) for x in vectors[a] for y in vectors[b]), 2)] for i, a in enumerate(names) for b in names[i + 1:]]
+    return {"faces": {f: len(v) for f, v in vectors.items()}, "pairs": pairs}
+
+
+def faces(images_dir):
+    tools = face_tools()
+    vectors = {}
+    for f in sorted(os.listdir(images_dir), key=lambda f: (f.startswith("found-"), f))[:MAX_FACES]:
+        if os.path.splitext(f)[1].lower() in FACES:
+            try:
+                vectors[f] = face_vectors(os.path.join(images_dir, f), tools)
+            except (OSError, ValueError, Image.DecompressionBombError):
+                continue
+    return compare_faces(vectors, lambda x, y: tools[3].linalg.norm(x - y))
+
+
 def load(path, default):
     try:
         with open(path, encoding="utf-8") as f:
@@ -88,8 +201,13 @@ def main():
     enrich.OFFLINE = "--offline" in sys.argv
     out_path, images = os.path.join(case_dir, "results", "photos.json"), os.path.join(case_dir, "images")
     kept = load(out_path, {})
-    towns, web = {k: kept.get(k) if isinstance(kept.get(k), dict) else {} for k in ("towns", "web")}.values()
+    towns, web, read, people = {k: kept.get(k) if isinstance(kept.get(k), dict) else {} for k in ("towns", "web", "read", "people")}.values()
     enrich.CHECKS.clear()
+    if "--read" in sys.argv:
+        read = read_all(case_dir, read)
+        if read or os.path.exists(out_path):
+            write_atomic(out_path, json.dumps(dict(kept, read=read), indent=1))
+        return
 
     # Towns. OpenStreetMap asks for no more than one question a second.
     wanted = {spot(g) for e in load(os.path.join(case_dir, "results", "exif.json"), []) if isinstance(e, dict) for g in [parse_gps(e.get("GPSPosition"))] if g}
@@ -118,8 +236,14 @@ def main():
                 raise enrich.Offline("offline")
             web[ids[f]] = dict(web_pages(os.path.join(images, f), key), at=time.strftime("%Y-%m-%d"))
         enrich.run_parallel([(f"Image search {f}", lambda f=f: one(f)) for f in sorted(todo)[:MAX_SEARCHES]], workers=4)
-    if towns or web or enrich.CHECKS or os.path.exists(out_path):
-        write_atomic(out_path, json.dumps({"towns": towns, "web": web, "checks": list(enrich.CHECKS)}, indent=1))
+    if "--faces" in sys.argv and os.path.isdir(images):
+        try:
+            people = faces(images)
+            print(f"  Compared the faces in {plural(sum(1 for n in people['faces'].values() if n), 'picture')}")
+        except ImportError:
+            print("  ! Comparing faces needs an extra part. Install it with: ./catfish-check.sh setup --with-faces")
+    if towns or web or read or people or enrich.CHECKS or os.path.exists(out_path):
+        write_atomic(out_path, json.dumps({"towns": towns, "web": web, "read": read, "people": people, "checks": list(enrich.CHECKS)}, indent=1))
     bad = [c for c in enrich.CHECKS if c["status"] == "error"]
     if enrich.CHECKS:
         print(f"  {plural(len(enrich.CHECKS), 'photo lookup')}, {len(bad)} failed" + (": " + bad[0]["detail"].split(": ", 1)[-1] if bad else ""))

@@ -9,6 +9,7 @@ address: the key in it becomes a cookie that every request must carry, so other 
 
 import errno
 import glob
+import importlib.util
 import json
 import mimetypes
 import os
@@ -31,12 +32,12 @@ from problem_report import report
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAX_FILE = 200 << 20
 MAX_FORM = 12 << 20
-KINDS = ("images", "documents", "chat", "headers", "videos")
+KINDS = ("images", "documents", "chat", "screens", "headers", "videos")
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
-TEXT = {"name": "--name", "platform": "--platform", "location": "--location", "occupation": "--occupation", "employer": "--employer", "phone": "--phone",
+TEXT = {"name": "--name", "platform": "--platform", "location": "--location", "occupation": "--occupation", "employer": "--employer", "address": "--address", "phone": "--phone",
         "email": "--email", "profile_url": "--profile-url", "their_timezone": "--their-timezone", "chat_them": "--chat-them"}
 LISTS = {"usernames": "--username", "links": "--link", "wallets": "--wallet", "ibans": "--iban"}
-SWITCHES = {"variants": "--variants", "email_probe": "--email-probe", "quick": "--quick", "twilio": "--twilio", "image_search": "--image-search"}
+SWITCHES = {"variants": "--variants", "email_probe": "--email-probe", "quick": "--quick", "twilio": "--twilio", "image_search": "--image-search", "faces": "--faces"}
 
 
 def safe_name(name):
@@ -74,10 +75,10 @@ def build_args(form, folder):
         os.makedirs(os.path.join(folder, "chat"), exist_ok=True)
         with open(os.path.join(folder, "chat", "pasted.txt"), "w", encoding="utf-8") as f:
             f.write(pasted.rstrip() + "\n")
-    for kind, flag in (("images", "--images"), ("documents", "--document"), ("chat", "--chat"), ("headers", "--email-headers"), ("videos", "--video")):
+    for kind, flag in (("images", "--images"), ("documents", "--document"), ("chat", "--chat"), ("screens", "--chat-image"), ("headers", "--email-headers"), ("videos", "--video")):
         sub = os.path.join(folder, kind)
         files = sorted(os.listdir(sub)) if os.path.isdir(sub) else []
-        if kind == "images" and files:
+        if kind in ("images", "screens") and files:
             args += [flag, sub]
         elif kind in ("chat", "headers") and files:
             args += [flag, os.path.join(sub, files[-1])]
@@ -182,7 +183,7 @@ class App:
             html = html.replace(key, text)
         config = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "catfish-check", "twilio.env")
         paid = os.path.isfile(config) or bool(os.environ.get("TWILIO_ACCOUNT_SID") and os.environ.get("TWILIO_AUTH_TOKEN"))
-        data = {"twilio": paid, "google": bool(os.environ.get("GOOGLE_VISION_KEY")), "cases": self.cases(), "running": bool(self.job and self.job.ended is None), "overview": os.path.isfile(os.path.join(self.home, "overview.html"))}
+        data = {"twilio": paid, "google": bool(os.environ.get("GOOGLE_VISION_KEY")), "faces": all(importlib.util.find_spec(m) for m in ("dlib", "numpy", "face_recognition_models")), "cases": self.cases(), "running": bool(self.job and self.job.ended is None), "overview": os.path.isfile(os.path.join(self.home, "overview.html"))}
         return html.replace("/*__CATFISH_DATA__*/null", json.dumps(data).replace("<", "\\u003c")).encode()
 
 

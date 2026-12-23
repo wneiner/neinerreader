@@ -72,7 +72,28 @@ ACCOUNTS = {
     "about.me": {"https://about.me/": page('<meta property="og:title" content="Mark Webb on about.me"><script>{"location":"Leeds"}</script>')},
     "Reddit archive": {"https://arctic-shift.photon-reddit.com/": page({"data": [{"author": "MarkW", "_meta": {"earliest_comment_at": OLD, "last_comment_at": NOW, "num_comments": 4}}]})},
 }
-NO_DATE = {"Gravatar", "SoundCloud", "about.me"}   # these don't say when the account was made
+ACCOUNTS.update({
+    "Freelancer": {"https://www.freelancer.com/": page({"status": "success", "result": {"users": {"1": {"public_name": "Mark Webb", "registration_date": OLD, "location": {"city": "Leeds", "country": {"name": "United Kingdom", "code": "gb"}},
+                                                                                                     "timezone": {"timezone": "Europe/London"}, "avatar_large_cdn": "//cdn6.f-cdn.com/img/unknown.png", "role": "employer"}}}})},
+    "Calendly": {"https://calendly.com/": page({"name": "Mark Webb", "timezone": "Europe/London", "description": "Welcome to my Calendly scheduling page."})},
+    "HackerRank": {"https://www.hackerrank.com/": page({"model": {"username": "markw", "name": "Mark Webb", "country": "United Kingdom", "created_at": "2012-06-29T18:46:51.000Z"}})},
+    "Mixcloud": {"https://api.mixcloud.com/": page({"url": "https://www.mixcloud.com/markw/", "name": "Mark Webb", "created_time": "2009-03-10T20:16:15Z", "city": "Leeds", "country": "United Kingdom"})},
+    "Dailymotion": {"https://api.dailymotion.com/": page({"screenname": "Mark Webb", "country": "GB", "created_time": OLD, "url": "https://www.dailymotion.com/markw"})},
+    "Wattpad": {"https://www.wattpad.com/": page({"name": "Mark Webb", "createDate": "2016-07-04T15:59:21Z", "location": "Leeds"})},
+    "Minds": {"https://www.minds.com/": page({"status": "success", "channel": {"name": "Mark Webb", "time_created": str(OLD), "city": "Leeds", "social_profiles": [{"key": "twitter", "value": "https://twitter.com/mw"}]}})},
+    "eToro": {"https://www.etoro.com/": page({"firstName": "Mark", "lastName": "Webb", "allowDisplayFullName": True, "languageIsoCode": "en-GB"})},
+    "Vivino": {"https://api.vivino.com/": page({"alias": "Mark Webb", "address": {"state": "Leeds", "country": "gb"}})},
+    "Speedrun": {"https://www.speedrun.com/": page({"data": [{"weblink": "https://www.speedrun.com/users/markw", "signup": "2016-06-01T06:11:22Z", "location": {"country": {"code": "gb", "names": {"international": "United Kingdom"}}}}]})},
+    "Trello": {"https://api.trello.com/": page({"id": "4da39c0243b4552a3b01f5ec", "fullName": "Mark Webb", "url": "https://trello.com/u/markw"})},
+    "Substack": {"https://substack.com/": page({"name": "Mark Webb", "profile_set_up_at": "2021-05-16T17:50:28.417Z", "userLinks": []})},
+    "Hugging Face": {"https://huggingface.co/": page({"_id": "5dd96eb166059660ed1ee413", "fullname": "Mark Webb"})},
+    "Twitch": {"https://decapi.me/twitch/creation/": page("2012-11-03"), "https://decapi.me/twitch/avatar/": page("https://static-cdn.jtvnw.net/x.png")},
+    "iNaturalist": {"https://api.inaturalist.org/": page({"results": [{"login": "markwebb99", "name": "Someone Else"}, {"login": "MarkW", "name": "Mark Webb", "created_at": "2012-01-17T12:59:35+00:00"}]})},
+    "Pinterest": {"https://www.pinterest.com/": page('<meta content="Mark Webb (markw) - Profile | Pinterest" name="og:title" property="og:title"/><meta content="Mark Webb | Hiker" property="og:description"/>')},
+    "PayPal.Me": {"https://www.paypal.com/": page('<meta property="og:title" content="Pay Mark Webb using PayPal.Me">')},
+})
+NO_NAME = {"Hacker News", "Reddit archive", "Speedrun", "Twitch"}
+NO_DATE = {"Gravatar", "SoundCloud", "about.me", "Calendly", "eToro", "Vivino", "Pinterest", "PayPal.Me"}   # these don't say when the account was made
 
 
 class Profiles(unittest.TestCase):
@@ -90,7 +111,7 @@ class Profiles(unittest.TestCase):
         for site, routes in ACCOUNTS.items():
             found, checks = self.look(routes)
             self.assertEqual([p["platform"] for p in found], [site], (site, [c for c in checks if c["status"] == "error"]))
-            if site not in ("Hacker News", "Reddit archive"):
+            if site not in NO_NAME:
                 self.assertEqual(found[0]["name"], "Mark Webb", site)
             self.assertEqual(bool(found[0]["created"]), site not in NO_DATE, site)
             self.assertTrue(found[0]["url"].startswith("https://"), site)
@@ -191,6 +212,12 @@ class Lists(unittest.TestCase):
             hit = [s for s in out[0]["signals"] if "scam list" in s["text"]]
             self.assertEqual([s["level"] for s in hit], [level] if level else [])
         self.assertIn("MetaMask and Spam404", text_of(self.links("shop.example", routes=two)[0][0]))
+
+    def test_a_scam_site_behind_a_short_link(self):
+        there = {"https://bit.ly/abc": (301, b"", {"Location": "https://www.known-scam-7.example/register"})}
+        out, _ = self.links("https://bit.ly/abc", routes=there)
+        self.assertEqual(out[0]["domain"], "known-scam-7.example")
+        self.assertIn("separate scam lists", text_of(out[0]))
 
     def test_all_the_ways_a_list_is_written(self):
         for site in ("fake-wallet-7.example", "fake-dot-7.example", "old-scam-7.example", "shady-shop-7.example", "drainer-7.example", "known-scam-7.example"):
@@ -295,9 +322,9 @@ class Story(unittest.TestCase):
 
     def test_web_search_only_with_a_key(self):
         found = {"https://api.search.brave.com/": page({"web": {"results": [{"title": "Scam <b>report</b>", "url": "https://forum.example/1", "description": "He called me"}, {"title": "x", "url": "javascript:alert(1)"}]}})}
-        self.assertEqual(self.items(phone="+1 415 555 0132"), {})
+        self.assertFalse(any(t.startswith("On the web") for t in self.items(phone="+1 415 555 0132")))
         got = self.items(found, {"BRAVE_KEY": "k"}, phone="+1 415 555 0132", usernames=["markw"])
-        self.assertEqual(sorted(got), ["On the web: @markw", "On the web: their phone number"])
+        self.assertEqual(sorted(t for t in got if t.startswith("On the web")), ["On the web: @markw", "On the web: their phone number"])
         self.assertEqual([(r["label"], r["url"]) for r in got["On the web: @markw"]["results"]], [("Scam report", "https://forum.example/1")])
 
 

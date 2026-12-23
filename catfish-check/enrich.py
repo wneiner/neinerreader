@@ -38,7 +38,9 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
+import clues
 import sources
+import traces
 from common import (MAJOR_SITES, SHARED_SITES, SHORTENERS, clean_person_name, country_name, country_of, fold, host_of, load_case, looks_like_name, names_match, plural, registry_spelling, sha256,
                     us_state, the_country, write_atomic)
 
@@ -142,7 +144,19 @@ def answered(status, *ok):
                            else f"the service didn't give an answer (HTTP {status})")
 
 
-def http(url, headers=None, timeout=12, as_json=True, method="GET", follow=True, raw=False):
+PACE = {"api.trongrid.io": 1.0, "api.mainnet-beta.solana.com": 1.0, "nominatim.openstreetmap.org": 1.1}   # seconds between questions, for services that ask for it
+_pace = {"lock": threading.Lock(), "next": {}}
+
+
+def wait_turn(host):
+    if host in PACE:
+        with _pace["lock"]:
+            at = max(time.time(), _pace["next"].get(host, 0))
+            _pace["next"][host] = at + PACE[host]
+        time.sleep(max(0, at - time.time()))
+
+
+def http(url, headers=None, timeout=12, as_json=True, method="GET", follow=True, raw=False, data=None):
     """GET a URL. Returns (status, body, response headers). Raises on network failure.
     A host that keeps failing is skipped, and if the whole connection is down everything stops,
     so a dead network costs seconds, not minutes."""
@@ -162,10 +176,14 @@ def http(url, headers=None, timeout=12, as_json=True, method="GET", follow=True,
             pass
     if _net["failed"].get(host, 0) >= HOST_FAIL_LIMIT:
         raise RuntimeError(f"{host} isn't responding")
+    wait_turn(host)
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json, */*", **(headers or {})},
-                                 method=method)
+                                 data=data.encode() if data else None, method=method)
     try:
         body, status, hdrs = _open(req, timeout, follow)
+        if status == 429 and host in PACE:   # asked too fast after all: once more, slowly
+            time.sleep(3)
+            body, status, hdrs = _open(req, timeout, follow)
     except OSError:  # URLError, timeouts and connection errors
         with _net["lock"]:
             _net["failed"][host] = _net["failed"].get(host, 0) + 1
@@ -209,19 +227,19 @@ def real_answer(url, got, as_json=True, raw=False, also=(), empty_ok=False):
     return True
 
 
-def look(url, headers=None, timeout=12, as_json=True, method="GET", follow=True, raw=False, also=(), empty_ok=False, pick=None):
+def look(url, headers=None, timeout=12, as_json=True, method="GET", follow=True, raw=False, also=(), empty_ok=False, pick=None, data=None):
     """http(), plus a memory. also: other status codes that are an answer. pick: takes the part that matters out of a big page.
      Every real answer is kept with the case. If a site refuses, breaks or can't be reached next time,
     the kept answer is used, so findings don't vanish because a check was run again on a bad day. check() notes its date."""
     path = ""
     if SAVED["dir"]:
-        path = os.path.join(SAVED["dir"], hashlib.sha256(f"{method} {url}".encode()).hexdigest()[:32] + ".json")
+        path = os.path.join(SAVED["dir"], hashlib.sha256(f"{method} {url}{' ' + data if data else ''}".encode()).hexdigest()[:32] + ".json")
         SAVED["used"].add(os.path.basename(path))
     got = problem = None
     try:
         if OFFLINE:
             raise Offline("offline")
-        got = http(url, headers=headers, timeout=timeout, as_json=as_json, method=method, follow=follow, raw=raw)
+        got = http(url, headers=headers, timeout=timeout, as_json=as_json, method=method, follow=follow, raw=raw, **({"data": data} if data else {}))
     except Exception as exc:
         problem = exc
     if got is not None and pick and got[0] == 200:
@@ -510,7 +528,10 @@ def email_checks(case, case_dir):
             out["signals"].append(sig("bad", "Disposable (throwaway) email provider"))
 
     def mx():
-        if all(r.split()[-1:] == ["."] for r in dns(domain, "MX")):   # none, or the "0 ." that means "no email here"
+        records = dns(domain, "MX")
+        if domain not in FREE_MAIL:
+            traces.mail_setup(domain, records, out)
+        if all(r.split()[-1:] == ["."] for r in records):   # none, or the "0 ." that means "no email here"
             out["signals"].append(sig("bad", f"{domain} has no mail servers, so this address can't receive email"))
 
     def age():
@@ -559,7 +580,7 @@ def email_checks(case, case_dir):
             ("StopForumSpam email", forum_spam), ("Known data leaks", lambda: sources.leaks(addr, out)), ("Code published with the email", lambda: sources.commits(addr, out)),
             ("Gravatar accounts", lambda: sources.gravatar_email(addr, out))]
     if domain not in FREE_MAIL:
-        jobs.append(("Email domain age (RDAP)", age))
+        jobs += [("Email domain age (RDAP)", age), ("Microsoft company name", lambda: traces.microsoft(domain, out))]
     if domain in PROTON:
         jobs.append(("Proton key date", proton))
     if os.environ.get("IPQS_KEY"):
@@ -654,6 +675,11 @@ def _read_headers(msg):
     else:
         out["signals"].append(sig("info", "No sender IP in the headers. Gmail, Outlook and Proton hide it"))
     return out
+
+
+def header_reputation(headers):
+    if headers.get("origin_ip"):
+        traces.spam_address(headers)
 
 
 def header_geo(headers):
@@ -767,6 +793,7 @@ def profile_checks(case, case_dir):
     run_parallel(jobs, workers=12)
     if any(p["platform"] == "Reddit" for p in profiles):   # Reddit itself knows better than the archive
         profiles[:] = [p for p in profiles if p["platform"] != "Reddit archive"]
+    run_parallel([(f"Posting hours {p['platform']} @{p['handle']}", lambda p=p: traces.rhythm(p)) for p in profiles if p["platform"] in traces.RHYTHM], workers=5)
     return sorted(profiles, key=lambda p: (p["handle"], p["platform"]))
 
 
@@ -824,7 +851,7 @@ def story_checks(case):
     reg_first, reg_last = registry_spelling(first), registry_spelling(last)   # the US registries only take plain letters
     kinds = [k for k, rx in CLAIMS if re.search(rx, occupation)]
     out = {"occupation": case.get("occupation", ""), "employer": case.get("employer", ""), "kinds": kinds, "items": []}
-    if not occupation and not case.get("employer") and not os.environ.get("BRAVE_KEY"):
+    if not any(case.get(k) for k in ("occupation", "employer", "name", "address", "phone", "email", "usernames", "wallets")):
         return out
     full = case.get("name", "")
     state = us_state(case.get("location", ""))
@@ -981,9 +1008,10 @@ def story_checks(case):
         item("Occupation", "manual", "There is no automatic registry for this job. Look for them on the employer's site and on LinkedIn.", links=[
             {"label": "Search name + job", "url": "https://www.google.com/search?q=" + q(f'"{full}" {case.get("occupation", "")}')}])
     jobs += sources.story_jobs(case, kinds, first, last, item)
+    jobs += traces.name_jobs(case, first, last, kinds, item) + traces.foreign_register(case, item) + traces.address(case, item) + traces.reddit_reports(case, item)
     run_parallel(jobs)
     order = {"found": 0, "not_found": 0, "manual": 1}
-    out["items"].sort(key=lambda i: (order.get(i["status"], 2), i["title"] if i["status"] != "manual" else ""))
+    out["items"].sort(key=lambda i: (order.get(i["status"], 2), i["badge"] == "Estimate", i["title"] if i["status"] != "manual" else ""))
     return out
 
 
@@ -1084,11 +1112,19 @@ def foreign_letters(host):
     return sig("info", f"The address has letters outside a to z: {shown}. Normal for sites in many languages. Check it isn't a copy of a name you know")
 
 
-def link_checks(case, extra=()):
-    watch, scam, lists_read = {}, {}, 0
+def link_checks(case, extra=(), pictured=()):
+    watch, scam, official, opened, lists_read, official_read = {}, {}, {}, {}, 0, 0
 
     def load_one(name, url):
         watch[name] = load_watchlist(name, url)
+
+    def open_short(raw):
+        """Where a short link goes: (the steps, or None, what went wrong, the date of an earlier answer)."""
+        _turn.saved_on = ""
+        try:
+            return expand(raw if re.match(r"^https?://", raw, re.I) else "http://" + raw), None, _turn.saved_on
+        except Exception as exc:
+            return None, exc, ""
 
     def one(raw, source):
         url = raw if re.match(r"^https?://", raw, re.I) else "http://" + raw
@@ -1104,11 +1140,13 @@ def link_checks(case, extra=()):
             return r
         if host in SHORTENERS:
             r["expanded"] = False
-            _turn.saved_on = ""
+            hops, problem, saved_on = opened.get(raw) or open_short(raw)
             try:
-                r["hops"] = expand(url)
-                if _turn.saved_on:
-                    CHECKS.append({"name": f"Short link {host}", "status": "saved", "detail": f"No answer this time, so this is the one from {_turn.saved_on}"})
+                if problem:
+                    raise problem
+                r["hops"] = hops
+                if saved_on:
+                    CHECKS.append({"name": f"Short link {host}", "status": "saved", "detail": f"No answer this time, so this is the one from {saved_on}"})
                 r["final"] = r["hops"][-1]
                 new = host_of(r["final"])
                 if len(r["hops"]) > 1 and new and new not in SHORTENERS:
@@ -1126,6 +1164,8 @@ def link_checks(case, extra=()):
                 return r
         domain = registrable(host)
         r["domain"] = domain
+        if traces.invite(host, r["final"], r, case):
+            return settle(r)
         if "xn--" in host:
             r["signals"].append(foreign_letters(host))
         if re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", host):
@@ -1168,15 +1208,18 @@ def link_checks(case, extra=()):
             r["facts"].append(fact("Hosted", " · ".join(x for x in (country_name(d.get("country")), d.get("org")) if x)))
 
         def urlscan():
-            status, d, _ = look("https://urlscan.io/api/v1/search/?size=3&q=" + urllib.parse.quote("page.domain:" + domain), timeout=20)
+            status, d, _ = look("https://urlscan.io/api/v1/search/?size=20&q=" + urllib.parse.quote("page.domain:" + domain), timeout=20)
             if status != 200 or not isinstance(d, dict):
                 raise RuntimeError(f"HTTP {status}")
             total, days = d.get("total", 0), d.get("search_date_limit_days")
             since = f" in the last {plural(days, 'day')}" if isinstance(days, int) and days > 0 else ""
             r["facts"].append(fact("urlscan.io scans", f"{total}{since}"))
-            first = (d.get("results") or [{}])[0].get("page", {})
-            if first.get("title"):
-                r["facts"].append(fact("Page title", first["title"][:90]))
+            title = next((str(x["page"]["title"]) for x in d.get("results") or [] if isinstance(x, dict) and (x.get("page") or {}).get("title") and domain in str(x["page"].get("domain"))), "")
+            if title:
+                r["facts"].append(fact("Page title", title[:90]))
+            traces.scan_tags(d.get("results") or [], r)
+            check(f"Copies of {domain}", traces.copies, domain, title, r)
+            check(f"FDIC banks {domain}", traces.real_bank, domain, title, r)
             if total == 0:
                 r["signals"].append(sig("info", f"Nobody has scanned this site on urlscan.io{since}, which is typical of new or obscure sites"))
 
@@ -1193,7 +1236,7 @@ def link_checks(case, extra=()):
                 r["signals"].append(sig("warn", f"{plural(bad, 'security vendor')} flag this site", "reports"))
 
         jobs = [(f"Domain age {domain}", age), (f"Hosting {domain}", hosting), (f"urlscan {domain}", urlscan),
-                (f"Cloudflare safety filter {domain}", blocked)]
+                (f"Cloudflare safety filter {domain}", blocked), (f"Artists Against 419 {domain}", lambda: traces.fake_site(domain, r))]
         if os.environ.get("VT_API_KEY"):
             jobs.append((f"VirusTotal {domain}", virustotal))
         run_parallel(jobs, workers=4)
@@ -1204,10 +1247,12 @@ def link_checks(case, extra=()):
                 r["signals"].append(sig("bad", f"Listed on the {name}", "reports"))
             elif label in watch[name]["names"]:
                 r["signals"].append(sig("warn", f"The {name} has a company called \"{watch[name]['names'][label]}\". The list doesn't give its address, so check it's the same one"))
-        if checked:
-            r["facts"].append(fact("Regulator lists checked", len(checked)))
+        if checked or official_read:
+            r["facts"].append(fact("Official warning lists checked", len(checked) + official_read))
         if lists_read:
             r["facts"].append(fact("Scam lists checked", lists_read))
+        for name in sorted(set(official.get(host, []) + official.get(domain, []))):
+            r["signals"].append(sig("bad", f"On the warning list of {name}", "reports"))
         on = sorted(set(scam.get(host, []) + scam.get(domain, [])))
         if on:
             r["signals"].append(sources.scam_list_signal(on))
@@ -1218,12 +1263,18 @@ def link_checks(case, extra=()):
     room = max(0, MAX_LINKS - len(mine))   # the ones typed in are always checked
     if len(others) > room:
         LIMITS.append(f"{plural(len(others) - room, 'more link')} from the chat {'was' if len(others) - room == 1 else 'were'} not checked. Add the ones that matter yourself")
-    todo = [(l, "you") for l in mine] + [(l, "chat") for l in others[:room]]
+    todo = [(l, "you") for l in mine] + [(l, "photo") for l in pictured if l not in mine and l not in others][:MAX_LINKS] + [(l, "chat") for l in others[:room]]
     if todo:
         run_parallel([(f"Watchlist: {n}", lambda n=n, u=u: load_one(n, u)) for n, u in WATCHLISTS], workers=3)
-        hosts = {host_of(l if re.match(r"^https?://", l, re.I) else "http://" + l) for l, _ in todo}
+        hosts = {l: host_of(l if re.match(r"^https?://", l, re.I) else "http://" + l) for l, _ in todo}
+        short = [l for l, h in hosts.items() if h in SHORTENERS]   # opened first, or the lists would be searched for "bit.ly"
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            opened.update(zip(short, pool.map(open_short, short)))
+        hosts = set(hosts.values()) | {host_of(hops[-1]) for hops, _, _ in opened.values() if hops}
         hosts |= {registrable(h) for h in hosts if h}
-        scam, lists_read = sources.scam_lists({h for h in hosts if h and h not in MAJOR_SITES | SHARED_SITES | HOSTED | SHORTENERS})
+        hosts = {h for h in hosts if h and h not in MAJOR_SITES | SHARED_SITES | HOSTED | SHORTENERS}
+        scam, lists_read = sources.scam_lists(hosts)
+        official, official_read = traces.official_lists(hosts)
     def safe(item):
         """One link that trips something up must not take the other results down with it."""
         try:
@@ -1260,12 +1311,14 @@ def wallet_checks(case, extra=()):
             w["chain"] = "Tron"
         elif re.fullmatch(r"(ltc1[a-z0-9]{20,80}|[LM][a-km-zA-HJ-NP-Z1-9]{25,34})", addr):
             w["chain"] = "Litecoin"
-            w["signals"].append(sig("info", "Litecoin address. Activity lookup isn't supported for this chain"))
-            return w
+        elif re.fullmatch(r"r[1-9A-HJ-NP-Za-km-z]{24,34}", addr):
+            w["chain"] = "XRP"
+        elif re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{43,44}", addr):
+            w["chain"] = "Solana"
         elif re.fullmatch(r"(EQ|UQ)[A-Za-z0-9_-]{46}", addr):
             w["chain"] = "TON"
         else:
-            w["signals"].append(sig("info", "Not a Bitcoin, Ethereum, Tron, TON or Litecoin address format we recognise. Check it was copied in full"))
+            w["signals"].append(sig("info", "Not the format of a Bitcoin, Ethereum, Tron, TON, Solana, XRP or Litecoin address. Check it was copied in full"))
             return w
 
         def blockchair(chain):
@@ -1344,6 +1397,9 @@ def wallet_checks(case, extra=()):
         elif w["chain"].startswith("Ethereum"):
             jobs.append(("Blockchair ETH", lambda: blockchair("ethereum")))
             w["links"].append({"label": "Etherscan", "url": "https://etherscan.io/address/" + addr})
+        elif w["chain"] in ("Litecoin", "XRP", "Solana"):
+            name, page = {"Litecoin": ("Litecoin explorer", "https://litecoinspace.org/address/"), "XRP": ("XRPScan", "https://xrpscan.com/account/"), "Solana": ("Solscan", "https://solscan.io/account/")}[w["chain"]]
+            w["links"].append({"label": name, "url": page + addr})
         elif w["chain"] == "TON":
             w["links"].append({"label": "Tonviewer", "url": "https://tonviewer.com/" + addr})
         else:
@@ -1353,6 +1409,8 @@ def wallet_checks(case, extra=()):
             jobs.append(("Chainabuse", chainabuse))
         jobs += sources.wallet_jobs(w)
         run_parallel(jobs, workers=4)
+        if any(f["label"] == "Dollar coins received" for f in w["facts"]):
+            w["signals"] = [s for s in w["signals"] if "isn't in the free data" not in s["text"]]
         w["signals"].append(sig("warn", "Crypto payments can't be reversed or traced back to a person"))
         return settle(w)
 
@@ -1390,6 +1448,7 @@ def iban_checks(case):
             r["signals"].append(sig("info", f"Valid format. The account is held in {the_country(cc)}"))
             if loc_country and loc_country != cc:
                 r["signals"].append(sig("warn", f"The account is in {the_country(cc)}, but they say they live in {the_country(loc_country)}", "place"))
+    run_parallel([(f"Bank of {r['iban'][:9]}", lambda r=r: traces.bank(r)) for r in out if r["valid"]], workers=3)
     return out
 
 
@@ -1446,7 +1505,7 @@ def document_checks(case_dir):
                         tz = (stamp.group(7) or "").replace("'", ":").rstrip(":")
                         val = "{}-{}-{} {}:{}:{}".format(*g) + tz
                     m.setdefault({"CreationDate": "CreateDate", "ModDate": "ModifyDate"}.get(key, key), val)
-        d = {"file": name, "facts": [], "signals": [], "sha256": sha256(path), "author": "", "created": ""}
+        d = {"file": name, "facts": [], "signals": [], "sha256": sha256(path), "author": "", "created": "", "ids": clues.camera_ids(m)}
         for label, keys in (("Author", ("Author", "Artist")), ("Made with", ("CreatorTool", "Creator", "Software")),
                             ("PDF producer", ("Producer",)), ("Title", ("Title",)), ("Created", ("CreateDate", "DateTimeOriginal")),
                             ("Modified", ("ModifyDate", "MetadataDate"))):
@@ -1599,8 +1658,29 @@ def chat_found(case_dir):
         with open(os.path.join(case_dir, "results", "chat.json"), encoding="utf-8") as f:
             found = json.load(f).get("found") or {}
     except (OSError, ValueError, AttributeError):
-        return [], []
-    return [x["value"] for x in found.get("links", [])], [x["value"] for x in found.get("wallets", [])]
+        return [], [], []
+    return tuple([x["value"] for x in found.get(k, [])] for k in ("links", "wallets", "addresses"))
+
+
+def photo_links(case_dir):
+    """Links in QR codes and in writing on the pictures they sent."""
+    try:
+        with open(os.path.join(case_dir, "results", "photos.json"), encoding="utf-8") as f:
+            read = json.load(f).get("read") or {}
+        found = [str(x) for r in read.values() if isinstance(r, dict) for k in ("qr", "links") for x in r.get(k) or [] if k == "links" or re.match(r"https?://", str(x), re.I)]
+    except (OSError, ValueError, AttributeError, TypeError):
+        return []
+    return list(dict.fromkeys(found))
+
+
+def chat_weather(case_dir):
+    """What the other person wrote about the weather, with dates."""
+    try:
+        with open(os.path.join(case_dir, "results", "chat.json"), encoding="utf-8") as f:
+            said = json.load(f).get("weather") or []
+    except (OSError, ValueError, AttributeError):
+        return []
+    return [s for s in said if isinstance(s, dict) and re.match(r"\d{4}-\d\d-\d\d", str(s.get("at")))]
 
 
 def main():
@@ -1619,7 +1699,9 @@ def main():
         case["usernames"].insert(0, case["username"])
     os.makedirs(os.path.join(case_dir, "images"), exist_ok=True)
     os.makedirs(os.path.join(case_dir, "results"), exist_ok=True)
-    chat_links, chat_wallets = chat_found(case_dir)
+    chat_links, chat_wallets, chat_places = chat_found(case_dir)
+    if chat_places and not case.get("address"):
+        case["address"] = chat_places[0]
     LIMITS.clear()
     SAVED.update(dir=os.path.join(case_dir, "results", "answers"), used=set())
     os.makedirs(SAVED["dir"], mode=0o700, exist_ok=True)
@@ -1628,7 +1710,8 @@ def main():
     headers = check("Email headers", header_checks, case, case_dir)
     if headers:
         check("Email origin IP", header_geo, headers)
-    links = check("Links", offline_ok(link_checks), case, chat_links) or []
+        check("StopForumSpam address", header_reputation, headers)
+    links = check("Links", offline_ok(link_checks), case, chat_links, photo_links(case_dir)) or []
     out = {
         "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
         "email": email_checks(case, case_dir),
@@ -1638,6 +1721,7 @@ def main():
         "story": check("Story", offline_ok(story_checks), case),
         "links": links,
         "wayback": wayback_checks(case, links),
+        "weather": check("Weather", traces.weather, case, chat_weather(case_dir)) if chat_weather(case_dir) else None,
         "wallets": check("Wallets", offline_ok(wallet_checks), case, chat_wallets) or [],
         "ibans": check("IBAN", iban_checks, case) or [],
         "documents": check("Documents", document_checks, case_dir) or [],
@@ -1662,7 +1746,7 @@ def main():
           + (f", {saved} using an earlier answer" if saved else "") + note)
 
 
-sources.E = sys.modules[__name__]   # the two share one connection check, one cache and one run list
+sources.E = traces.E = sys.modules[__name__]   # they share one connection check, one cache and one run list
 fetch_list = sources.fetch_list
 
 if __name__ == "__main__":
