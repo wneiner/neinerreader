@@ -94,7 +94,7 @@ class BankNumbers(unittest.TestCase):
     def test_routing_numbers(self):
         (green, chase, wrong, unknown), _ = self.look({"routings": ["061120000", "021000021", "061120001", "011000015"]}, location="Houston, TX")
         self.assertEqual((green["bank"], green["cc"], levels(green)), ("Green Dot Bank", "US", ["warn"]))
-        self.assertIn("Go2bank", text_of(green))
+        self.assertIn("stands behind money apps and prepaid cards", text_of(green))
         self.assertEqual((chase["bank"], levels(chase)), ("JPMorgan Chase", ["info"]))
         self.assertEqual((wrong["valid"], levels(wrong)), (False, ["warn"]))
         self.assertIn("isn't in the open copy", text_of(unknown))

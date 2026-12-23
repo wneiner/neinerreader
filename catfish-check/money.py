@@ -14,10 +14,11 @@ E = None   # enrich.py puts itself here
 
 # ---------------------------------------------------------------- bank numbers
 
-APPS = (("sutton bank", "Cash App"), ("bancorp bank", "Chime and PayPal"), ("stride bank", "Chime"), ("green dot", "Go2bank and prepaid cards from the supermarket"), ("community federal", "Wise"), ("choice financial", "Mercury and Current"), ("column", "Mercury"),
-        ("pathward", "prepaid cards"), ("metabank", "prepaid cards"), ("evolve bank", ""), ("lead bank", ""), ("coastal community", ""), ("cross river", ""), ("thread bank", ""), ("varo", ""), ("sofi", ""), ("lincoln savings", ""))
-SORT_CODES = {"040004": "Monzo", "608371": "Starling", "040075": "Revolut"}
-SORT_RANGES = {"20": "Barclays", "30": "Lloyds", "40": "HSBC", "60": "NatWest", "09": "Santander", "07": "Nationwide", "77": "Lloyds", "87": "TSB", "11": "Halifax", "80": "Bank of Scotland"}
+# Banks that hold the money of apps and prepaid cards. An app is only named where its own pages name the bank.
+APPS = (("sutton bank", "Cash App"), ("bancorp bank", "Chime"), ("stride bank", "Chime"), ("community federal", "Wise"), ("lead bank", "Wise"), ("green dot", ""), ("choice financial", ""), ("column", ""), ("pathward", ""), ("metabank", ""),
+        ("evolve bank", ""), ("coastal community", ""), ("cross river", ""), ("thread bank", ""), ("varo", ""), ("sofi", ""), ("lincoln savings", ""))
+SORT_CODES = {**dict.fromkeys(("040003", "040004", "040005", "040006", "040007", "040008"), "Monzo"), "608371": "Starling", "040075": "Revolut", "042909": "Revolut", "608407": "Chase UK", "608400": "Zopa", "608312": "Atom Bank"}
+SORT_RANGES = {"20": "Barclays", "30": "Lloyds", "40": "HSBC", "07": "Nationwide", "09": "Santander", "11": "Halifax", "80": "Bank of Scotland", "87": "TSB"}   # with some small banks in between, so "usually"
 QUICK = "That is an account someone can open online in minutes, also with papers that aren't theirs"
 
 
@@ -65,7 +66,7 @@ def us_number(r, home):
         return
     r["bank"] = nice(hit)
     app = next((a for key, a in APPS if key in hit.lower()), None)
-    r["signals"].append(E.sig("warn" if app is not None else "info", f"The account is at {r['bank']}" + (f". This bank stands behind {app or 'money apps and prepaid cards'}. {QUICK}" if app is not None else "")))
+    r["signals"].append(E.sig("warn" if app is not None else "info", f"The account is at {r['bank']}" + (f". This bank stands behind {app + ' and other money apps' if app else 'money apps and prepaid cards'}. {QUICK}" if app is not None else "")))
     place(r, "US", home)
 
 
@@ -85,7 +86,7 @@ def sort_code(r, home):
     quick, name = SORT_CODES.get(digits), SORT_RANGES.get(digits[:2])
     if quick or name:
         r["valid"], r["bank"] = True, quick or name
-        r["signals"].append(E.sig("warn" if quick else "info", f"The account is at {quick}. {QUICK}" if quick else f"The first two digits belong to {name}"))
+        r["signals"].append(E.sig("warn" if quick else "info", f"The account is at {quick}. {QUICK}" if quick else f"Numbers that start like this usually belong to {name}"))
         place(r, "GB", home)
     else:
         r["signals"].append(E.sig("info", "A British sort code. The bank isn't one this tool knows from the number"))
