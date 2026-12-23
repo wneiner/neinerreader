@@ -29,14 +29,18 @@ SITES = {
     "untappd.com": ("Untappd", r"/user/([^/]+)"), "tradingview.com": ("TradingView", r"/u/([^/]+)"), "farcaster.xyz": ("Farcaster", r"/([^/]+)/?$"), "warpcast.com": ("Farcaster", r"/([^/]+)/?$"),
     "bandlab.com": ("BandLab", r"/([^/]+)/?$"), "fansly.com": ("Fansly", r"/([^/]+)"), "audiomack.com": ("Audiomack", r"/([^/]+)/?$"), "myspace.com": ("Myspace", r"/([^/]+)/?$"), "openstreetmap.org": ("OpenStreetMap", r"/user/([^/]+)"),
     "lemmy.world": ("Lemmy", r"/u/([^/]+)"), "instructables.com": ("Instructables", r"/member/([^/]+)"), "strava.com": ("Strava", r"/athletes/([^/]+)"), "allmylinks.com": ("AllMyLinks", r"/([^/]+)/?$"), "bio.site": ("Bio Site", r"/([^/]+)/?$")}
-NOT_A_NAME = {"share", "sharer", "intent", "home", "p", "reel", "reels", "explore", "watch", "channel", "hashtag", "search", "pages", "groups", "profile.php", "login", "company", "status", "stories", "music", "playlist", "about", "legal", "help"}
-IN_WORDS = re.compile(r"(?<![\w@])(instagram|insta|ig|snapchat|snap|sc|tiktok|tik tok|tt|twitter|telegram|tg|youtube|yt|facebook|fb|threads|twitch|onlyfans|cash ?app|venmo|paypal)(?:\s*[:\-–>|]+\s*[@$]?|\s+is\s+@|\s*[@$])(?!https?:|www\.)([A-Za-z0-9_][\w.]{2,29})", re.I)
+NOT_A_NAME = {"share", "sharer", "intent", "home", "p", "reel", "reels", "explore", "watch", "channel", "hashtag", "search", "pages", "groups", "profile.php", "login", "company", "status", "stories", "music", "playlist", "about", "legal", "help", "people", "public", "photo", "photo.php", "story.php", "permalink.php", "events", "marketplace", "media", "embed", "gaming", "policies", "settings"}
+NO_HANDLE = {"same", "none", "no", "never", "me", "below", "link", "in", "see", "dm", "soon", "here", "above", "banned", "deleted", "off", "not", "private", "ask", "inbox", "yes", "add", "follow", "and", "the", "same as", "same_as"}
+IN_WORDS = re.compile(r"(?<![\w@])(instagram|insta|ig|snapchat|snap|sc|tiktok|tik tok|tt|twitter|telegram|tg|youtube|yt|facebook|fb|threads|twitch|onlyfans|cash ?app|venmo|paypal)(?:\s*:\s*[@$]?|\s*[\-–>|]+\s*[@$]|(?<!\bsc)\s*[\-–>]\s*(?=\w*[\d._]\w)|\s+is\s+@|\s*[@$])(?!https?:|www\.)([A-Za-z0-9_][\w.]{2,29})", re.I)   # "Greenville, SC | Nurse" names no account
 WORD_SITE = {"ig": "Instagram", "insta": "Instagram", "instagram": "Instagram", "snap": "Snapchat", "sc": "Snapchat", "snapchat": "Snapchat", "tt": "TikTok", "tiktok": "TikTok", "tik tok": "TikTok", "twitter": "X",
              "tg": "Telegram", "telegram": "Telegram", "yt": "YouTube", "youtube": "YouTube", "fb": "Facebook", "facebook": "Facebook", "threads": "Threads", "twitch": "Twitch", "onlyfans": "OnlyFans",
              "cashapp": "Cash App", "cash app": "Cash App", "venmo": "Venmo", "paypal": "PayPal"}
 LINK = re.compile(r"(?:https?://|www\.)[^\s<>\"')\]]+|(?<![\w@.])(?:" + "|".join(re.escape(s) for s in SITES) + r")/[^\s<>\"')\]]+", re.I)
 EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}\b")
 PHONE = re.compile(r"(?<![\w/])\+\d[\d ().-]{8,16}\d(?!\w)")
+
+
+NO_BIO = re.compile(r"\b(?:(?:account|user|profile|person|channel) (?:doesn t|does not|hasn t|has not|has no|didn t)|no (?:bio|description)|bio yet|hey there i am using|nothing here|write (?:a|your) bio)\b")   # the site's words, not theirs
 
 
 def account(url):
@@ -53,23 +57,30 @@ def account(url):
         site, rx = SITES[host]
         m = re.match(rx, path)
         name = m.group(1).strip("@ ") if m else ""
+        if name == "people" and (number := re.match(r"/people/[^/]+/(\d{5,})", path)):   # facebook.com/people/Mark-Webb/1000123
+            name = number.group(1)
         return (site, name.lower()) if name and name.lower() not in NOT_A_NAME else None
     if not re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", host) or any(host == s or host.endswith("." + s) for s in MAJOR_SITES | SHARED_SITES | SHORTENERS):
         return None
     return "web", host
 
 
+NOT_THEIRS = re.compile(r"\b(?:fan(?:s|page)? (?:of|for)|i love|love|stan(?:ning)?|ft\.?|feat\.?|with|via|by|repost(?:ed)? from|credits?|shot by|photos? by|partner(?:ed)? (?:of|with)|sponsored by|ambassador (?:of|for)|works? (?:at|for)|employee (?:at|of)|wife of|husband of|married to|follow my (?:friend|wife|husband|brother|sister|son|daughter)(?: at)?)\W{0,4}$", re.I)
+ADMIRED = re.compile(r"^\W{0,3}(?:is (?:life|bae|love|the best|my (?:idol|hero|queen|king))|rocks|rules|fan\b|forever)", re.I)
+
+
 def mentions(p):
     """{(site, name): how} for every account and site a profile points to. "proven" ones were checked by the site itself, or are the page's own list of links."""
-    out = {}
-    for how, links in (("proven", p.get("proven") or []), ("link", p.get("links") or []), ("bio", LINK.findall(p.get("bio") or ""))):
+    out, bio = {}, p.get("bio") or ""
+    own = lambda m: not NOT_THEIRS.search(bio[max(0, m.start() - 40):m.start()]) and not ADMIRED.search(bio[m.end():m.end() + 30])   # noqa: E731  "fan of instagram.com/..." is somebody else
+    for how, links in (("proven", p.get("proven") or []), ("link", p.get("links") or []), ("bio", [m.group(0) for m in LINK.finditer(bio) if own(m)])):
         for link in links:
             a = account(str(link).rstrip(".,;:!?"))
             if a:
                 out.setdefault(a, how)
-    for word, name in IN_WORDS.findall(p.get("bio") or ""):
+    for word, name in (m.groups() for m in IN_WORDS.finditer(bio) if own(m)):
         site = WORD_SITE.get(re.sub(r"\s+", " ", word.lower()))
-        if site and name.lower() not in WORD_SITE and not name.isdigit():
+        if site and name.lower() not in WORD_SITE and name.lower().rstrip(".") not in NO_HANDLE and not name.isdigit():
             out.setdefault((site, name.lower().rstrip(".")), "bio")
     return out
 
@@ -139,7 +150,7 @@ def connect(case, enrich, images, same_picture, same_face=(), written=None):
                 why.append(("use the same picture", a["label"], b["label"]))
             elif a["pic"] and b["pic"] and frozenset((a["pic"]["file"], b["pic"]["file"])) in same_face:
                 why.append(("seem to show the same person in different pictures", a["label"], b["label"]))
-            if len(a["bio"]) >= 20 and a["bio"] == b["bio"]:
+            if len(a["bio"]) >= 20 and a["bio"] == b["bio"] and not NO_BIO.search(a["bio"]):
                 why.append(("describe themselves in the same words", a["label"], b["label"]))
             if full_name(a["name"]) and full_name(a["name"]) == full_name(b["name"]):
                 why.append((f"use the name {a['name']}", a["label"], b["label"]))
@@ -193,7 +204,7 @@ def connect(case, enrich, images, same_picture, same_face=(), written=None):
         x["from"] = sorted(set(x["from"]))
 
     signals = []
-    dated = sorted((p["created"], label(p)) for p in people if p.get("created") and p["platform"] != "Reddit archive")
+    dated = sorted((p["created"], label(p)) for p in people if re.match(r"\d{4}-\d\d-\d\d", p.get("created") or "") and p["platform"] != "Reddit archive")
     if dated:
         age = (datetime.now(timezone.utc) - datetime.fromisoformat(dated[0][0]).replace(tzinfo=timezone.utc)).days
         if len(dated) >= 3 and age < 180:

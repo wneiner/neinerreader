@@ -178,19 +178,19 @@ def camera_name(meta):
 
 # ---------------------------------------------------------------- chat
 
-MORNING = re.compile(r"\bgood ?morning\b|\bgm\b|^\W*morning\b(?! (shift|class|meeting|flight))", re.I)
+MORNING = re.compile(r"(?<!say )(?<!said )(?<!says )(?<!still )(?<!my )(?<!a )(?<!your )(?<!the )\bgood ?morning\b|^\W*gm\W*(?:$|(?:my |to you|babe|baby|beautiful|handsome|dear|love|honey|hun|sweet\w*|darling|gorgeous|sunshine|everyone|all|how|did|hope)\b)|^\W*morning\b(?! (shift|class|meeting|flight))", re.I)
 LEFTOVERS = (
-    (r"\bas an ai\b(?! (engineer|developer|researcher|artist|expert|consultant))|\bas a (large )?language model\b|\bi('m| am) (just )?an ai (assistant|language model)\b|\bi can('?t|not) (assist|help) with (that|this) request\b", "words that chatbots say about themselves"),
-    (r"^\W*(certainly|sure|of course|absolutely)[!,.] here('?s| is| are) (a|an|your|some|the|\d)\b.{0,60}\b(message|reply|response|version|text|draft|options?)\b|\bhere('?s| is) (a|an|your) (more |revised|rewritten|polished|romantic|casual|natural|improved)[\w ]{0,30}(message|reply|response|version|text)\b", "a chatbot's introduction"),
+    (r"\bas an ai\b(?! (engineer|developer|researcher|artist|expert|consultant|person|trainer|guy|nerd|skeptic|fan|company|student|teacher|specialist|scientist))|\bas a (large )?language model\b|\bi('m| am) (just )?an ai (assistant|language model)\b|\bi can('?t|not) (assist|help) with (that|this) request\b", "words that chatbots say about themselves"),
+    (r"^\W*(certainly|sure|of course|absolutely)[!,.] here('?s| is| are) (a|an|your|some|the|\d)\b(?:(?!\b(?:my|photo|picture|pic|screenshot|link|video)\b).){0,60}\b(message|reply|response|version|text|draft|options?)\b(?! (?:of|to|from) my\b)|\bhere('?s| is) (a|an|your) (more |revised|rewritten|polished|romantic|casual|natural|improved)[\w ]{0,30}(message|reply|response|version|text)\b", "a chatbot's introduction"),
     (r"[\[{<](?:(?:insert|your|her|his|their|recipient'?s?|first|last)[ _]?)*(name|city|location|age|job|hobby|country)( here)?[\]}>]", "a blank from a template"),
 )
-VOCATIVE = re.compile(r"(?:^|[.!?]\s+)(?i:hi|hey|hello|hey there|good (?:morning|afternoon|evening|night)|dear|(?:i )?(?:love|miss) you(?: so much)?|thank you|thanks|sorry)[,]? (?i:my (?:dear|love|darling) )?([A-Z][a-z]{2,11})\b(?! (?:is|was|and|has|said|will|to|for|from|that|the|at|in|of))")
+VOCATIVE = re.compile(r"(?:^|[.!?]\s+)(?i:hi|hey|hello|hey there|good (?:morning|afternoon|evening|night)|dear|(?:i )?(?:love|miss) you(?: so much)?|thank you|thanks|sorry)[,]? (?i:my (?:dear|love|darling) )?([A-Z][a-z]{2,11})\b(?!['’]s|['’]ll|['’]d| (?:is|was|and|has|had|said|says|will|to|for|from|that|the|at|in|of|won['’]?t|can['’]?t|isn['’]?t|did|didn['’]?t|does|doesn['’]?t|wasn['’]?t|couldn['’]?t|just|never|called|told|came|comes|wants|wanted|got|gets|also|or|with|on|by|would|could|might|may|sends?|asked|asks|loves|likes|thinks|knows|needs)\b)")
 NOT_NAMES = {"dear", "love", "angel", "honey", "sunday", "monday", "god", "joy", "hope", "faith", "grace", "christian", "princess", "queen", "king", "star", "rose", "sweet", "may", "april", "june", "august", "summer", "sunny", "destiny", "miss",
              "precious", "darling", "sugar", "baby", "man", "guy", "will", "mark"}
 FULL_WIDTH = re.compile(r"[，。！？：；（）「」、～]")
 BRITISH = re.compile(r"\b(colou?r|favou?rite|neighbou?rs?|behaviou?r|humou?r|honou?r|mum|mummy|centre|theatre|programme|realis(?:e|ed|ing)|organis(?:e|ed|ing|ation)|apologis(?:e|ed)|recognis(?:e|ed)|cheque|tyres?|grey|jewellery|pyjamas|petrol|lorry|flatmate|whilst)\b", re.I)
 AMERICAN_TOO = {"color", "favorite", "neighbor", "neighbors", "behavior", "humor", "honor", "theatre", "grey", "centre"}
-AGE = re.compile(r"(?<!when )(?<!after )(?<!since )(?<!before )\bi(?:'?m| am| just turned| turned| will be| turn)\s+(?:now |only |already )?(\d{2})(?:\s*(?:years?(?: old)?|yrs?(?: old)?|y/?o)\b|\s*(?:now|this year|next (?:month|week|year)|and (?:single|divorced|widowed|never))\b|\s*[.!,]|\s*$)", re.I)
+AGE = re.compile(r"(?<!when )(?<!after )(?<!since )(?<!before )(?<!if )(?<!until )(?<!till )(?<!like )(?<!once )(?<!wish )(?<!say )\bi(?:'?m| am| just turned| turned| will be| turn)\s+(?:now |only |already )?(\d{2})(?:\s*(?:years? old(?! ?er)|yrs? old|y/?o)\b|\s*(?:years?|yrs?)\b(?!\s*(?:in |into|older|younger|sober|clean|married|divorced|widowed|single|of |ahead|behind|with |at |on |from|away|too|late|early|deep|out|past|free|cancer|strong|now))|\s*(?:now|this year|next (?:month|week|year)|and (?:single|divorced|widowed|never))\b|\s*[.!,]|\s*$)", re.I)
 def ages(text):
     """The ages somebody gives for themselves in a message, in English or one of the languages in tongues.py."""
     return [int(n) for rx in (AGE, tongues.AGE) for n in rx.findall(text)]
@@ -209,8 +209,8 @@ TOLD = (   # (what it is about, pattern)
 )
 OPPOSITES = (   # things that can't both be true of the same person
     ("an only child", r"\bi(?:'?m| am) an only child\b", "a brother or sister", r"\bmy (?:only |little |older |younger |big |twin )?(?:brother|sister)\b(?!-in-law| in law| in christ| in the lord)"),
-    ("no children", r"\bi (?:don'?t have|have no|never had)(?: any)? (?:kids?|children)\b", "a son or daughter", r"\bmy (?:only |little |older |younger |oldest |youngest )?(?:son|daughter)\b(?!-in-law| in law)"),
-    ("never married", r"\bnever (?:been )?married\b", "a former husband or wife", r"\bmy (?:late|ex|former|first)[ -](?:wife|husband)\b"),
+    ("no children", r"\bi (?:don'?t have|have no|never had)(?: any)? (?:kids?|children)\b", "a son or daughter", r"\bmy (?:only |little |older |younger |oldest |youngest )?(?:son|daughter)\b(?!-in-law| in law| (?:is|has) (?:an? )?(?:\w+ )?(?:dog|cat|puppy|kitten|retriever|labrador|poodle|husky|four legs|fur))"),
+    ("never married", r"(?<!sister )(?<!brother )(?<!mother )(?<!father )(?<!mom )(?<!mum )(?<!dad )(?<!friend )(?<!cousin )(?<!aunt )(?<!uncle )(?<!son )(?<!daughter )(?<!he )(?<!she )(?<!they )(?<!who )(?<!has )(?<!'s )\bnever (?:been )?married\b", "a former husband or wife", r"\bmy (?:late|ex|former|first)[ -](?:wife|husband)\b"),
     ("divorced", r"\bi(?:'?m| am| got| was) divorced\b|\bmy ex[ -](?:wife|husband)\b", "widowed", r"\bmy late (?:wife|husband)\b|\bi(?:'?m| am) (?:a )?(?:widow|widower|widowed)\b"),
 )
 WEATHER = (("snow", r"\b(?:it'?s|it is|still|been|we have|so much|heavy) (?:snowing|snow)\b(?! ?white)"), ("rain", r"\b(?:it'?s|it is|still|been) (?:raining|pouring)\b|\bheavy rain (?:here|today|now)\b|\brainy (?:day|here|today)\b"),
@@ -324,7 +324,7 @@ def clock_statements(theirs, their_tz, my_tz):
     seen = []
     for i, m in theirs:
         hit = CLOCK_HERE.search(m["text"]) if m["at"] and len(m["text"]) < 400 else None
-        if not hit or re.search(r"\b(?:when(?:ever)?|if|until|till|once|by the time|before|after|unless|say|imagine|since)\b[^.!?]{0,12}$", m["text"][:hit.start()], re.I) or re.search(r"\b(?:in|from|at|to) (?!the )[A-Z][a-z]+", m["text"]):
+        if not hit or re.match(r"\W*(?:every|when|whenever|by the time|on (?:weekdays|weekends|\w+days)|in (?:the )?(?:winter|summer)|that i)\b", m["text"][hit.end():], re.I) or re.search(r"\b(?:when(?:ever)?|if|until|till|once|by the time|before|after|unless|say|imagine|since)\b[^.!?]{0,12}$", m["text"][:hit.start()], re.I) or re.search(r"\b(?:in|from|at|to) (?!the )[A-Z][a-z]+", m["text"]):
             continue   # "call me when it's 8 pm here" is not about now, and "it's 7 pm here in London" names the place itself
         h, mm, half = (hit.group(1), hit.group(2), hit.group(3)) if hit.group(1) else (hit.group(4), hit.group(5), hit.group(6))
         if hit.group(7):
@@ -361,7 +361,7 @@ def clock_here(theirs, their_tz, my_tz):
 
 # ---- money of another country
 
-MONEY_OF = (("NG", r"₦\s?\d|\b\d[\d,.]*\s?(?:k )?naira\b", "naira"), ("GH", r"gh[₵c]\s?\d|\b\d[\d,.]*\s?cedis?\b", "cedi"), ("MY", r"\brm\s?\d{2}|\b\d[\d,.]*\s?ringgit\b", "ringgit"), ("PH", r"₱\s?\d|\bphp\s?\d", "Philippine pesos"), ("ZA", r"\b\d[\d,.]*\s?rands?\b", "rand"),
+MONEY_OF = (("NG", r"₦\s?\d|\b\d[\d,.]*\s?(?:k )?naira\b", "naira"), ("GH", r"gh[₵c]\s?\d|\b\d[\d,.]*\s?cedis?\b", "cedi"), ("MY", r"(?<!in )(?<!at )(?<!to )(?:\brm\d{2}|(?-i:\bRM \d{2}))|\b\d[\d,.]*\s?ringgit\b", "ringgit"), ("PH", r"₱\s?\d|\bphp\s?\d", "Philippine pesos"), ("ZA", r"\b\d[\d,.]*\s?rands?\b(?! (?:paul|report|corp\w*|study|studies))", "rand"),
             ("IN", r"₹\s?\d|\b\d[\d,.]*\s?rupees\b", "rupees"), ("KE", r"\bksh\.?\s?\d", "Kenyan shillings"), ("CI", r"\bf?cfa\s?\d|\b\d[\d,.]*\s?f?cfa\b", "CFA francs"), ("CN", r"\b\d[\d,.]*\s?(?:rmb|yuan)\b", "yuan"), ("TR", r"₺\s?\d|\b\d[\d,.]*\s?(?:turkish )?lira\b", "lira"),
             ("TH", r"฿\s?\d|\b\d[\d,.]*\s?baht\b", "baht"), ("AE", r"\baed\s?\d|\b\d[\d,.]*\s?dirhams?\b", "dirhams"), ("GB", r"£\s?\d|\b\d[\d,.]*\s?quid\b", "pounds"), ("EU", r"€\s?\d|\b\d[\d,.]*\s?euros?\b", "euros"))
 
@@ -380,7 +380,7 @@ SERVICES = (
 # sentence around the service is read.
 CLAUSE = re.compile(r"[.!?\n;:,]|\b(?:so|but|because|cos|then|please|pls|plz|kindly|instead)\b", re.I)
 SENDING = r"(?:send|transfer|deposit|wire|forward|remit|put|load|drop|pay|top ?up|sending|paying)"
-SOMEBODY_SENDS = re.compile(rf"\b(?:i|we|they|he|she|people|everybody|everyone|who|my \w+)(?:'ve|'d|'ll| have| will| can| could| used to| always| usually| often| sometimes| just| still| also){{0,2}} (?:{SENDING}|sent|paid|sends|pays|use|uses|used|bought|got|had)\b", re.I)
+SOMEBODY_SENDS = re.compile(rf"\b(?:i|we|they|he|she|people|everybody|everyone|who|my \w+)(?:'ve|'d|'ll| have| will| can| could| used to| always| usually| often| sometimes| just| still| also){{0,2}} (?:(?:need|have|had|want|going|got|trying|about|able) to |gonna |gotta )?(?:{SENDING}|sent|paid|sends|pays|use|uses|used|bought|got|had)\b", re.I)
 
 
 def asks_with(text, hit):
@@ -390,6 +390,14 @@ def asks_with(text, hit):
     number = re.match(r"(?:\W|account|acct|number|no\b|is|to|at|on){0,8}(?:\+?\d[\d -]{6,}\d)", text[hit.end():hit.end() + 60], re.I)
     if re.match(r"\s*(?:if|when|whenever) (?:you|we)\b", after, re.I):   # advice for a trip
         return 0
+    if re.search(r"(?<!not a )(?<!no )(?<!not )\bscam", text, re.I) or re.search(r"\b(?:wants?|wanted|asks?|asked|asking|makes?|made|told|needs?|needed|lets?) me (?:to )?(?:\w+ ){0,6}$", before, re.I):   # somebody else asks them
+        return 0
+    if re.search(r"\b(?:can|could|do) (?:you|i|we|people)\b", before, re.I) and re.match(r"\s*(?:in|at|abroad|outside|from|over there|there)\b", after, re.I):   # "can you use GCash in the US?"
+        return 0
+    rest = text[hit.end():hit.end() + 110]
+    if re.search(r"\b(?:pay|send|transfer|deposit|forward|put)\b(?:(?!\bif\b)[^.!?\n]){0,25}\b(?:there|through (?:it|that)|with (?:it|that)|in it)\b", rest, re.I) and not re.search(r"\b(?:i|we|they|he|she|don'?t|never|used to) (?:\w+ )?(?:pay|send|transfer|deposit|put)\b", rest, re.I) or re.match(r"\s+(?:it|that|the money|\d+)\s+(?:to|over to) (?:me|my|him|her)\b", rest, re.I) \
+            or re.search(r"\bmake the (?:transfer|payment|deposit)\b", rest, re.I):
+        return 2
     if "@" in hit.group(0) or number and not re.search(r"\b(?:mom|mum|mother|brother|sister|friend)'?s\s*$", before, re.I):
         return 2
     if re.match(r"\s+me\b", after, re.I) or begging and re.match(r"\s+(?:[$\u20b1\u20a6\u20ac\u00a3]\s?)?\d{2,}", after):   # gcash me 50, pls gcash 500
@@ -403,9 +411,9 @@ def asks_with(text, hit):
         if begging and re.search(rf"\b{SENDING}\b", before, re.I) or re.match(r"\W*(?:use|try)\s*$", before, re.I) or re.search(r"\bmake (?:the |a |your )?payment\b", before, re.I):
             return 2
         if re.search(r"\b(?:send|transfer|deposit|wire|forward|remit|load|sending)\b", before, re.I) or re.search(rf"\b{SENDING}\b", before, re.I) and re.search(there, before, re.I) or re.search(r"\buse (?:my|this|his|her|the agent'?s?)\b[^,]*$", before, re.I) \
-                or re.search(r"\b(?:can|could|will) you (?:do|use)\s*$", before, re.I):
+                or re.search(r"\b(?:can|could|will) (?:you|u) (?:do|use)\s*$", before, re.I) or re.search(r"\b(?:you|u) can (?:do|use)\s*$", before, re.I) and re.match(r"\s*\?", text[hit.end():]) or re.search(r"\b(?:can|could|will) (?:you|u) (?:download|get|install|open)\s*$", before, re.I) and re.search(r"\bsend\b", after, re.I):
             return 2
-    owns = re.search(r"\bi (?:only |just |also )?(?:use|accept|prefer|have an?|opened an?)\s*$", before, re.I) or re.search(r"\bmy\s*$", before, re.I) and re.match(r"\s*(?:account|acct|number|wallet|id|tag)\b", after, re.I)
+    owns = re.search(r"\bi (?:(?:only |just |also )?(?:use|accept|prefer|have an?|opened an?)|(?:only|just) have)\s*$", before, re.I) or re.search(r"\bmy\s*$", before, re.I) and re.match(r"\s*(?:account|acct|number|wallet|id|tag)\b", after, re.I)
     return 1 if owns else 0
 
 
@@ -440,8 +448,8 @@ CARD = re.compile(rf"(?<!\d)(?<!\d{{3}}[ .-])(?:\d{{4}}(?:{_GAP}\d{{4}}){{3}}(?:
 CARD_TALK = re.compile(r"\b(?:card|visa|master ?card|amex|debit|credit|prepaid|deposit|top ?up|transfer|send|pay|load|cvv|cvc|expir\w*|exp)\b", re.I)
 NO_CARD = re.compile(r"\b(?:track\w*|parcel|shipment|waybill|package|courier|order|reference|ref|imei|serial)\b", re.I)
 AFTER_CARD = re.compile(r"(?:\s+[A-Z][A-Za-z.'-]+){0,3}[\s,;|/]*(?:(?:(?i:exp\w*|valid (?:thru|until|till|to)|good thru))?[\s:.]*(?:0[1-9]|1[0-2])\s?[/.|-]?\s?(?:20)?[23]\d\b)?[\s,;|/]*(?:(?i:cvv2?|cvc2?|security code|code|pin)\W{0,3}(?:is\s)?\s*)?(?<!\d)(?:\d{3,4}\b(?!\s?\d\d\*))?")
-CARD_CODE = re.compile(r"\b(cvv2?|cvc2?|cid|csc|card code|security (?:code|number)|(?:three|3) digits(?: (?:on|at|from) the back)?|(?:code|number) (?:on|at) the back|(?:card|atm) pin|pin(?: ?code| number)?(?=\D{0,30}\d{4}(?!\d)))((?: (?:for|of|to|on) (?:the |my |this )?\w+)?\W{0,3}(?:(?:is|are|its|it's|number|code|no|the)\b\W{0,3}){0,2})(\d{3,6})\b(?!-\d)", re.I)
-PASSWORD = re.compile(r"\b(pass ?(?:word|code|phrase)|pass|pwd|passwd|pw|passwort|kennwort|contrase[ñn]a|mot de passe|mdp|senha|wachtwoord)((?: (?:to|for|of)(?: [\w']+){1,4}?\s*(?:\bis\b|\bwas\b|=|:)\s*|\s*(?:\b(?:is|was|ist|es|est|é)\b:?|=|:|\s-\s)\s*|\s+)[\"'“]?)([^\s\"'”]{4,60})", re.I)
+CARD_CODE = re.compile(r"\b(cvv2?|cvc2?|(?:cid|csc)(?=\W{0,3}(?:is\b|code\b|number\b|[:=]))|card code|security (?:code|number)|(?:three|3) digits(?: (?:on|at|from) the back)?|(?:code|number) (?:on|at) the back|(?:card|atm) pin|clave(?= (?:es|de la tarjeta)\b(?!\s\S*[a-z]\S*\d))|pin(?: ?code| number)?(?=\D{0,30}\d{4}(?!\d)))((?: (?:for|of|to|on|de|della|del|da|der) (?:the |my |this |la |mi |minha |meine[rn]? )?(?!map\b|board\b|wall\b)\w+)?\W{0,3}(?:(?:is|are|its|it's|number|code|no|the|è|é|es|est|ist|lautet)(?!\w)\W{0,3}){0,2})(\d{3,6})\b(?!-\d)", re.I)
+PASSWORD = re.compile(r"\b(pass ?(?:word|code|phrase)|(?<!boarding )(?<!mountain )(?<!ski )(?<!bus )(?<!day )(?<!guest )(?<!season )(?<!vip )(?<!hall )(?<!free )(?<!train )(?<!travel )(?<!will )(?<!can )(?<!to )(?<!the )pass|pwd|passwd|pw|passwort|kennwort|contrase[ñn]a|clave|mot de passe|mdp|senha|wachtwoord)((?: (?:to|for|of|do|da|del|della|de la|de|du|vom|van)(?: [\w'-]+){1,4}?\s*(?:\b(?:is|was|es|est|ist)\b|(?<!\w)[èé](?!\w)|=|:)\s*|\s*(?:(?<!\w)(?:is|was|ist|lautet|es|est|c'est|c’est|é|è)(?!\w):?|=|:|\s-\s)\s*|\s+)[\"'“]?)([^\s\"'”]{4,60})", re.I)
 NO_PASSWORD = set("""wrong correct right incorrect expired still easy hard long short weak strong needed required invalid changed same different saved secret private safe lost gone forgotten that this what here there your something always never very also just only
     being case important hacked with about because stolen compromised reset attached below above simple complicated under written first last mine ours theirs known unknown protected stored sent coming okay fine good better stupid incorrecta correcta falsch richtig""".split())
 SSN = re.compile(r"(?<![\d-])\d{3}[-–]\d{2}[-–](\d{4})(?![\d-])")
@@ -480,11 +488,23 @@ def is_card(text, start, end):
 def hide(text):
     """The same text without what somebody could take money with. The eight first digits of a card say which bank it is from, so cards() reads them before this. Links stay whole, or they
     couldn't be checked any more: only a password that is passed on in one is taken out."""
-    out, at = [], 0
+    text, out, at = _dotted(text), [], 0
     for link in WEB.finditer(text):
         out += [_hide(text[at:link.start()]), re.sub(r"(?i)([?&](?:password|passwd|pwd|pass|token)=)[^&\s]+", r"\1•••", link.group(0))]
         at = link.end()
     return "".join(out) + _hide(text[at:])
+
+
+def _dotted(text):
+    """Passwords with a dot in them, which look like a link: "my password is sunny.day22"."""
+    links = [m.span() for m in WEB.finditer(text) if re.match(r"https?:|www\.", m.group(0), re.I) or "/" in m.group(0)]
+
+    def secret(m):
+        value = m.group(3).rstrip(".,!?;:)")
+        if "." not in value or "@" in value or "/" in value or any(a <= m.start(3) < b for a, b in links) or not re.search(r"\b(?:is|was|ist|es|est|lautet)\b|(?<!\w)[éè](?!\w)|c['’]est|[=:]", m.group(2)) or re.fullmatch(r"(?:[a-z0-9-]+\.)+(?:com|net|org|io|co|app|me|info|de|fr|es|it|nl|uk|br|xyz|site|online)", value) or re.fullmatch(r"[\d.]+", value):
+            return m.group(0)
+        return m.group(1) + m.group(2) + "•••"
+    return PASSWORD.sub(secret, text)
 
 
 def _hide(text):
@@ -500,8 +520,10 @@ def _hide(text):
         value, said = m.group(3).rstrip(".,!?;:)"), m.group(2)
         odd = re.search(r"\d|[_@#$%&*!^+=]", m.group(3).rstrip(".,?;:)")) and re.search(r"[A-Za-z]", value) or re.fullmatch(r"\d{4,}", value) or re.search(r"[a-z][A-Z]", value)
         typed = re.search(r"[=:]", said)
-        told = re.search(r"\b(?:is|was|ist|es|est|é)\b|\s-\s", said)
+        told = re.search(r"(?<!\w)(?:is|was|ist|lautet|es|est|c['’]est|é|è)(?!\w)|\s-\s", said)
         ends = re.match(r"[.,!?;:]|\s*$|\s*\n|\s+(?:and|but|please|so|then|ok)\b", m.string[m.end() - (len(m.group(3)) - len(value)):])
+        if m.group(1).lower() in ("pass", "clave") and not odd:   # "the pass is closed", "la clave es paciencia"
+            return m.group(0)
         sure = typed or odd and (told or re.search(r"\d", value)) or told and ends and value.lower() not in NO_PASSWORD
         return m.group(1) + said + "•••" if sure and "@" not in value[1:-1] and not re.match(r"[+(]?\d[\d ().-]{8,}$|0x", value) else m.group(0)
     text = PASSWORD.sub(secret, text)
@@ -534,10 +556,19 @@ def _lands():
     return re.compile(r"\b(?:" + "|".join(sorted(map(re.escape, words), key=len, reverse=True)) + r")\b"), words
 
 
+NOT_A_LAND = re.compile(r"\s+(?:food|restaurants?|massages?|curry|curries|cuisine|take ?(?:away|out)|dish|dishes|shepherds?|cars?|beers?|wines?|movies?|films?|series|rice|tea|spices?|chicken|pizza|salads?|coffee|music|summer|sandwich|dinner|bread|soap|bath|carpets?|rugs?)\b")
+
+
 def lands(theirs):
-    """The countries they wrote about, by name or by a town in them."""
-    rx, words = _lands()
-    return sorted({words[w] for _, m in theirs for w in rx.findall(fold(m["text"][:3000]))})
+    """The countries they wrote about, by name or by a town in them. Dinner isn't one: "Indian food", "Thanksgiving turkey"."""
+    (rx, words), out = _lands(), set()
+    for _, m in theirs:
+        text = fold(m["text"][:3000])
+        for hit in rx.finditer(text):
+            if NOT_A_LAND.match(text, hit.end()) or hit.group() in ("turkey", "jordan") and re.search(r"\b(?:thanksgiving|christmas|roast\w*|the|a|some|cold|eat\w*|ate|cook\w*|stuffed|michael|air|my|and|ham|chicken)\s+$", text[:hit.start()]):
+                continue
+            out.add(words[hit.group()])
+    return sorted(out)
 
 
 def other_money(theirs, country):
@@ -585,16 +616,20 @@ def shortcode(code):
 # ---- documents
 
 # Papers and fees that only exist in scams. "Delivery fee" and "leave request form" are on honest receipts and forms, so they don't count.
-FAKE_PAPERS = re.compile(r"\b(?:anti[- ]?terroris[mt] (?:certificate|clearance)|(?:fund|payment) release (?:order|form|certificate|code)|certificate of deposit of consignment|consignment (?:box|trunk) (?:delivery|release)|diplomatic (?:courier|box|consignment|delivery|agent)|"
-                         r"non[- ]inspection (?:fee|certificate)|(?:leave|vacation|marriage) (?:request |application |permit |processing )?fee|(?:leave|vacation) (?:request|application) form for (?:sgt|sergeant|general|captain|major|colonel)|next of kin claim|inheritance (?:fund|claim|release)|"
-                         r"unclaimed inheritance|atm (?:master)?card (?:payment|department|delivery)|yellow tag (?:fee|certificate)|ownership certificate fee|certificate of (?:clean money|money laundering clearance)|money laundering clearance)\b", re.I)
-BIG_NAMES = re.compile(r"\b((?i:United Nations|Federal Bureau of Investigation|Interpol|Internal Revenue Service|World Bank|International Monetary Fund|Department of the Army|Pentagon|Central Bank of [a-z]+|Homeland Security|Customs (?:and|&) Border)|U\.?N\.? (?:Peace|Head)\w*|FBI|IMF|IRS)\b")
+FAKE_PAPERS = re.compile(r"\b(?:anti[- ]?terroris[mt] (?:certificate|clearance)|(?:fund|payment) release (?:order|form|certificate|code)|certificate of deposit of consignment|consignment (?:box|trunk) (?:delivery|release)|diplomatic (?:courier|box|consignment|delivery|agent(?=[^.\n]{0,60}\b(?:deliver|box|trunk|consignment|package|fee|funds|airport)\w*))|"
+                         r"non[- ]inspection (?:fee|certificate)|leave (?:(?:request|application|permit|processing|form|clearance) ){0,3}fee|(?:vacation|marriage) (?:leave|permit|request|clearance) (?:\w+ )?fee|(?:leave|vacation) (?:request|application) form for (?:sgt|sergeant|general|captain|major|colonel)|next of kin claim|inheritance (?:fund|claim|release)|"
+                         r"unclaimed inheritance|atm (?:master)?card (?:payment|department|delivery)|yellow tag (?:fee|certificate)|ownership certificate fee|certificate of (?:clean money|money laundering clearance)|money laundering clearance|"
+                         r"(?:paquete|pacote|pacco) diplom[aá]tico|colis diplomatique|diplomatisches paket|(?:tasa|taxa|tassa|frais|geb[uü]hr) (?:de|di|f[uü]r) (?:la )?(?:liberaci[oó]n|libera[cç][aã]o|sblocco|d[ée]blocage|lib[ée]ration|freigabe) (?:del?|do|dos|des|du|dei|der) (?:paquete|pacote|pacco|colis|fondos?|fundos?|fondi|fonds)|"
+                         r"certificad[oa] anti[- ]?terroris(?:mo|ta)|certificat anti[- ]?terroris(?:me|te)|certificato anti[- ]?terrorismo|anti[- ]?terror[- ]?zertifikat|certifi(?:cado|cat|cato) (?:de|di) (?:no|non)[- ]?(?:lavado|blanchiment|riciclaggio))\b", re.I)
+BIG_NAMES = re.compile(r"\b((?i:United Nations|Federal Bureau of Investigation|Interpol|Internal Revenue Service|World Bank|International Monetary Fund|Department of the Army|Pentagon|Central Bank of [a-z]+|Homeland Security|Naciones Unidas|Na[cç][oõ]es Unidas|Nations Unies|Vereinte Nationen|Nazioni Unite|Verenigde Naties|Banco Mundial|Banque mondiale|Weltbank|Customs (?:and|&) Border)|U\.?N\.? (?:Peace|Head)\w*|FBI|IMF|IRS)\b")
 
 
 def sender_of(text):
     """The large organisation a document says it is from: one of its first lines starts with the name. A résumé that mentions the World Bank isn't from the World Bank."""
-    lines = [x for x in str(text or "")[:5000].splitlines() if x.strip()]
-    m = next((m for m in (re.match(r"\W*(?i:(?:the|u\.?s\.?|united states|from|office of|confidential|official|subject|federal|department of)\W+){0,3}" + BIG_NAMES.pattern[2:], x) for x in lines[:4]) if m), None)
+    lines = [x for x in str(text or "")[:5000].splitlines() if x.strip()][:4]
+    person = lambda x: 2 <= len(x.split()) <= 4 and looks_like_name(x.strip()) and fold(x.split()[0]) in names()["first"] and fold(x.split()[-1]) in names()["last"]   # noqa: E731
+    lines = lines[:next((k for k, x in enumerate(lines) if person(x)), 4)]   # what comes under a name is about that person: "World Bank, intern 2010"
+    m = next((m for m in (re.match(r"\W*(?i:(?:the|u\.?s\.?|united states|from|office of|confidential|official|subject|federal|department of)\W+){0,3}" + BIG_NAMES.pattern[2:], x) for x in lines) if m), None)
     name = " ".join(m.group(1).split()) if m else ""
     return name if len(name) <= 3 else name.title().replace(" Of ", " of ").replace(" And ", " and ").replace(" The ", " the ")
 
@@ -747,17 +782,19 @@ def read_chat(messages, them, case, their_tz, my_tz, stamp):
 
     # Long messages that came faster than anyone types. Only exports that keep the seconds can show this.
     if messages[0]["at"] and sum(1 for m in messages if m["at"].second) > len(messages) * 0.3:
-        quick, example = 0, ""
+        quick, example, in_a_row, long = 0, "", 0, 0
         for i, m in theirs:
             gap = (m["at"] - messages[i - 1]["at"]).total_seconds() if i else 0
+            long += len(m["text"]) >= 150
             if len(m["text"]) >= 150 and 0 < gap and len(m["text"]) / gap > 15:
                 quick += 1
+                in_a_row += messages[i - 1]["sender"] == them   # nobody types the second while the first isn't sent
                 example = example or f"{len(m['text'])} characters {plural(int(gap), 'second')} after the message before"
-        if quick >= 3:
+        if quick >= 3 and (in_a_row >= 2 or quick * 2 >= long):   # finishing a draft while the other one writes happens to everybody now and then
             signals.append({"level": "warn", "tag": "script", "text": f"{quick} long messages came faster than anyone can type (one had {example}), so they were pasted. Dictating or finishing a draft can look like this too"})
 
     # The same long text sent twice.
-    counts = Counter(re.sub(r"\W+", " ", fold(m["text"])).strip() for _, m in theirs if len(m["text"]) >= 80)
+    counts = Counter(re.sub(r"\W+", " ", fold(t)).strip() for _, m in theirs if len(t := WEB.sub(" ", m["text"]).strip()) >= 80)   # a link sent again is only a link
     twice = [t for t, n in counts.items() if n >= 2]
     if twice:
         signals.append({"level": "warn", "tag": "script", "text": f"They sent you the same long message more than once: \"{twice[0][:80]}…\". That happens when messages are copied from a list"})
@@ -784,9 +821,9 @@ def read_chat(messages, them, case, their_tz, my_tz, stamp):
     if spread(given) >= 2 + (messages[-1]["at"].year - messages[0]["at"].year if messages[0]["at"] else 0):
         signals.append({"level": "warn", "tag": "story", "text": f"They gave different ages: {', '.join(f'{a} ({day})' for a, day in sorted(given.items()))}. Check the quotes below"})
     for one, rx1, other, rx2 in OPPOSITES:
-        a, b = (next(((quote(m["text"], hit, 30), when(m, i)) for i, m in theirs if (hit := re.search(rx, m["text"], re.I))), None) for rx in (rx1, rx2))
+        a, b = (next(((quote(m["text"], hit, 30), when(m, i)) for i, m in theirs if (hit := re.search(rx, m["text"], re.I)) and not re.search(r"\b(?:said|says|told me|asked)\b[^.!?]{0,20}$", m["text"][:hit.start()], re.I)), None) for rx in (rx1, rx2))
         if a and b:
-            signals.append({"level": "warn", "tag": "story", "text": f"They wrote about {one} (\"{a[0]}\", {a[1]}) and about {other} (\"{b[0]}\", {b[1]}). Both can be true, for example in a second marriage or after a joke, so ask"})
+            signals.append({"level": "warn", "tag": "story", "text": f"Two things they wrote don't go together: {one} (\"{a[0]}\", {a[1]}) and {other} (\"{b[0]}\", {b[1]}). Both can be true, for example in a second marriage or after a joke, so ask"})
     return signals, told, weather
 
 
@@ -806,11 +843,11 @@ def tell(theirs, stamp):
         if quotes:
             told.append({"label": label, "quotes": quotes[:6], "more": max(0, len(quotes) - 6)})
     for i, m in theirs:
-        if m["at"] and len(m["text"]) < 300 and not NOT_NOW.search(m["text"]):
+        if m["at"] and len(m["text"]) < 300 and not NOT_NOW.search(m["text"]) and not ELSEWHERE.search(m["text"]) and not HEARSAY.search(m["text"]):
             for kind, rx in WEATHER:
                 hit = re.search(rx, m["text"], re.I)
                 if hit:
-                    weather.append({"at": m["at"].isoformat(), "kind": kind, "text": quote(m["text"], hit, 25), "n": i + 1})
+                    weather.append({"at": m["at"].isoformat(), "kind": kind, "text": quote(m["text"], hit, 25), "n": i + 1, "here": bool(HERE_NOW.search(m["text"]))})
     return told, weather[:40]
 
 
@@ -818,11 +855,16 @@ def tell(theirs, stamp):
 ELSEWHERE = re.compile(r"\b(?:in|from|at|to|near|over) (?!the )[A-Z][a-z]+|(?i:\b(?:on |next |this |last )?(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\b(?:next|this) (?:week|month)\b|\b(?:plane|flight|airport|cruise|vacation|holidays|trip|beach)\b)")
 
 
+# Somebody else's weather, a film, or how it is in general: "my brother told me it's snowing", "I love when it's snowing".
+HEARSAY = re.compile(r"\b(?:says?|said|saying|told|tells|heard|texted|when(?:ever)?|if|because of|movie|film|series|show|song|mood|remember|imagine|wish|dream\w*|every(?:where| time| winter| year)|there|my (?:mom|mum|mother|dad|father|parents|brother|sister|son|daughter|friend|cousin|aunt|uncle)(?:'s)?)\b", re.I)
+HERE_NOW = re.compile(r"\b(?:here|outside|out there|my (?:window|street|yard|garden|town|city|place|area))\b", re.I)
+
+
 def the_sky(theirs, my_tz):
     """What they wrote about the sun and about holidays, with the exact moment, for enrich.py to compare with the place they say they live."""
     out = []
     for i, m in theirs:
-        if m["at"] and len(m["text"]) < 200 and not NOT_NOW.search(m["text"]) and not ELSEWHERE.search(m["text"]):
+        if m["at"] and len(m["text"]) < 200 and not NOT_NOW.search(m["text"]) and not ELSEWHERE.search(m["text"]) and not HEARSAY.search(m["text"]):
             for kind, rx in (*SUN, ("holiday", HOLIDAY)):
                 hit = re.search(rx, m["text"], 0 if kind == "holiday" else re.I)
                 if hit and (kind == "holiday" or not NOT_THIS_MOMENT.search(m["text"])):

@@ -56,10 +56,11 @@ contact the person. Use it on profiles that are talking to you, not to track peo
 | Videos | Frames extracted and treated as photos | Free, offline |
 | Email extras | How long it has been in known data leaks, code published with it, Gravatar name, photo and accounts, throwaway providers, domain age, mail servers, whether an Outlook or Hotmail address exists, which university it belongs to, Proton creation date, StopForumSpam | Free |
 | Email headers | Real sending server, IP location, Tor, VPN and hosting addresses, spoofing checks, sender's clock | Free |
-| Chat export or screenshots | Scam patterns, active hours, "good morning"s and "it's 6 pm here" against their claimed time zone, amounts and payment services of another country, messages with template blanks or somebody else's name in them, pasted text, copied love quotes, parcel numbers that can't be real, stories that change, reused-script search | Free, offline |
+| Chat export or screenshots | Requests for money or login codes, blackmail, wanting to get into your phone, wanting your papers, passing on money or parcels, easy-money tasks, offers to get lost money back, active hours, "good morning"s and "it's 6 pm here" against their claimed time zone, amounts and payment services of another country, messages with template blanks or somebody else's name in them, pasted text, copied love quotes, parcel numbers that can't be real, stories that change, reused-script search | Free, offline |
 | The weather, the sun and holidays | "It's snowing", "watching the sunset" and "it's a public holiday here", compared with what it was where they say they live | Free |
 | Fake firms | Their numbers, email addresses and employer, also the ones in the chat and in documents, against 1,756 fake or unregistered firms on the SEC's warning list, and email addresses against 420 on the French regulator's | Free |
-| Chats in other languages | Spanish, Portuguese, French, German, Italian and Dutch: money, codes, investments, moving to WhatsApp, no video, secrecy, and names, ages and places they give. For twenty other languages the page says that the words couldn't be read | Free, offline |
+| If they threaten you | When a message reads like blackmail, the top of the page says what helps: not paying, how to keep pictures off the big platforms for free, and where to report it in the US and the UK | Free, offline |
+| Chats in other languages | Spanish, Portuguese, French, German, Italian and Dutch: money, codes, threats, investments, moving to WhatsApp, no video, secrecy, and names, ages and places they give. For twenty other languages the page says that the words couldn't be read | Free, offline |
 | Chat review by Claude | Tactics, contradictions, what counts in their favour, next steps | Opt-in, Anthropic API key |
 
 Without a key, reverse image search can't be automated short of scraping Google, so each photo gets
@@ -162,7 +163,8 @@ Things they told you or sent you:
   --mrz "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<|L898902C36UTO7408122F1204159ZE184226B<<<<<10"
 ```
 
-- `--chat` takes a WhatsApp "Export chat" .txt or .zip, a Telegram `result.json`, an Instagram or
+- `--chat` takes a WhatsApp "Export chat" .txt or .zip from a phone in any of the usual date styles, messages copied from WhatsApp Web or
+  Telegram, a Telegram `result.json` (of one chat or of everything), an Instagram or
   Facebook `message_1.json` (from "Download your information"), or plain
   `2026-01-31 21:04 Name: text` lines. Hinge, Tinder and Bumble have no export, so copy or type the
   chat into a text file with each message starting with `Me:` or their name and a colon, or use `--chat-image`. Without
@@ -288,8 +290,11 @@ storage between local files. Firefox may not, so scores can show "Not scored" th
   different kinds point to one country that they never mentioned, the page says so once, as a question.
 - **Card numbers, their security codes and passwords** in a chat are blanked before anything is saved, shown or sent to `--llm`. Only the digits that name
   the bank and the last four stay. Your export itself isn't changed.
-- **Other languages** were tried on 266,000 everyday sentences, most of them from Mozilla's Common Voice collection: 69 were taken for a scam phrase, more than
-  half of those for some form of "I love you". Of 109 typical lines from scammers, written for this test, all are found, which says less than real ones would. English was recognised for all 37,756 speakers of another collection.
+- **Requests** are read in every part of a message, so "I would never ask you for money. But please send me $500" counts, and "you don't have to send me money"
+  and "my sister asked me for money" don't. Tried on 259,600 messages of ordinary conversation, 2 were taken for a request for money and none for blackmail or the other
+  kinds. The lines from scammers used for this test were written for it, and all but 6 of 135 are found.
+- **Other languages** were tried on 266,000 everyday sentences, most of them from Mozilla's Common Voice collection: 71 were taken for a scam phrase, two
+  thirds of those for some form of "I love you". Of 180 typical lines from scammers, written for this test, all are found, which says less than real ones would. English was recognised for all 37,756 speakers of another collection.
 - **Names** were tried on 20,000 pairs of strangers with common American names: none was taken for the same person.
 - **Ages** on dating profiles are only held against them when the username is unusual or the profile uses their photos.
 - **One username is one source.** Fifteen accounts called @peter that give another name are one finding, not fifteen, and
@@ -377,7 +382,7 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 python3 -m unittest discover -s tests
 ```
 
-462 tests cover the offline logic directly, every online service through canned responses in
+491 tests cover the offline logic directly, every online service through canned responses in
 `tests/mock_services.py`, how accounts are joined, and regression cases for false positives (innocent chat messages,
 accented names, foreign phone numbers, common job titles). `tests/test_whole.py` runs the whole program on a made-up scammer
 with 38 planted clues, which all have to reach the page, and on six honest people, who have to come out clean. They don't prove the live services still answer in that format.

@@ -184,7 +184,7 @@ class Weather(unittest.TestCase):
     def look(self, said, days, **case):
         first = datetime(2026, 11, 2)
         daily = {"time": [(first + timedelta(days=i)).date().isoformat() for i in range(len(days))], **{k: [d[i] for d in days] for i, k in enumerate(("temperature_2m_min", "temperature_2m_max", "precipitation_sum", "snowfall_sum"))}}
-        rows = [{"at": (first + timedelta(days=d, hours=12)).isoformat(), "kind": k, "text": f"it is {k}", "n": i + 1} for i, (d, k) in enumerate(said)]
+        rows = [{"at": (first + timedelta(days=d, hours=12)).isoformat(), "kind": k, "text": f"it is {k} here", "n": i + 1, "here": True} for i, (d, k) in enumerate(said)]
         with mock_net({"https://archive-api.open-meteo.com/": page({"daily": daily})}):
             return traces.weather(dict({"location": "Houston, TX"}, **case), rows)
 

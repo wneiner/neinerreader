@@ -87,7 +87,8 @@ HOSTED = {"zendesk.com", "freshdesk.com", "intercom.help", "gitbook.io", "notion
 SECOND_LEVEL = {"co", "com", "net", "org", "ac", "gov", "edu", "or", "ne", "go", "gob", "mil", "nom", "sch", "ltd", "plc"}
 MAIL_RELAYS = re.compile(r"google\.com|googlemail\.com|outlook\.com|protection\.outlook|hotmail\.com|yahoo\.com|yahoodns|"
                          r"icloud\.com|apple\.com|amazonses\.com|protonmail|proton\.me|sendgrid|mailgun|mailchimp|zoho\.|"
-                         r"messagingengine|fastmail|secureserver\.net|gmx\.", re.I)
+                         r"messagingengine|fastmail|secureserver\.net|gmx\.|\bme\.com|\.me\.com|\.apple\b|web\.de|kundenserver|mail\.ru|yandex|qq\.com|163\.com|mimecast|pphosted|"
+                         r"\b(?:smtp|asmtp|mail|mailout|mout|mx|mta|omta|resqmta|resomta|relay|outbound)[\w-]*\.(?:[\w-]+\.)*(?:t-online\.de|orange\.fr|wanadoo\.fr|free\.fr|laposte\.net|libero\.it|comcast\.net|btinternet\.com|sky\.com|virginmedia\.com|telenet\.be|ziggo\.nl|kpnmail\.nl|bluewin\.ch|seznam\.cz|wp\.pl|onet\.pl|cox\.net|charter\.net|verizon\.net|att\.net|rogers\.com|bigpond\.com)", re.I)
 # Regulator pages listing unregistered or scam "investment" sites.
 WATCHLISTS = [
     ("California DFPI Crypto Scam Tracker", "https://dfpi.ca.gov/consumers/crypto/crypto-scam-tracker/"),
@@ -617,7 +618,9 @@ def header_checks(case, case_dir):
     if not os.path.isfile(path):
         return None
     with open(path, "rb") as f:
-        raw = f.read(4 << 20)
+        raw = re.sub(rb"^(?:\xef\xbb\xbf|\s*\n)+", b"", f.read(4 << 20))   # what copying leaves in front
+    if (edge := re.match(rb"([ \t]+)[\w-]+:", raw)):   # copied with an indent
+        raw = re.sub(rb"(?m)^" + edge.group(1), b"", raw)
     # The modern parser decodes names properly but can fail on deliberately broken headers; the old one never does.
     try:
         return _read_headers(email.message_from_bytes(raw, policy=email.policy.default))
@@ -631,22 +634,27 @@ def _read_headers(msg):
     reply = email.utils.parseaddr(str(msg.get("Reply-To", "")))
     rpath = email.utils.parseaddr(str(msg.get("Return-Path", "")))
     out["name"] = frm[0] if looks_like_name(frm[0]) else ""
+    if not any(msg.get(k) for k in ("From", "Received", "Date", "Return-Path")):
+        out["signals"].append(sig("warn", "No email headers were found in that text, so nothing about the email was checked. Copy everything that \"Show original\" or \"View source\" shows"))
+        return out
     if frm[1]:
         out["facts"].append(fact("From", f"{frm[0]} <{frm[1]}>".strip()))
-    if reply[1] and reply[1].lower() != frm[1].lower():
+    alike = lambda a: re.sub(r"\+[^@]*(?=@)", "", a.lower()).replace("@googlemail.com", "@gmail.com")   # noqa: E731
+    if reply[1] and alike(reply[1]) != alike(frm[1]):
         out["facts"].append(fact("Reply-To", reply[1]))
         out["reply_to"] = reply[1].lower()
-        out["signals"].append(sig("warn", "Replies go to a different address than the sender"))
+        ends = [registrable(a.split("@")[-1]) for a in (reply[1], frm[1])]
+        out["signals"].append(sig("info", f"Replies go to another address of {ends[0]}") if ends[0] == ends[1] and ends[0] not in FREE_MAIL else sig("warn", "Replies go to a different address than the sender"))
     if rpath[1] and frm[1] and registrable(rpath[1].split("@")[-1]) != registrable(frm[1].split("@")[-1]):
         out["signals"].append(sig("info", f"Envelope sender domain ({rpath[1].split('@')[-1]}) differs from the From domain. "
                                           "Normal for mailing services"))
-    auth = " ".join(str(v) for v in msg.get_all("Authentication-Results", []))
+    auth = [str(v) for v in msg.get_all("Authentication-Results", [])]   # the first is from the server closest to you
     res = {}
     for mech in ("spf", "dkim", "dmarc"):
-        m = re.search(rf"\b{mech}=(\w+)", auth, re.I)
-        if m:
-            res[mech] = m.group(1).lower()
-            out["facts"].append(fact(mech.upper(), m.group(1)))
+        found = next((f for f in (re.findall(rf"\b{mech}=(\w+)", a, re.I) for a in auth) if f), [])
+        if found:   # a mailing list adds a signature of its own, and one that is right is enough
+            res[mech] = "pass" if "pass" in map(str.lower, found) else found[0].lower()
+            out["facts"].append(fact(mech.upper(), res[mech]))
     if res.get("dmarc") == "fail":
         out["signals"].append(sig("bad", "DMARC failed: the From address may be forged", "spoof"))
     elif res.get("dmarc") != "pass":
@@ -686,13 +694,13 @@ def _read_headers(msg):
         sender_part = text.split(" by ", 1)[0]
         if MAIL_RELAYS.search(sender_part):
             continue  # a provider's relay, not the person's connection
-        ips += re.findall(r"\[(\d{1,3}(?:\.\d{1,3}){3})\]", sender_part)
+        ips += re.findall(r"\[(?:IPv6:)?(\d{1,3}(?:\.\d{1,3}){3}|(?=[0-9a-fA-F:]*:[0-9a-fA-F:]*:)[0-9a-fA-F:]{6,45})\]", sender_part)
     origin = next((ip for ip in ips if public(ip)), None)
     if origin:
         out["facts"].append(fact("First public IP", origin))
         out["origin_ip"] = origin
     else:
-        out["signals"].append(sig("info", "No sender IP in the headers. Gmail, Outlook and Proton hide it"))
+        out["signals"].append(sig("info", "No sender IP in the headers. Gmail, Outlook and Proton hide it") if out["hops"] else sig("info", "These headers have no \"Received\" lines, so where the email came from can't be read. Copy everything that \"Show original\" or \"View source\" shows"))
     return out
 
 
@@ -1552,17 +1560,29 @@ def document_text(path):
         return "\n".join(subprocess.run(["tesseract", os.path.join(tmp, f), "-"], capture_output=True, timeout=60).stdout.decode("utf-8", "replace") for f in sorted(os.listdir(tmp)))
 
 
-def read_document(d, text):
-    """What the words of a document say: phrases from invented papers, and the addresses, numbers and links in it."""
+def read_document(d, text, claimed="", own=""):
+    """What the words of a document say: phrases from invented papers, and the addresses, numbers and links in it. claimed and own: the name and address they gave, which are on real papers too."""
     d["signals"] += clues.paper(text)
     clean = lambda kind, flags=0: list(dict.fromkeys(h.rstrip(".,;:!?") for h in re.findall(chat.FOUND[kind], text[:50_000], flags)))   # noqa: E731
     mails, phones = clean("emails", re.I)[:4], [p for p in clean("phones") if p.startswith("+") and 9 <= len(re.sub(r"\D", "", p)) <= 15][:4]
     d["emails"], d["phones"] = [m.lower() for m in mails], ["+" + re.sub(r"\D", "", p) for p in phones]
     d["urls"] = [u for u in clean("links", re.I) if re.match(r"https?://|www\.", u, re.I)][:5]
     d["facts"] += [fact(label, ", ".join(found)) for label, found in (("Email addresses in it", mails), ("Phone numbers in it", phones), ("Links in it", d["urls"])) if found]
-    free = next((m for m in mails if m.rsplit("@", 1)[1].lower() in FREE_MAIL), "")
+    parts = [fold(p) for p in claimed.split() if len(p) > 2]
+    theirs = lambda m: m.lower() == own.lower() or parts and parts[-1] in m.lower().split("@")[0]   # noqa: E731
+    free = next((m for m in mails if m.rsplit("@", 1)[1].lower() in FREE_MAIL and not theirs(m)), "")
     if free and (office := clues.sender_of(text)):
         d["signals"].append(sig("bad", f"It says it is from {office}, but the address in it is {free}. Real ones write from their own address, never from a free one", "edited"))
+
+
+def pdf_words(raw, coded=None):
+    """A string from inside a PDF as text: with its escapes taken out, and read as UTF-16 when it says so."""
+    if coded is not None:
+        digits = re.sub(rb"\s", b"", coded)
+        raw = bytes.fromhex((digits + b"0" * (len(digits) % 2)).decode())
+    else:
+        raw = re.sub(rb"\\([0-7]{1,3}|.)", lambda m: bytes([int(m.group(1), 8) & 255]) if m.group(1)[:1] in b"01234567" else {b"n": b"\n", b"r": b"\r", b"t": b"\t"}.get(m.group(1), m.group(1)), raw, flags=re.S)
+    return " ".join((raw[2:].decode("utf-16-be", "ignore") if raw.startswith(b"\xfe\xff") else raw.decode("latin-1")).split())
 
 
 @offline_ok
@@ -1579,7 +1599,8 @@ def document_checks(case_dir):
         except (OSError, ValueError, subprocess.SubprocessError):
             meta = {}
     with open(os.path.join(case_dir, "case.json"), encoding="utf-8") as f:
-        claimed = json.load(f).get("name", "")
+        case = json.load(f)
+        claimed, own = str(case.get("name") or ""), str(case.get("email") or "")
     try:
         with open(os.path.join(case_dir, "results", "photos.json"), encoding="utf-8") as f:   # pictures of documents have been read already
             pictured = json.load(f).get("read") or {}
@@ -1595,9 +1616,9 @@ def document_checks(case_dir):
             with open(path, "rb") as f:
                 blob = f.read(8 << 20)
             for key in ("Producer", "Creator", "Author", "Title", "CreationDate", "ModDate"):
-                hit = re.search(rb"/" + key.encode() + rb"\s*\(([^)]{1,200})\)", blob)
+                hit = re.search(rb"/" + key.encode() + rb"\s*(?:\(((?:\\.|[^\\)]){1,400})\)|<([0-9A-Fa-f\s]{2,800})>)", blob, re.S)
                 if hit:
-                    val = hit.group(1).decode("latin-1")
+                    val = pdf_words(hit.group(1), hit.group(2))
                     stamp = re.match(r"D:(\d{4})(\d{2})(\d{2})(\d{2})?(\d{2})?(\d{2})?([Z+\-][\d']*)?", val)
                     if stamp:  # PDF date, e.g. D:20261020101500+02'00'
                         g = [x or "00" for x in stamp.groups()[:6]]
@@ -1612,7 +1633,7 @@ def document_checks(case_dir):
             if val and not any(f["value"] == val for f in d["facts"]):
                 d["facts"].append(fact(label, val[:120]))
         tools = " ".join(str(m.get(k, "")) for k in ("CreatorTool", "Creator", "Producer", "Software", "HistorySoftwareAgent")).lower()
-        hit = next((e for e in DOC_EDITORS if e in tools), None)
+        hit = next((e for e in DOC_EDITORS if re.search(rf"\b{e}(?![a-z])", tools)), None)   # Canvas is a school's program
         if hit:
             d["signals"].append(sig("warn", f"Made or edited with {hit.title()}. Banks, courts and government offices rarely "
                                             "issue documents from this kind of tool", "edited"))
@@ -1632,7 +1653,9 @@ def document_checks(case_dir):
             if claimed and names_match(author, claimed) is False:
                 d["signals"].append(sig("info", f"The file's author field says \"{author}\". That is whoever's software saved it", "name"))
         if not d["facts"]:
-            d["signals"].append(sig("info", "No metadata (removed, or a plain scan or screenshot)"))
+            readable = os.path.getsize(path) > 0 and not m.get("Error") and (m.get("FileType") or name.lower().endswith(".pdf"))
+            d["signals"].append(sig("info", "No metadata (removed, or a plain scan or screenshot)" if readable else "The file is empty, so there was nothing to check" if not os.path.getsize(path) else
+                                    "The details inside couldn't be read. Either the file is damaged, or ExifTool isn't installed (./catfish-check.sh setup)"))
         if name.lower().endswith(".pdf"):
             with open(path, "rb") as f:
                 blob = f.read(32 << 20)
@@ -1640,11 +1663,11 @@ def document_checks(case_dir):
             if saves >= 2:
                 d["signals"].append(sig("info", f"The file was saved in {saves} steps, so something was added after it was first made. Signing or filling in a form does that too"))
             try:
-                read_document(d, document_text(path))
+                read_document(d, document_text(path), claimed, own)
             except (OSError, subprocess.SubprocessError):
                 d["signals"].append(sig("info", "The words in it couldn't be read"))
         elif isinstance(pictured, dict) and isinstance(pictured.get(d["sha256"]), dict):
-            read_document(d, str(pictured[d["sha256"]].get("text") or ""))
+            read_document(d, str(pictured[d["sha256"]].get("text") or ""), claimed, own)
         out.append(d)
     return out
 

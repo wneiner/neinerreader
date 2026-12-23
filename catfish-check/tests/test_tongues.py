@@ -179,7 +179,7 @@ class Phrases(unittest.TestCase):
     def test_ordinary_lines_are_not(self):
         wrong = []
         for code, text in rows(HONEST):
-            wrong += [f"{code} {kind}: {text}" for kind in tongues.WORDS[code] if (hit := tongues.find(kind, [code], text)) and not (kind == "money" and (chat.splitting_costs(text) or chat.harmless(text, hit)))]
+            wrong += [f"{code} {kind}: {text}" for kind in tongues.WORDS[code] if chat.wanted(kind, text, [code])]
             wrong += [f"English {key}: {text}" for key, _, _, rx in chat.PATTERNS if re.search(rx, text, re.I)]
         self.assertEqual(wrong, [])
 
@@ -207,7 +207,7 @@ class Languages(unittest.TestCase):
     def test_a_chat_that_can_not(self):
         out = talk("Cześć, jak się masz? Ja jestem w pracy", "Potrzebuję pieniędzy na bilet, czy możesz mi wysłać 200 euro?", "Nie mów o tym nikomu, to jest nasz sekret", "Kocham cię bardzo i chcę być z tobą")
         self.assertEqual(out["language"], {"code": "pl", "name": "Polish", "read": False})
-        self.assertTrue(any("nothing in their messages was looked at for scam phrases" in s["text"] for s in out["signals"]))
+        self.assertTrue(any("so only the English ones were looked for" in s["text"] for s in out["signals"]))
 
     def test_a_language_nobody_told_it_about(self):
         out = talk("Habari yako mpenzi wangu, natumaini uko salama leo", "Naomba unitumie pesa kidogo kwa ajili ya hospitali", "Usimwambie mtu yeyote kuhusu jambo hili mpenzi", "Nakupenda sana na ninataka kukuona hivi karibuni")

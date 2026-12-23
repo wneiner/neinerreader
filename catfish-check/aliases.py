@@ -14,7 +14,7 @@ from common import HOW, PARTICLES, TITLES, fold, looks_like_name, name_relation,
 
 _WORDS = r"(?:(?:dr|mr|mrs|ms|sgt|capt|gen|col|lt|maj|rev|engr|prof|sir|hon)\.? )?([^\W\d_][^\W\d_.'’-]*(?:['’-][^\W\d_]+)*(?:(?:(?<=\W[A-Za-z])\.)? [^\W\d_][^\W\d_.'’-]*(?:['’-][^\W\d_]+)*){0,4})"   # up to five words. How many of them are a name is worked out below
 _KINDS = r"(?:(?:full|real|first|legal|birth|given|actual|complete|official|proper) ){0,2}"
-SELF = (   # (pattern, kind): "says so" when the sentence says that it is a name, "is" for I'm ..., which can be anything, "nick" for what others call them
+SELF = (   # (pattern, kind): "says so" when the sentence says that it is a name, "is" for I'm ..., which can be anything, "nick" for what others call them, "sign" for the name under a message, which can be the reader's: "Lots of love, Anna"
     (re.compile(rf"(?<![\"“'‘])\bmy {_KINDS}names?(?: is|'s|’s)?[: ]+(?:really |actually |just |also )?" + _WORDS, re.I), "says so"),
     (re.compile(rf"(?<![\"“'‘])(?<!\w){tongues.NAME_IS}[: ]+" + _WORDS, re.I), "says so"),
     (re.compile(r"\b(?:you can|please|just|friends|family|people|everyone|everybody|they)(?: all| can| usually)? call me " + _WORDS, re.I), "nick"),
@@ -24,10 +24,10 @@ SELF = (   # (pattern, kind): "says so" when the sentence says that it is a name
     (re.compile(r"\b(?:this is|it(?:'s|’s| is)) " + _WORDS + r" from (?:tinder|bumble|hinge|badoo|okcupid|match|facebook|instagram|whats ?app|telegram|the (?:app|dating \w+|site|group))\b", re.I), "is"),
     (re.compile(r"\bit(?:'s|’s| is) me,? " + _WORDS + r"(?=\s*(?:[^\w\s'’]|$|\n|from\b))", re.I), "is"),
     (re.compile(r"^\W*(?:(?:hi|hey|hello|good (?:morning|evening|afternoon))[^.!?\n]{0,15}[,! ]+)?" + _WORDS + r" here\b(?=\s*(?:[^\w\s'’]|$|\n|from\b))", re.I), "is"),
-    (re.compile(r"(?:^|\n|[.!?] )love(?: always| you)?, ?" + _WORDS + r"\s*[^\w\s]*\s*$", re.I), "is"),
+    (re.compile(r"(?:^|\n|[.!?] )love(?: always)?, ?" + _WORDS + r"\s*[^\w\s]*\s*$", re.I), "sign"),
     (re.compile(r"^(?:hi|hello|hey|good (?:morning|evening|afternoon|day))[^.!?\n]{0,25}[,.! ]+this is " + _WORDS + r"(?=\s*(?:[.!:)]|$|\n| from\b| here\b))", re.I), "is"),
     (re.compile(r"\b(?:it(?:'s|’s| is)|this is) " + _WORDS + r" (?:here|speaking|again)\b", re.I), "is"),
-    (re.compile(r"(?:^|\n|[.!,] )(?:yours(?: truly| sincerely| always| forever)?|with (?:all my )?love|lots of love|sincerely|kind regards|best regards|regards|kisses|hugs|your (?:love|man|husband|wife|king|queen))[ ,!.\n-]+" + _WORDS + r"\s*[^\w\s]*\s*$", re.I), "is"),
+    (re.compile(r"(?:^|\n|[.!,] )(?:yours(?: truly| sincerely| always| forever)?|with (?:all my )?love|lots of love|sincerely|kind regards|best regards|regards|kisses|hugs|your (?:love|man|husband|wife|king|queen))[ ,!.\n-]+" + _WORDS + r"\s*[^\w\s]*\s*$", re.I), "sign"),
 )
 FILMS = re.compile(r"\b(?:inigo montoya|forrest gump|slim shady|james bond|maximus decimus|walter hartwell|tyler durden|jack sparrow|groot|spartacus|homer simpson|harry potter|batman|bruce wayne|tony stark|peter parker|clark kent|jason bourne|james t\.? kirk|luke skywalker|darth vader|michael scott)\b", re.I)   # "My name is ... You killed my father"
 SOMEBODY_ELSE = re.compile(r"\b(?:his|her|their|sister|brother|daughter|son|mother|father|mom|mum|dad|wife|husband|friend|cousin|neighbou?r|assistant|secretary|nurse)\b", re.I)   # "this is Emma, Mark's daughter"
@@ -90,18 +90,26 @@ def sender(name):
     return "" if re.search(r"(?i)\b(?:no[- ]?reply|reply|user|meetings?|webinars?|customer|gmail|outlook|icloud|yahoo)\b", name) else name.strip()
 
 
-def self_names(theirs, stamp):
-    """[{"name", "text", "at", "n", "nick"}] for each name they gave themselves in the chat, the first time they did. nick marks what others call them, which can be anything."""
-    found = {}
+MYSELF = {"me", "you", "i", "myself", "ich", "yo", "moi", "eu", "io", "ik"}   # how a chat that was typed up by hand names the reader
+
+
+def self_names(theirs, stamp, readers=None):
+    """[{"name", "text", "at", "n", "nick"}] for each name they gave themselves in the chat, the first time they did. nick marks what others call them, which can be anything.
+    readers: how the chat names everybody else, so that "Good night, Anna" isn't taken for their own name."""
+    found, called = {}, [r for r in readers or [] if looks_like_name(r) and fold(r) not in MYSELF]
     for i, m in theirs:
         text = m["text"][:4000].replace("’", "'")
         for rx, kind in SELF:
             for hit in rx.finditer(text):
                 if QUOTED.search(text[:hit.start()]) or kind == "is" and re.match(r"(?:.*\b)?(?:this is|it'?s|it is)\b", hit.group(0), re.I | re.S) and SOMEBODY_ELSE.search(text):
                     continue
-                name = _name_in(hit.group(1).split(), text[hit.end(1):], kind)
+                if kind == "sign" and readers is not None and not called:   # nobody knows whether that is the reader
+                    continue
+                name = _name_in(hit.group(1).split(), text[hit.end(1):], "is" if kind == "sign" else kind)
+                if name and kind != "says so" and any(name_relation(name, r)[0] is True or fold(name.split()[0]) == fold(r.split()[0]) for r in called):
+                    continue
                 if name and looks_like_name(name) and not FILMS.search(name) and not any(fold(k) == fold(name) for k in found):
-                    found[name] = {"name": name, "text": clues.quote(text, hit, 30), "at": stamp(m), "day": clues.when(m, i) if m.get("at") else "", "n": i + 1, "nick": kind == "nick", "aside": kind == "is"}
+                    found[name] = {"name": name, "text": clues.quote(text, hit, 30), "at": stamp(m), "day": clues.when(m, i) if m.get("at") else "", "n": i + 1, "nick": kind == "nick", "aside": kind in ("is", "sign")}
     return list(found.values())[:12]
 
 
@@ -212,11 +220,15 @@ def renamed(site, u, earlier, claimed, usernames=True):
 DATING = {"Tinder", "Bumble", "Hinge", "OkCupid", "Badoo", "Plenty of Fish", "Match", "Lovoo", "Taimi", "Grindr", "Feeld"}   # people close those when they met somebody
 
 
+NO_OWNER = set("""merry out off back closed bye gone fishing proud father mother dad mum mom grandpa grandma rip vibes only good team number soon santa birthday the big little mama papa daddy mister lady boss moving sold sale available busy sleeping working offline vacation holiday photography
+    blessed forever always never life world dream dreams believe strong warrior king queen angel baby""".split())
+
+
 def another(x, y, shop=False):
     """Whether a new name is somebody else's. A nickname, a joke for the holidays, a short form or a marriage isn't."""
-    x, y = (re.sub(r"\s*[|(@/•·~].*$", "", n).strip() for n in (x, y))
+    x, y = (" ".join(re.sub(r"[^\w\s.'’&-]", " ", re.sub(r"\s*[|(@/•·~].*$", "", n)).split()) for n in (x, y))
     verdict, how = name_relation(x, y) if x and y else (None, "")
-    if not shop and any(fold(w).strip(".,!'") in NOT_NAMES | {"merry", "out", "off", "back", "closed", "bye"} for w in y.split()):   # Happy New Year, On vacation
+    if not shop and any(fold(w).strip(".,!'") in NOT_NAMES | NO_OWNER for w in y.split()):   # Happy New Year, On vacation, Gone Fishing
         return False
     return verdict is False and how != "surname" and (len(x.split()) > 1 or shop) and len(y.split()) > 1
 

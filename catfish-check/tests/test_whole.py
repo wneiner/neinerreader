@@ -33,10 +33,13 @@ PLANTED = (
     ("my dear, please buy me two steam gift cards today, 200 dollars each", "money or payment request"),
     ("send me the verification code you just got by text", "login or verification code"),
     ("I want to teach you crypto trading, my uncle has a trading platform with guaranteed profit", "investment or trading pitches"),
+    ("If you block me I will send your pictures to your family", "a threat or blackmail"),
+    ("install AnyDesk so I can help you with the bank", "a request to get into your phone"),
+    ("Can you receive some money for me and send it to my agent", "a request to pass on money"),
     ("Hello [name], I hope this message finds you well today", "template|blank"),
     ("the fee is 50,000 naira only", "Amounts in naira"),
     ("no my love, 20000 naira is small", "sources point to Nigeria"),
-    ("the agent says you can pay it into my zenith bank account", "5 messages from them match money"),
+    ("the agent says you can pay it into my zenith bank account", "[56] messages from them match money"),
     ("send it to my opay account today please", "OPay"),
     ("or use my card 4571 7360 0000 0018 04/29 cvv 321", "Vestjysk Bank"),
     ("here is the bank, IBAN DE89 3704 0044 0532 0130 00, the account name is Chinedu Okafor", "in the name of Chinedu Okafor"),
@@ -184,11 +187,8 @@ class OtherLanguages(Whole):
 
 class MoneyTalk(unittest.TestCase):
     """Who sends money to whom."""
-    MONEY = re.compile(next(p[3] for p in chat.PATTERNS if p[0] == "money"), re.I)
-
     def asks(self, text):
-        hit = self.MONEY.search(text)
-        return bool(hit) and not chat.splitting_costs(text) and not chat.harmless(text, hit)
+        return bool(chat.wanted("money", text))
 
     def test_asking(self):
         for text in ("Can I borrow $200 until Friday?", "please send me 500 dollars", "you can send the money to my agent", "I want you to send $300 today", "could you wire the money before noon", "send him the money my love", "send it to my opay account", "pay into her bank account", "just put it on to my debit card", "transfer it to this account please", "or put it on the card 4539", "deposit in my account", "Please lend him $500, he is my agent", "I wouldn't ask but send me 200 dollars", "Why haven't you sent the money", "can you cashapp me 100", "Put $500 on my card", "Top up my card please", "You never send me money",

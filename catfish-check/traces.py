@@ -1334,7 +1334,7 @@ def compare_days(case, said, spot, out):
         right += fits
         if not fits:
             wrong.append((s, text))
-    if len(wrong) >= 2 or any(s["kind"] == "snow" for s, _ in wrong):
+    if len(wrong) >= 2 or any(s["kind"] == "snow" and s.get("here") for s, _ in wrong):
         s, text = next(((s, t) for s, t in wrong if s["kind"] == "snow"), wrong[0])
         on = date.fromisoformat(s["at"][:10])
         out["signals"].append(E.sig("warn", f"What they wrote about the weather doesn't fit {spot[2]} on {plural(len(wrong), 'day')}" + (f" (and does on {right})" if right else "") + f". On {on.day} {on:%b %Y} they wrote \"{s['text']}\", and it was {text} there. They may have been away that day", "weather"))

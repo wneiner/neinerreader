@@ -27,7 +27,7 @@ from urllib.parse import quote_plus
 import aliases
 import clues
 import tongues
-from common import COUNTRY, fold, home_zone, load_case, name_relation, name_tokens, true_iban, write_atomic
+from common import COUNTRY, fold, home_zone, load_case, name_relation, name_tokens, plural, true_iban, write_atomic
 
 try:
     from zoneinfo import ZoneInfo
@@ -46,8 +46,10 @@ MONEY = r"(?<!\w)(money|cash|funds|[$€£]\s?\d|\d[\d,.]*\s?(usd|dollars?|euros
 PATTERNS = [
     ("money", "bad", "Asks for money or payment details",
      rf"(?<!i will )(?<!i can )(?<!i could )(?<!i would )(?<!i'll )(?<!i ll )(?<!never )(?<!n't )(?<!not )(?<!car )(?<!student )(?<!home )(?<!house )(?<!bank )(?<!my )(?<!the )\b(lend|loan)\b(?! (?:your|his|her|their|him|them|any(?:one|body)|some(?:one|body)|people)\b).{{0,40}}{MONEY}|(?<!never )(?<!n't )(?<!not )(?<!\bi )(?<!\bi always )(?<!\bi still )(?<!\bi usually )(?<!used to )\b(send|wire|transfer)\b.{{0,40}}{MONEY}|(?<!never )(?<!n't )(?<!not )\bborrow\b.{{0,40}}{MONEY}"
-     rf"|\b(help|assist) me (out )?with\b.{{0,25}}{MONEY}|\bi need\b (you to |only |just |about |like |up ?to )?([$€£]\s?\d|\d[\d,.]*\s?(usd|dollars?|euros?|pounds)\b)[\d,.]*(?! more to)"
+     rf"|\b(help|assist) me (out )?with\b.{{0,25}}{MONEY}|\bi need\b (you to |only |just |about |like |up ?to )?([$€£]\s?\d|\d[\d,.]*\s?(usd|dollars?|euros?|pounds)\b)[\d,.]*(?![\d,.]*\d| more to| (?:coffees?|beers?|drinks?|burgers?|pizzas?|lunch|tacos?)\b)"
      rf"|\b(?:please|pls|can you|could you|would you|will you)\b.{{0,15}}\b(?:lend|loan)\b(?! (?:your|their)\b).{{0,40}}{MONEY}|\blend(?:ing)? me\b.{{0,30}}{MONEY}|\byou never (?:send|give|gave|sent) me\b.{{0,15}}{MONEY}|\b(?:cash ?app|venmo|zelle|pay ?pal|wire) me\b.{{0,15}}\d{{2,}}|\bput (?:some |the )?money (?:on|in|into) (?:my|this|the|his|her)\b"
+     r"|\b(?:can|could|will|would) (?:you|u) (?:please |also |maybe |help me )?(?:pay|cover|settle) (?:for )?(?:my|the) .{0,20}\b(?:bills?|rent|fees?|flight|ticket|visa|hospital|data|loan|debts?|tuition|fine)\b|\bhelp me (?:to )?(?:pay|cover|settle)\b.{0,30}\b(?:bills?|rent|fees?|flight|ticket|visa|hospital|data|loan|debts?|tuition|fine)\b"
+     r"|\b(?:support|help|assist) me financially\b|\bneed (?:some |your |a little )?financial (?:help|support|assistance)\b"
      rf"|\b(?:lend|loan) your (?:man|husband|wife|king|queen|love|baby|boyfriend|girlfriend|darling)\b.{{0,30}}{MONEY}|\bspot me\b.{{0,15}}\d{{2,}}|\b(?:have(?:n'?t| not)|did(?:n'?t| not)|why) you (?:sent|send|not sent)\b.{{0,15}}{MONEY}|\byou (?:have(?:n'?t| not)|did(?:n'?t| not)) (?:yet )?(?:sent|send)\b.{{0,15}}{MONEY}"
      r"|\b(?:put|load|deposit|add)\b.{0,6}[$€£]?\d{2,}\S*.{0,12}\b(?:on|to|in|into|onto) (?:my|this|the|his|her) (?:card|account)\b|\b(?:load|top ?up|recharge|fund) (?:my|this|the|his|her) (?:card|account|phone|line)\b|\b(?:send|transfer|deposit|wire)\b (?:it |the money )?(?:in|on)?to my card\b"
      r"|\bsend (?:me |him |her )?\d{2,5}\b(?=\s*(?:to\b|now|today|first|please|pls|instead|[.,!?]|$))"
@@ -62,6 +64,30 @@ PATTERNS = [
     ("codes", "bad", "Asks for a login or verification code",
      r"\b(send|give|tell|share|forward|what('?s| is)|got|get|read)\b.{0,25}\b(verification|security|login|confirmation|[4-8].?digit|one.?time|google|whats ?app) (code|pin|password)\b"
      r"|\b(code|pin)\b.{0,20}\b(they|we|i|google|whats ?app) (just )?(sent|texted) (to )?(you|your)\b"),
+    ("threat", "bad", "Threatens you or wants to blackmail you",
+     r"\b(?:if (?:you|u) (?:don'?t|dont|do not|refuse|block|ignore|won'?t|fail|no)\b.{0,60}\b(?:i|we)|unless (?:you|u)\b.{0,60}\b(?:i|we)|or (?:else )?(?:i|we)|otherwise (?:i|we))(?:'?ll| will|'m| am)?(?: \w+){0,2} (?:(?:share|post|ruin|release|spread|upload|publish|destroy|show|send)\b.{0,40}\b(?:nudes?|naked|(?:your|ur) (?:\w+ )?(?:pics?|pictures?|photos?|videos?|screenshots?|chats?|messages|conversations?|secrets?|family|friends|contacts|wife|husband|boss|followers|parents|mom|mum|kids|job|school|life|marriage|reputation|face|name|number|address|data))\b|(?:leak|expose)\b)"
+     r"|\b(?:i|we)(?:'?ll| will| am going to|'m going to| gonna|'m gonna)\b.{0,15}\b(?:send|share|post|leak|expose|show|upload)\b.{0,50}\b(?:your|ur) (?:family|friends|contacts|wife|husband|boss|job|work|school|followers|parents|mom|mum|kids|children|employer)\b.{0,30}\b(?:if|unless|until) (?:you|u) (?:block|don'?t|dont|do not|refuse|ignore|pay|send|no)\b|\b(?:i|we)(?:'?ll| will| am going to|'m going to| gonna|'m gonna) expose (?:you|u)\b"
+     r"|\b(?:i|we)(?:'?ll| will| am going to|'m going to| gonna|'m gonna| can| have)\b.{0,15}\b(?:send|sent|share|post|leak|expose|upload|release|forward|spread|show)\b.{0,40}\b(?:nudes?|naked|sex (?:tape|video)|dick|private (?:pics?|pictures?|photos?|videos?)|masturbat\w*)\b.{0,50}\b(?:your|ur|everyone|everybody|online|internet|facebook|instagram)\b"
+     r"|\b(?:i|we) (?:have|got|recorded|saved|screenshot\w*|screen ?record\w*)\b.{0,30}\b(?:your|ur|you|of you|all)\b.{0,20}\b(?:nudes?|naked|dick|sex (?:tape|video)|masturbat\w*|private (?:video|pictures|photos)|contacts|followers|friends? list|family members)\b"
+     r"|\b(?:your|ur) (?:nudes?|naked \w+|video|pictures?|photos?|pics)\b.{0,12}\b(?:will|is going to|are going to|gonna) (?:go viral|be (?:sent|posted|leaked|all over|online|uploaded|everywhere))\b|\b(?:i(?:'?ll| will| can|'m going to| am going to| gonna)|we will)\b.{0,12}\b(?:ruin|destroy) (?:your|ur) (?:life|reputation|marriage|career|family|name)\b|\bmake (?:you|it|your video) go viral\b"
+     r"|\bpay\b.{0,40}\bor (?:else\b|i(?:'?ll| will) (?:send|post|leak|expose|ruin|report|call the)|your (?:video|photos|pics|nudes|family))|\b(?:i(?:'?ll| will)|we will) (?:report|hand) you (?:over )?to (?:the )?(?:fbi|police|cops|immigration|interpol|efcc)\b|\byou(?:'?ll| will) (?:be arrested|go to jail|go to prison)\b.{0,40}\b(?:if|unless|pay)\b"
+     r"|\bi know where your (?:family|kids|children|wife|husband|mother|daughter|son) (?:lives?|works?|goes?)\b|\b(?:i(?:'?ll| will)|we will|gonna) (?:kill|hurt|harm) (?:you|your (?:family|kids|children|wife|husband|mother|daughter|son))\b"),
+    ("remote", "bad", "Wants to get into your phone or computer",
+     r"(?<!i )(?<!we )(?<!they )\b(?:install|download|get|open|start|run|launch|connect|accept|allow)\b(?: \w+){0,4} (?:APPS)\b|\b(?:send|give|tell|read|share|what(?:'?s| is))\b.{0,20}\b(?:APPS)(?: (?:id|code|address|number|password))\b|\b(?:APPS) (?:id|code|address)\b"
+     r"|\b(?:let|allow|give) me (?:have )?(?:access|control|in(?:to|side)?|connect)\b.{0,15}\b(?:your|ur) (?:phone|computer|laptop|pc|screen|device|bank app)\b|\bshare (?:your|ur) screen\b.{0,60}\b(?:bank|wallet|account|coinbase|binance|crypto|app|login)\b|\b(?:bank|wallet|coinbase|binance)\b.{0,60}\bshare (?:your|ur) screen\b".replace("APPS", r"any ?desk|team ?viewer(?: quick ?support)?|quick ?support|rust ?desk|ultra ?viewer|hop ?to ?desk|air ?droid(?: cast)?|splashtop|aero ?admin|chrome remote desktop")),
+    ("identity", "warn", "Asks for your papers, your card or a login",
+     r"\b(?:send|give|show|text|email|forward|tell|whats ?app) (?:me|us)\b.{0,25}\b(?:your|ur) (?:passport|id card|driver'?s? licen[cs]e|licen[cs]e|social security(?: number)?|ssn|bank (?:login|card|statement|app|details|info\w*|account)|online banking|credit card|debit card|atm card|card (?:number|details|info)|(?:account|bank|card|paypal|apple|icloud|facebook|email|login) (?:password|login|pin)|password|routing number|account number)\b"
+     r"|\b(?:picture|photo|pic|copy|scan|front(?: and (?:the )?back)?|back) of (?:your|ur) (?:id|passport|licen[cs]e|driver'?s? licen[cs]e|(?:debit |credit |bank )?card)\b|\bi need (?:your|ur) (?:passport|id card|driver'?s? licen[cs]e|social security(?: number)?|ssn|bank (?:login|details|info\w*)|card (?:number|details|info)|account number|online banking)\b|\b(?:selfie|photo|picture|pic) (?:of you )?(?:with|holding|and) (?:your|ur) (?:id|passport|licen[cs]e|driver'?s? licen[cs]e)\b"
+     r"|\bwhat(?:'?s| is) (?:your|ur) (?:ssn|social security|bank (?:login|password)|(?:account|email|facebook|icloud|apple) password|mother'?s maiden name|routing number|account number)\b"),
+    ("mule", "warn", "Wants to pass money or parcels on through you",
+     r"\b(?:receive|accept|collect)\b.{0,30}\b(?:packages?|parcels?|iphones?|phones?|laptops?|goods|items|money|funds|payments?|cheques?|checks?|transfers?|deposits?)\b.{0,50}\b(?:and|then)\b.{0,20}\b(?:send|forward|ship|mail|transfer|reship|convert|withdraw)\b|\b(?:receive|accept) (?:some |a |the |my )?(?:packages?|parcels?|money|funds|payments?|cheques?|checks?|transfers?) (?:for me|on my behalf|in(?:to)? your (?:bank )?account)\b"
+     r"|\b(?:use|need|borrow|through) (?:your|ur) (?:bank |cash ?app |paypal |zelle )?account to (?:receive|get|move|transfer|deposit|send)\b|\b(?:let me|can i|i want to|i will|i'?ll|my (?:company|client|boss|friend|uncle|agent)(?: \w+)? will|they will)\b.{0,15}\b(?:send|transfer|deposit|pay|wire)\b.{0,40}\b(?:in|into|to) (?:your|ur) (?:bank )?account\b.{0,60}\b(?:send|transfer|withdraw|buy|forward|keep)\b"
+     r"|\b(?:you|u) (?:can |will |get to )?keep \d{1,2} ?%|\b(?:forward|ship|reship|mail)\b.{0,25}\b(?:packages?|parcels?|phones?|laptops?)\b.{0,25}\b(?:to|for) (?:me|my (?:agent|client|friend|office)|nigeria|ghana|benin|malaysia|turkey|russia|dubai)\b|\bdeposit (?:the|this|my) che(?:ck|que)\b.{0,60}\b(?:send|buy|gift|keep|withdraw)\b"),
+    ("tasks", "bad", "Offers easy money for small tasks",
+     r"\b(?:part[- ]?time|online|remote|side) (?:job|work|task)s?\b.{0,80}(?:[$€£]\s?\d|\d[\d,.]* ?(?:usdt?|dollars|euros|pounds|\$|€|£))|\b(?:lik(?:e|ing)|rat(?:e|ing)|review(?:ing)?|optimi[sz](?:e|ing)|boost(?:ing)?|subscrib(?:e|ing))\b.{0,25}\b(?:videos?|products?|apps?|hotels?|movies?|channels?|orders?|restaurants?)\b.{0,60}\b(?:earn|get paid|paid|commission|salary|usdt)\b"
+     r"|\b(?:earn|make)\b.{0,15}(?:[$€£]\s?\d|\d[\d,.]* ?(?:usdt?|dollars|euros|pounds))[\d,.-]*.{0,20}\b(?:per|a|every|each|/) ?(?:day|hour|week|task)\b.{0,60}\b(?:from (?:home|your phone)|simple|easy|no experience|part[- ]?time|tasks?)\b|\b(?:complete|finish|do) (?:the |your |some )?(?:daily )?(?:tasks?|orders?|missions?|sets?)\b.{0,40}\b(?:commission|withdraw|earn|usdt|recharge|deposit)\b"),
+    ("recovery", "bad", "Promises to get lost money back",
+     r"\b(?:recovery|recover) (?:agent|expert|specialist|company|service|hacker|agency|team|firm)s?\b|\b(?:he|she|they|who|agency|expert|hacker|agent|firm|company|i)\b.{0,20}\b(?:can|will|could|helped me|help you)\b.{0,15}\b(?:recover|get back|retrieve|trace)\b.{0,25}\b(?:lost|stolen|scammed|your|my)\b.{0,15}\b(?:money|funds|crypto|bitcoin|investment|usdt|coins)\b|\b(?:contact|write|message|know|recommend)\b[^.!?\n]{0,20}\bhacker\b[^.!?\n]{0,60}\b(?:recover|back|help|money|account|phone)\b"),
     ("investment", "bad", "Pushes an investment or trading platform",
      r"\b(trading|investment|mining|staking) (platform|site|app|account|pool)\b|\bforex\b|\bcrypto ?(trading|mining|arbitrage)\b"
      r"|\bguaranteed (profits?|returns?)\b|\b\d{1,3}\s?% (profit|returns?|a (day|week|month)|daily|weekly)\b|\b(you (can|could|will)|help you|start (earning|making|building)|teach you)\b.{0,30}\bpassive income\b|\bpassive income (opportunity|stream|with|from (crypto|trading))\b"
@@ -96,34 +122,77 @@ PATTERNS = [
 # Friends and dates split small bills. Only a small, stated amount for something shared counts, and nothing that
 # sounds like need: "send me $20 for the tickets" yes, "please send $40 for my phone bill" no.
 SHARED = re.compile(r"\b(dinner|lunch|brunch|breakfast|drinks?|pizza|takeaway|takeout|coffees?|tickets?|cinema|movie|concert|gig|cab|taxi|uber|lyft|your (half|share)|split)\b", re.I)
-NEEDY = re.compile(r"\b(please|need|urgent\w*|emergency|help|borrow|lend|loan|visa|flight|plane|airport|bus|train|visit you|see you|come to you|gift ?cards?|crypto|bitcoin|btc|usdt|"
+NEEDY = re.compile(r"\b(please|need|urgent\w*|emergency|help|borrow|lend|loan|visa|flight|plane|airport|bus|train|visit you|see you|come to you|gift ?cards?|crypto|bitcoin|btc|usdt|(?:pay|paying|give) (?:you|u|it) back|asap|right now|immediately|"
                    r"fees?|customs|bills?|rent|phone|data|account|wire|western union|money ?gram)\b", re.I)
-AMOUNT = re.compile(r"[$€£]\s?(\d[\d,]*)|(\d[\d,]*)(?:\.\d+)?\s?(?:usd|dollars?|euros?|pounds|bucks)", re.I)
+AMOUNT = re.compile(r"[$€£]\s?(\d[\d,]*)|(?<![\d,.])(\d[\d,]{0,14})(?:\.\d{1,4})?\s?(?:usd|dollars?|euros?|pounds|bucks)", re.I)
 
 
 # What makes the same words harmless: "you don't have to send me money", "I have to send money to my family", "my boss put the money in my account".
-REFUSED = re.compile(r"\b(?:don'?t (?:have|need|want|ever)|do not (?:have|need|want)|didn'?t|wouldn'?t|(?:would|will) (?:never|not)|won'?t(?! you)|not (?:going to|gonna|here to) ask|never (?:ask|want|need|take|accept)\w*|not asking|no need|swear i)\b[^,.;!?]*$", re.I)
+REFUSED = re.compile(r"\b(?:don'?t (?:have|need|want|ever|feel|think|let|believe|trust|expect|you dare)|do not (?:have|need|want|ever)|didn'?t (?:ask|want|mean|tell|say|expect)|wouldn'?t|(?:would|will) (?:never|not)|won'?t(?! you)|not (?:going to|gonna|here to) ask|never (?:ask|want|need|take|accept)\w*|not asking(?! for (?:much|a lot))|no need)\b[^,.;!?]*$", re.I)
+UNLESS = re.compile(r"^[^.!?]{0,60}\b(?:unless|if (?:it|this|i|things) (?:wasn'?t|weren'?t|was not|were not|didn'?t|had|hadn'?t))\b", re.I)   # "I would never ask you to send money unless it was urgent" does ask
 MY_OWN = re.compile(r"\b(?:i|we)(?:'m| am|'ve)? (?:have|had|need|got|get|used|always|still|usually|must|should|sometimes|also|just|going|gotta)(?: to| \w+){0,2} ?$|^\W*(?:gotta|just|have to|had to)(?: \w+){0,2} ?$|\b(?:i|we) $|\bmy (?:boss|company|work|employer|job|client|customers?|bank|dad|mom|mum|parents) (?:\w+ )?$", re.I)
-THEY_ASK = re.compile(r"\b(?:my (?:mom|mum|mother|dad|father|parents|brother|sister|son|daughter|kids?|ex|grand\w+|cousin|friends?|niece|nephew)|he|she|they|a scammer|some(?:one|body)|mom|dad) (?:\w+ ){0,2}?(?:asks?|asked|asking|wants?|wanted|told|texted|begged|tried|used|would|sent|gave)\b(?!.*\byou\b)", re.I)
+THEY_ASK = re.compile(r"\b(?:my (?:mom|mum|mother|dad|father|parents|brother|sister|son|daughter|kids?|ex|grand\w+|cousin|friends?|niece|nephew)|he|she|they|a scammer|some(?:one|body)|every(?:one|body)|mom|dad|guys|men|women|girls|people|strangers|scammers|others|so many) (?:\w+ ){0,2}?(?:asks?|asked|asking|wants?|wanted|told|texted|begged|begging|tried|used|would|sent|gave)\b(?!.*\byou\b)|\bscam(?:mer)?s?\b[^,.;!?]*\b(?:asking|asked|asks|saying|to)\b[^,.;!?]*$", re.I)
 MY_STORY = re.compile(r"\bwork(?:ed|s|ing)? (?:at|for)\s*$|\bwhat(?: is| are)?\s*(?:an?\s*)?$|\b(?:got|get|took|have|had|paid)(?: off)? (?:a|the|my) (?:\w+ )?$|\bi (?:had to|just|already)? ?(?:pay|paid)\b[^,]*$|\bmy mortgage\s*$", re.I)
-AFTERWARDS = re.compile(r"^\W*(?:got|were|was) (?:stolen|hacked|leaked)|^\w*\s*(?:worth of|of new|for the parking)|^\s*(?:are|is) (?:killing|insane|crazy|high|ridiculous)", re.I)
-TO_FAMILY = re.compile(r"\b(?:(?:to|for) )?my (?:family|mom|mum|mother|dad|father|parents|brother|sister|son|daughter|kids|children|ex|grand\w+|cousin|friends?|landlord|niece|nephew|account)\b|\bhome\b|\bfor the (?:house|rent|mortgage|car)\b", re.I)
+MY_FEE = re.compile(r"\b(?:i|we)(?:'ve)? (?:had to |just |already |once |always |usually )*(?:pay|paid)\b[^,]*$|\bwhat(?: is| are)?\s*(?:an?\s*)?$|\b(?:he|she|they|my \w+) (?:had to |just |already )?paid\b[^,]*$", re.I)   # a fee is only their own affair once it is paid
+AFTERWARDS = re.compile(r"^\W*(?:got|were|was) (?:stolen|hacked|leaked)|^\w*\s*(?:worth of|of new|for the parking)|^(?: (?:for|of|in) (?-i:[A-Z])\w+| on (?:this|that|the|my) \w+)?\s*(?:are|is|was|were) (?:killing|insane|crazy|high|ridiculous|nuts|wild|a joke)", re.I)
+TO_FAMILY = re.compile(r"\b(?:(?:to|for) )?my (?:family|mom|mum|mother|dad|father|parents|brother|sister|son|daughter|kids|children|ex|grand\w+|cousin|friends?|landlord|niece|nephew|(?:savings |checking |bank |own |other )?account)\b|\bhome\b|\bfor the (?:house|rent|mortgage|car)\b", re.I)
+A_THING = re.compile(r"^(?:send|forward|transfer) (?:me |us |him |her )?(?:the |a |an |that |your |some )?(?:\w+ )?(?:pictures?|pics?|photos?|links?|videos?|screenshots?|addresses|address|recipes?|menus?|names?|details|list|ads?|listing) (?:of|to|for|from|with|about) (?:the|that|those|these|your|my|a|an) .*\d", re.I)   # "send me the link to the 500 dollar laptop"
+PROOF = re.compile(r"^\W*(?:\w+ ){0,2}(?:card|code|receipt|transfer|payment|deposit|che(?:ck|que)|bill)", re.I)   # a picture of those is what a scammer waits for
+NEW_THOUGHT = re.compile(r"[.!?;\n]|\bbut\b|(?<!not )(?<!n't )(?<!ever )\bso\b(?! (?:much|many|badly|bad|desperate|far|poor|low)\b)|(?<!n't )(?<!not )(?<!to )(?<!never )\bjust\b(?= (?:\w+ )?(?:send|lend|loan|wire|transfer|cash ?app|zelle|venmo|pay|help|spot|buy|put|get)\b)|(?<!not )\b(?:please|pls|plz)\b(?! (?:don'?t|do not|never))|(?<!ask )\bif (?:you|u)\b(?= (?:can |could |just |would |will |please )?(?:send|lend|loan|wire|help|pay|buy)\b)", re.I)
+
+
+def clause(text, at):
+    """The words in front of a place, back to where the thought starts."""
+    ends = [m.end() for m in NEW_THOUGHT.finditer(text, max(0, at - 90)) if m.end() <= at]
+    return text[ends[-1] if ends else max(0, at - 90):at]
 
 
 def harmless(text, hit):
-    """Whether the words in front say that nobody is asked for money."""
-    before = re.split(r"[.!?;\n]|\bbut\b", text[max(0, hit.start() - 90):hit.start()])[-1]
-    if re.search(r"\byou never\s*$", before, re.I):
+    """Whether the words around it say that nobody is asked for money here."""
+    before, after = clause(text, hit.start()), text[hit.end():hit.end() + 80]
+    if re.search(r"\byou never\s*$", before, re.I) or UNLESS.search(after):
         return False
-    if re.search(r"\b(?:please|pls|can you|could you|will you|would you)\b", before, re.I) and not REFUSED.search(before):
-        return False
-    return bool(REFUSED.search(before) or THEY_ASK.search(before) or MY_STORY.search(before) or AFTERWARDS.search(text[hit.end():hit.end() + 40]) or MY_OWN.search(before) and TO_FAMILY.search(text[hit.start():hit.end() + 40]))
+    refused = REFUSED.search(before)
+    if re.search(r"\bfees?$", hit.group(), re.I):
+        return bool(refused or MY_FEE.search(before) or AFTERWARDS.search(after))
+    if re.search(r"\b(?:can you|could you|will you|would you)\b", before, re.I) and not refused:
+        return bool(A_THING.search(hit.group())) and not PROOF.search(after)
+    return bool(refused or THEY_ASK.search(before) or MY_STORY.search(before) or AFTERWARDS.search(after) or MY_OWN.search(before) and TO_FAMILY.search(text[hit.start():hit.end() + 40])
+                or A_THING.search(hit.group()) and not PROOF.search(after))
+
+
+JOKE = re.compile(r"\b(?:lol|lmao|rofl|haha\w*|hehe\w*|jk|just kidding|kidding|joking|jaja\w*|kkk+|mdr|ptdr|xd)\b|[\U0001F602\U0001F923\U0001F61C\U0001F61D\U0001F609]", re.I)
+SERIOUS = {   # what the page says about it: (what it looks like, what to do)
+    "threat": ("a threat or blackmail", "Don't pay, and stop answering: the FBI and Britain's National Crime Agency advise both, because the demands go on. Keep the messages. What helps is under \"What to do now\""),
+    "remote": ("a request to get into your phone or computer", "Such apps let somebody else use your banking app. If one is on your device already, go offline, remove it and call your bank"),
+    "identity": ("a request for your papers, your card or a login", "With those somebody can open accounts in your name. Nobody you met online needs them"),
+    "mule": ("a request to pass on money or parcels", "Those are often stolen, and the police find your name first. An ordinary favour can sound the same, so read the quotes"),
+    "tasks": ("an offer of easy money for small tasks", "They pay a little at first, and then want a deposit to go on"),
+    "recovery": ("a promise to get lost money back", "People who were cheated once are looked for with such offers. The real authorities don't charge for it")}
+
+
+BY_KEY = {key: re.compile(rx, re.I) for key, _, _, rx in PATTERNS}
+
+
+def wanted(key, text, abroad=()):
+    """The first place in a message that counts for this kind, as a match, or None. abroad: the other languages to look in."""
+    if key == "money" and splitting_costs(text):
+        return None
+    cre, joking, at = BY_KEY[key], key in ("threat", "remote", "mule", "tasks", "recovery") and JOKE.search(text), 0
+    for _ in range(0 if joking else 30):   # a refusal at the start says nothing about a request further on
+        if not (hit := cre.search(text, at)):
+            break
+        if key == "money" and not harmless(text, hit) or key != "money" and not (key in ("threat", "remote", "mule", "tasks", "recovery") and REFUSED.search(clause(text, hit.start()))):
+            return hit
+        at = hit.start() + 1
+    return tongues.find(key, abroad, text) if abroad and not joking else None
 
 
 def splitting_costs(text):
     amounts = [int((a or b).replace(",", "") or 0) for a, b in AMOUNT.findall(text)]
     if not amounts:   # "300 pesos" and the like, which the rule for amounts doesn't know
         return False
+    text = re.sub(r"\b(?:i )?(?:hope|did|have) (?:you|u)\b[^.!?\n]*[.!?\n]", " ", text, flags=re.I)   # "I hope you had a good coffee. Send me $50"
     plain = tongues.bare(text)
     return max(amounts) <= 60 and bool(SHARED.search(text) or tongues.SHARED.search(plain)) and not (NEEDY.search(text) or tongues.NEEDY.search(plain))
 
@@ -150,12 +219,40 @@ FOUND = {
 
 # ---------------------------------------------------------------- parsing
 
-AMPM = r"([APap]\.?\s?[Mm]\.?)?"
-STAMP = r"(\d{1,4})([/.\-])(\d{1,2})[/.\-](\d{1,4}),? (\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?\s?" + AMPM
-WA_IOS = re.compile(r"^\[" + STAMP + r"\] ([^:]{1,60}): (.*)$")
-WA_AND = re.compile(r"^" + STAMP + r" - ([^:]{1,60}): (.*)$")
-WA_SYSTEM = re.compile(r"^\[?" + STAMP + r"(\]| -) ")   # date-stamped line with no "Name:"
-GENERIC = re.compile(r"^\[?(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?\]? ([^:]{1,60}): (.*)$")
+# How phones write the head of a message, by language and system:
+#   [14/03/2025, 21:05:11] Mark: hi         iPhone            3/14/25, 9:05 PM - Mark: hi       Android
+#   14/03/2025 à 21:05 - Mark: hi           French Android    2025. 3. 14. 오후 9:05, Mark : hi   Korean
+#   [21:05, 14/03/2025] Mark: hi            copied from WhatsApp Web
+#   Mark, [14.03.2025 21:05]                copied from Telegram, with the text on the next lines
+_DATE = r"(\d{1,4})\s?([/.\-])\s?(\d{1,2})\s?[/.\-]\s?(\d{1,4})\.?"
+_EARLY, _LATE = "오전|上午|午前|凌晨|早上|清晨", "오후|下午|午後|晚上|中午|傍晚"
+_TIME = rf"(?:({_EARLY}|{_LATE})\s?)?(\d{{1,2}})[:.h](\d{{2}})(?:[:.](\d{{2}}))?\s?([APap]\.?\s?[Mm]\.?)?"
+_BETWEEN = r",?\s(?:(?:à|às|as|a las|alle|um|at|kl\.?|klo|в|o)\s)?"
+HEADS = (re.compile(rf"^\[{_DATE}{_BETWEEN}{_TIME}\] ([^:]{{1,60}}?) ?: ?(.*)$"), re.compile(rf"^{_DATE}{_BETWEEN}{_TIME} - ([^:]{{1,60}}?) ?: ?(.*)$"), re.compile(rf"^{_DATE}{_BETWEEN}{_TIME}, ([^:]{{1,60}}?) : ?(.*)$"))
+WEB_HEAD = re.compile(rf"^\[{_TIME}, {_DATE}\] ([^:]{{1,60}}?) ?: ?(.*)$")
+TELEGRAM_HEAD = re.compile(rf"^(\S[^\[\]\n]{{0,59}}), \[{_DATE},?\s{_TIME}\]:?\s?(.*)$")
+WA_SYSTEM = re.compile(rf"^\[?{_DATE}{_BETWEEN}{_TIME}(?:\]| -|,) ")   # date-stamped line with no "Name:"
+GENERIC = re.compile(r"^\[?(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?\]?(?: -)? ([^:]{1,60}): ?(.*)$")
+
+
+def head(line):
+    """(first number, separator, second, third, hour, minute, second, am or pm, sender, text, whether the year is first) of a line that starts a message, or None."""
+    m = GENERIC.match(line)
+    if m:
+        return m.group(1), "-", m.group(2), m.group(3), m.group(4), m.group(5), m.group(6), "", m.group(7), m.group(8), True
+    for rx in HEADS:
+        if (m := rx.match(line)):
+            a, sep, b, c, word, hh, mm, ss, ampm, sender, body = m.groups()
+            break
+    else:
+        if (m := WEB_HEAD.match(line)):
+            word, hh, mm, ss, ampm, a, sep, b, c, sender, body = m.groups()
+        elif (m := TELEGRAM_HEAD.match(line)):
+            sender, a, sep, b, c, word, hh, mm, ss, ampm, body = m.groups()
+        else:
+            return None
+    half = ampm or ("" if not word else "am" if re.fullmatch(_EARLY, word) else "pm")
+    return a, sep, b, c, hh, mm, ss, half, sender, body, False
 
 
 def plausible_order(rows, tie):
@@ -180,25 +277,23 @@ def parse_text(text):
     arabic = bool(re.search("[\u0660-\u0669\u06f0-\u06f9]", text))   # these phones write the day first
     text = text.translate({0x0660 + i: str(i) for i in range(10)} | {0x06F0 + i: str(i) for i in range(10)} | {0x060C: ","})
     text = re.sub(r"(\d{1,2}:\d{2}(?::\d{2})?)\s?([صم])(?=[\]\s])", lambda m: m.group(1) + (" AM" if m.group(2) == "ص" else " PM"), text)
-    rows = []  # (a, sep, b, c, hh, mm, ampm, sender, body, iso)
-    for line in text.replace(" ", " ").replace("\xa0", " ").replace("‎", "").replace("‏", "").splitlines():
-        m = GENERIC.match(line)
-        if m:
-            rows.append((m.group(1), "-", m.group(2), m.group(3), m.group(4), m.group(5), "", m.group(7), m.group(8), True))
-            continue
-        m = WA_IOS.match(line) or WA_AND.match(line)
-        if m:
-            rows.append((m.group(1), m.group(2), m.group(3), m.group(4), m.group(5), m.group(6), m.group(8) or "",
-                         m.group(9), m.group(10), False))
+    rows = []  # what head() gives for each message
+    for raw in text.replace("\u202f", " ").replace("\xa0", " ").splitlines():
+        line = raw.replace("\u200e", "").replace("\u200f", "").replace("\u202a", "").replace("\u202c", "")
+        found = head(line)
+        if found:
+            if re.search(r"\]\s[^:]{1,60}:\s\u200e", raw) and not re.search(r"https?://", raw):   # an iPhone marks its own lines: image omitted, missed call, messages are encrypted
+                found = found[:9] + ("", found[10])
+            rows.append(found)
         elif WA_SYSTEM.match(line):
             continue  # "Messages are end-to-end encrypted", "X changed the subject", ...
         elif rows:    # continuation of a multi-line message
             r = rows[-1]
-            rows[-1] = r[:8] + (r[8] + "\n" + line,) + r[9:]
+            rows[-1] = r[:9] + ((r[9] + "\n" + line).lstrip("\n"), r[10])
     if not rows:
         return parse_undated(text)
     # Decide day/month order once for the whole export. Dotted dates are day-first everywhere.
-    plain = [r for r in rows if not r[9] and len(r[0]) != 4]
+    plain = [r for r in rows if not r[10] and len(r[0]) != 4]
     firsts, seconds = [int(r[0]) for r in plain], [int(r[2]) for r in plain]
     if any(r[1] == "." for r in plain) or any(x > 12 for x in firsts):
         day_first = True
@@ -207,7 +302,7 @@ def parse_text(text):
     else:
         day_first = plausible_order(plain, arabic)
     out = []
-    for a, _sep, b, c, hh, mm, ampm, sender, body, iso in rows:
+    for a, _sep, b, c, hh, mm, ss, ampm, sender, body, iso in rows:
         try:
             if iso or len(a) == 4:
                 y, mo, d = int(a), int(b), int(c)
@@ -217,10 +312,14 @@ def parse_text(text):
             h = int(hh)
             if ampm:
                 h = h % 12 + (12 if ampm.lower().startswith("p") else 0)
-            out.append({"at": datetime(y, mo, d, h, int(mm)), "sender": sender.strip(" ~"), "text": body.strip()})
+            out.append({"at": datetime(y, mo, d, h, int(mm), int(ss or 0)), "sender": sender.strip(" ~"), "text": body.strip()})
         except ValueError:
             continue
     return out
+
+
+ME = {"me", "you", "i", "myself", "ich", "du", "yo", "tu", "moi", "toi", "eu", "voce", "io", "ik", "jij", "her", "him", "she", "he", "them"}
+LABELS = {"ps", "p.s", "p.s.", "note", "nb", "n.b.", "re", "edit", "update", "today", "yesterday", "address", "date", "time", "name", "phone", "email", "subject", "from", "to", "link", "warning", "info"}
 
 
 def parse_undated(text):
@@ -229,8 +328,8 @@ def parse_undated(text):
     line_re = re.compile(r"^\s*([^\W\d_][^:\n/@]{0,39}?)\s*:(?!//)\s*(.*)$")
     lines = [(line, line_re.match(line)) for line in text.replace("\xa0", " ").splitlines()]
     heads = [fold(m.group(1)) for _, m in lines if m and len(m.group(1).split()) <= 4]
-    counts = Counter(heads)
-    people = {h for h, n in counts.items() if n >= 2} if len(counts) > 2 else set(counts)
+    counts = Counter(h for h in heads if h not in LABELS)
+    people = {h for h, n in counts.items() if n >= 2 or h in ME or h.split()[0] in clues.names()["first"]} if len(counts) > 2 else set(counts)
     if not people or len(people) > 6:
         return []
     names, out = {}, []
@@ -251,8 +350,12 @@ def listed(value):
     return value if isinstance(value, list) else []
 
 
-def parse_telegram(data):
+def parse_telegram(data, case=None):
     out = []
+    if isinstance(data.get("chats"), dict):   # everything at once: take the chat with this person, or the only one
+        chats = [c for c in listed(data["chats"].get("list")) if isinstance(c, dict) and c.get("type") in (None, "personal_chat")]
+        wanted_names = [n for n in ((case or {}).get("chat_them"), (case or {}).get("name")) if n]
+        data = next((c for n in wanted_names for c in chats if c.get("name") and name_relation(str(c["name"]), n)[0] is True), chats[0] if len(chats) == 1 else {})
     for m in listed(data.get("messages")):
         if not isinstance(m, dict) or m.get("type") != "message":
             continue
@@ -295,12 +398,14 @@ def parse_meta(data):
     tz = system_zone()[0]
     out = []
     for m in listed(data.get("messages")):
-        if isinstance(m, dict) and isinstance(m.get("timestamp_ms"), (int, float)) and m.get("timestamp_ms") and m.get("sender_name"):
+        ms, sender = (m.get("timestamp_ms") or m.get("timestamp"), m.get("sender_name") or m.get("senderName")) if isinstance(m, dict) else (None, None)   # encrypted chats in Messenger are exported with other words
+        if isinstance(ms, (int, float)) and ms and sender:
             try:
-                at = datetime.fromtimestamp(m["timestamp_ms"] / 1000, timezone.utc).astimezone(tz).replace(tzinfo=None)
+                at = datetime.fromtimestamp(ms / 1000, timezone.utc).astimezone(tz).replace(tzinfo=None)
             except (ValueError, OverflowError, OSError):
                 continue
-            out.append({"at": at, "sender": fix(m["sender_name"]), "text": fix(m.get("content"))})
+            text = fix(m.get("content") or m.get("text"))
+            out.append({"at": at, "sender": fix(sender), "text": "" if re.fullmatch(r"(?:Reacted \S+ to your message|Liked a message|.{1,60} sent an attachment\.|You missed an? (?:video|audio|voice) call with .{1,60})\s*", text) else text})
     return sorted(out, key=lambda m: m["at"])
 
 
@@ -315,7 +420,7 @@ def load_chat(case_dir):
             data = json.loads(raw)
         except (ValueError, RecursionError):
             return path, []
-        messages = parse_meta(data) if "participants" in data else parse_telegram(data)
+        messages = parse_meta(data) if "participants" in data else parse_telegram(data, load_case(os.path.join(case_dir, "case.json")))
     else:
         messages = parse_text(raw)
     for m in messages:
@@ -344,7 +449,7 @@ def pick_them(messages, case):
         if len(others) == 1:
             return others[0], "everyone except you"
     if len(senders) == 2:   # how people label themselves when they copy a chat by hand
-        others = [s for s in senders if fold(s) not in ("me", "you", "i", "myself")]
+        others = [s for s in senders if fold(s) not in aliases.MYSELF]
         if len(others) == 1:
             return others[0], "everyone except you"
     claimed = name_tokens(case.get("name"))
@@ -427,7 +532,7 @@ def analyse(messages, case, phone_tz=""):
     out["lands"] = clues.lands(theirs)
     out["clock_said"] = [{"offset": off, "text": text, "day": day} for off, _, text, day, _ in clues.clock_statements(theirs, home, my_tz)][:20]
     out["sky"] = clues.the_sky(theirs, my_tz)
-    out["called"] = aliases.self_names(theirs, stamp)
+    out["called"] = aliases.self_names(theirs, stamp, [s for s in (*senders, case.get("chat_me") or "") if s and s != them])
     out["signals"] += aliases.compare_said(out["called"], case.get("name") or "")
     out["cards"] = sent_cards
     out["flights"], out["ships"] = clues.flights(theirs, stamp), clues.ships(theirs, stamp)
@@ -485,7 +590,7 @@ def read_hours(theirs, case, phone_tz, out):
             out["signals"].append({"level": "info", "text": f"Their quiet hours suggest a clock around {fmt_offset(inferred)} "
                                    f"(give or take 2 hours). Add the city or state where they say they live to compare. {assume}"})
     else:
-        out["signals"].append({"level": "info", "text": f"Only {len(theirs)} messages from them, too few to read a sleep pattern "
+        out["signals"].append({"level": "info", "text": f"Only {plural(len(theirs), 'message')} from them, too few to read a sleep pattern "
                                                         f"(needs {MIN_FOR_HOURS})"})
 
 
@@ -498,20 +603,15 @@ def read_words(theirs, start, out):
         name, reads = tongues.NAMES[main], main in tongues.WORDS
         out["language"] = {"code": main, "name": name, "read": reads}
         out["signals"].append({"level": "info", "tag": "language", "text": f"They write in {name}. " + ("The scam phrases are looked for in that language too, but the finer checks, such as known letters, copied quotes, the weather and what they said about themselves, mostly read English" if reads else
-                               f"The word checks only know {', '.join(tongues.READS[:-1])} and {tongues.READS[-1]}, so nothing in their messages was looked at for scam phrases. Times, links, numbers and accounts in them were")})
+                               f"The word checks only know {', '.join(tongues.READS[:-1])} and {tongues.READS[-1]}, so only the English ones were looked for, and one in their own language would be missed. Times, links, numbers and accounts were read")})
 
     # --- keyword matches
-    for key, level, label, rx in PATTERNS:
-        cre = re.compile(rx, re.I)
-        look = lambda text: cre.search(text) or (tongues.find(key, extra, text) if extra else None)   # noqa: B023, E731
-        hits = [(i, m) for i, m in theirs if look(m["text"])]
-        if key == "money":
-            hits = [(i, m) for i, m in hits if not splitting_costs(m["text"]) and not harmless(m["text"], look(m["text"]))]
+    for key, level, label, _ in PATTERNS:
+        hits = [(i, m, hit) for i, m in theirs if (hit := wanted(key, m["text"], extra))]
         if not hits:
             continue
         ex = []
-        for i, m in hits[:3]:
-            mt = look(m["text"])
+        for i, m, mt in hits[:3]:
             lo = max(0, mt.start() - 70)
             snippet = ("…" if lo else "") + m["text"][lo:mt.end() + 90].replace("\n", " ") + ("…" if mt.end() + 90 < len(m["text"]) else "")
             ex.append({"at": stamp(m), "text": snippet, "n": i + 1})
@@ -528,6 +628,8 @@ def read_words(theirs, start, out):
         if key == "investment":
             out["signals"].append({"level": "bad", "tag": "money", "text": f"{n} message{'s' if n != 1 else ''} from them match{'es' if n == 1 else ''} "
                                    f"investment or trading pitches, the first {when}. Read the quotes below to check"})
+        if key in SERIOUS:
+            out["signals"].append({"level": level, "tag": key, "text": f"{n} message{'s' if n != 1 else ''} from them read{'s' if n == 1 else ''} like {SERIOUS[key][0]}, the first {when}. {SERIOUS[key][1]}"})
         if key == "lovebomb" and day and day <= 7:
             out["signals"].append({"level": "warn", "text": f"Declarations of love by day {day} of the chat"})
 
