@@ -17,11 +17,13 @@ contact the person. Use it on profiles that are talking to you, not to track peo
 | Check | How | Cost |
 |---|---|---|
 | Username footprint | Sherlock, WhatsMyName and Maigret, several handles per case, optional spelling variants | Free |
-| Profile details | Age, name, place, bio and picture from 38 sites, such as X, TikTok, YouTube, Pinterest, Steam, Trello, Freelancer, PayPal.Me and Telegram | Free |
+| Profile details | Age, name, place, bio and picture from 48 sites, such as X, TikTok, Threads, YouTube, Pinterest, Flickr, Steam, Freelancer, PayPal.Me and Telegram | Free |
+| Dating profiles | Age, photo, job, place and start date from the public pages of Tinder, InterPals and DateInAsia, compared with what they told you. Twelve dating sites are searched for the username | Free |
+| Earlier X names | What an X account was called before | Free |
 | How it all connects | Works out which accounts belong together and why, and lists new usernames, emails, numbers and sites they lead to | Free, offline |
 | Posting hours | Which time zone an account seems to live in, from the hours it posts (Bluesky, Mastodon, Lichess, Chess.com, GitHub) | Free |
 | Photo metadata | ExifTool (camera, dates, GPS, editing software) | Free |
-| Where a photo file came from | Names and marks left by Facebook, stock sites, AI tools, screenshots; phones that didn't exist yet; the camera's time zone; many different cameras | Free, offline |
+| Where a photo file came from | Names and marks left by Facebook, stock sites, AI tools, screenshots; phones that didn't exist yet; the camera's time zone and owner; the day a picture was put on X; many different cameras | Free, offline |
 | Writing in photos | QR codes, watermarks, @usernames, links and numbers in the pictures (Tesseract, ZBar) | Free, offline |
 | Faces | Whether their photos show one person, and whether a profile picture shows the same one, with `--faces`. Nobody is looked up by their face | Free, offline, opt-in |
 | AI-generated photos | IPTC/C2PA markers, generator names, Stable Diffusion settings, StyleGAN sizes; optional local detector model | Free |
@@ -29,25 +31,27 @@ contact the person. Use it on profiles that are talking to you, not to track peo
 | Reverse image search | Google Lens, Bing, Yandex, TinEye buttons per photo | Free, one click each |
 | Automatic image search | Web pages that use their photos, with `--image-search` | Opt-in, Google key, 1,000 photos a month free |
 | Photo places | The town a photo was taken in, when the file says | Free |
-| Phone | Validity, type, region, which company the number block belongs to, FTC and FCC complaints, public throwaway numbers. With `--twilio`: real line type (VoIP), carrier, caller name | Free / ~$0.02 |
+| Phone | Validity, type, region, which company the number block belongs to, FTC and FCC complaints, SpamCalls.net for other countries, public throwaway numbers, anonymous numbers sold by Telegram. With `--twilio`: real line type (VoIP), carrier, caller name | Free / ~$0.02 |
 | Email services | Holehe, password-reset modules disabled | Free, opt-in |
 | Cross-case matching | Same photo (even resized, re-saved or mirrored), phone, email, handle, profile URL, wallet, bank account or link | Free |
 | Evidence | SHA-256 of every image and result file | Free |
-| Their job | NPI Registry (doctors, nurses), FINRA BrokerCheck (brokers), ORCID and OpenAlex (academics), New York lawyers, licence registers of six states; links for military, pilots, lawyers, engineers, companies, ships | Free |
-| Their employer | Company registers of New York, Texas, Colorado, Connecticut, Norway, Finland, Czechia and France, and the international one (GLEIF) | Free |
-| Links they send | Short-link expansion, IP-logger detection, domain age, hosting country, urlscan.io, regulator scam lists (DFPI, CFTC, SEC), official lists from Poland, Singapore and Hong Kong, fake banks and couriers (Artists Against 419), real US banks (FDIC), eleven volunteer scam lists, copies of the same site, Cloudflare's safety filter, first security certificate. The link is never opened | Free |
-| Invite and app links | What is behind Discord, Telegram and WhatsApp invites, App Store and Google Play apps, TestFlight and PayPal.Me links | Free |
-| Crypto wallets | Where the money went next and which exchange can name the owner, wallets frozen by Tether, activity, total received, collection-wallet pattern, US sanctions list, scam-wallet lists, GoPlus, names and accounts tied to it | Free |
+| Their job | NPI Registry (doctors, nurses), FINRA BrokerCheck (brokers), ORCID and OpenAlex (academics), New York lawyers, licence registers of six states, and of nurses, doctors, insurance and real-estate agents, contractors, accountants and hairdressers in Texas, New York, Colorado, Washington and Oregon; links for military, pilots, lawyers, engineers, companies, ships | Free |
+| Their employer | Company registers of New York, Texas, Colorado, Connecticut, the UK, Australia, Singapore, Estonia, Norway, Finland, Czechia and France, and the international one (GLEIF) | Free |
+| Court and prison records | US federal prisons, and Justice Department cases about romance scams, under their name, with `--records`. Leads only, never a red flag | Free, opt-in |
+| Flights they named | Where that flight number really goes | Free |
+| Links they send | Short-link expansion, IP-logger detection, domain age, hosting country, urlscan.io, regulator scam lists (DFPI, CFTC, SEC), official lists from Poland, Singapore, Hong Kong, Switzerland and Malaysia, fake banks and couriers (Artists Against 419), real US banks (FDIC), eleven volunteer scam lists, copies of the same site, the safety filters of Cisco, Control D and Cloudflare, Google's safety page, how well known the site is, names that imitate a brand, whether a trading site is a known exchange, first security certificate. The link is never opened | Free |
+| Invite and app links | What is behind Discord, Telegram, WhatsApp, Viber, KakaoTalk and LINE invites, App Store and Google Play apps, TestFlight, PayPal.Me and Monzo links | Free |
+| Crypto wallets | Where the money went next and which exchange can name the owner, wallets frozen by Tether or Circle, activity on Ethereum, BNB Chain, Tron, Bitcoin and others, total received, collection-wallet pattern, US sanctions list, wallets seized by Israel or named by the FBI, ransom wallets, scam-wallet lists, GoPlus, names and accounts tied to it | Free |
 | Bank accounts | IBAN checksum, country and bank, and whether it is one that opens accounts online in minutes | Free |
 | Their name | How many Americans share it, and whether someone well known has it | Free |
 | An address they gave | Whether it exists, and whether it is a home, a hotel or a parcel depot | Free |
-| Reports on Reddit | Posts on r/Scams that mention their number, email, username or wallet | Free |
+| Reports | Posts on r/Scams, Scamhaters United (fake profiles and stolen photos since 2016) and public Telegram groups that mention their number, email, username or wallet | Free |
 | Documents | Author, software and edit history of PDFs and images they send | Free, offline |
 | Passports / IDs | Check digits of the machine-readable lines, name and expiry | Free, offline |
 | Videos | Frames extracted and treated as photos | Free, offline |
-| Email extras | How long it has been in known data leaks, code published with it, Gravatar name, photo and accounts, throwaway providers, domain age, mail servers, Proton creation date, StopForumSpam | Free |
+| Email extras | How long it has been in known data leaks, code published with it, Gravatar name, photo and accounts, throwaway providers, domain age, mail servers, whether an Outlook or Hotmail address exists, which university it belongs to, Proton creation date, StopForumSpam | Free |
 | Email headers | Real sending server, IP location, Tor, VPN and hosting addresses, spoofing checks, sender's clock | Free |
-| Chat export or screenshots | Scam patterns, active hours and "good morning"s against their claimed time zone, messages with template blanks or somebody else's name in them, pasted text, stories that change, reused-script search | Free, offline |
+| Chat export or screenshots | Scam patterns, active hours and "good morning"s against their claimed time zone, messages with template blanks or somebody else's name in them, pasted text, copied love quotes, parcel numbers that can't be real, stories that change, reused-script search | Free, offline |
 | The weather they described | Compared with what it was where they say they live | Free |
 | Chat review by Claude | Tactics, contradictions, what counts in their favour, next steps | Opt-in, Anthropic API key |
 
@@ -164,6 +168,9 @@ Things they told you or sent you:
 - `--address` checks a street address they gave you. One they wrote in the chat is found automatically.
 - `--faces` compares the faces in the photos. It keeps only how alike two pictures are, no face data. Age, sunglasses,
   filters and poor light fool it, and it makes more mistakes with some people's faces than with others.
+- `--records` looks for their name in US federal prison records and in the Justice Department's announcements about romance
+  scams. In the app, tick "Search court and prison records". With a free account at courtlistener.com, set `COURTLISTENER_KEY` to add
+  federal court cases. A fake profile often has a borrowed name, so whoever turns up may be an innocent stranger.
 - Links and wallets they wrote in the chat are found and checked automatically. Emails and phone
   numbers get a "Check it" button that copies the command to look them up.
 - Their active hours are compared with where they say they live, so `--location "Houston, TX"` is enough.
@@ -177,7 +184,7 @@ Things they told you or sent you:
 - `--offline` looks nothing up in these extra checks. Answers from earlier runs are used, with their date.
 
 Optional keys, set as environment variables: `GOOGLE_VISION_KEY` and `BRAVE_KEY` (above), `IPQS_KEY` (phone and email fraud scores),
-`VT_API_KEY` (VirusTotal verdict on links), `CHAINABUSE_KEY` (crypto scam reports).
+`VT_API_KEY` (VirusTotal verdict on links), `CHAINABUSE_KEY` (crypto scam reports), `COURTLISTENER_KEY` (federal court cases).
 
 Everything except the name is optional. `./catfish-check.sh run --help` lists every flag by
 group. Mistyped flags get a suggestion, missing files are listed at the end, and long scans show
@@ -259,8 +266,13 @@ storage between local files. Firefox may not, so scores can show "Not scored" th
 - **Joining accounts** needs a reason you can check yourself: a link, a shared link, the same picture, the same bio
   (20 characters or more), or the same first and last name.
 - **The volunteer scam lists** all have mistakes, so a site on one of them is a caution and only two or more
-  count as serious. They are downloaded once a week (about 35 MB) and searched on your computer, so nobody is told which site
+  count as serious. They are downloaded once a week (about 40 MB with the other lists) and searched on your computer, so nobody is told which site
   you looked up.
+- **Safety filters** are free name services that refuse to open dangerous sites. In December 2026 Control D's caught 67 of 67
+  live phishing sites, Cisco's 59 and Cloudflare's 46, and none of them blocked any of 240 ordinary sites. One is a caution, two are serious.
+- **Copied quotes** are spotted with `quotes.txt`, which holds fingerprints of 43,000 love quotes and not the quotes themselves. The chat isn't
+  sent anywhere. Tried on a million words of ordinary conversation, it was wrong once.
+- **Ages** on dating profiles are only held against them when the username is unusual or the profile uses their photos.
 - **One username is one source.** Fifteen accounts called @peter that give another name are one finding, not fifteen, and
   only a note, because many people share a username like that. It becomes serious when something else agrees, like the
   email or the phone.
@@ -283,6 +295,11 @@ storage between local files. Firefox may not, so scores can show "Not scored" th
 - **Registry lookups are mostly US-only** and match by name. The licence registers cover Colorado, Connecticut, Delaware,
   Illinois, Texas (trades) and Washington (health workers). A common name will always find someone,
   and a missing record is only meaningful for jobs that require a license.
+- **Court and prison records** go by name alone, so they are leads and never count as a red flag. State and county records aren't in them,
+  and there is no national police record that the public can search. The page links to the state courts, VINELink and the sex offender registry.
+- **Dating apps**: Tinder has a public page only for people who chose a username there. Hinge, Bumble, Match, OkCupid, Plenty of Fish,
+  Facebook Dating and Nextdoor show nothing without an account, so nothing can check them for you.
+- **Parcel numbers**: the last digit shows that a number was made up. A number that fits can still be somebody else's parcel.
 - **Passport check digits** catch crude fakes. Scammers mostly send real passports stolen from
   other victims, which pass.
 - **Regulator lists**: California's names the sites themselves, so a hit is strong. The CFTC and SEC
@@ -320,8 +337,8 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
   spelling".
 - Photos match across cases only when they are nearly identical; near-blank images never match.
 - Big sites (Instagram, PayPal...) and unexpanded short links never link two cases.
-- The scam lists were run against the 100,000 most-visited sites in December 2026. The regulators' lists gave none as
-  serious, and two as a same-name hint. Two or more volunteer lists agreed on one, a site known for malware. A page on a site anyone can post to, like Etsy or Zendesk,
+- The scam lists were run against the 100,000 most-visited sites in December 2026. Regulators list single
+  pages on a few of them, like Bluehost and Douyin, so a warning about a site that big is only a caution. Two or more volunteer lists agreed on one, a site known for malware. A page on a site anyone can post to, like Etsy or Zendesk,
   never counts against the site itself.
 - Some sites say yes to any username. About once a week the tool also searches for a nonsense one, and
   leaves out every site that claims to have it. They're listed under the results.
@@ -338,7 +355,7 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 python3 -m unittest discover -s tests
 ```
 
-254 tests cover the offline logic directly, every online service through canned responses in
+285 tests cover the offline logic directly, every online service through canned responses in
 `tests/mock_services.py`, how accounts are joined, and regression cases for false positives (innocent chat messages,
 accented names, foreign phone numbers, common job titles). They don't prove the live services still answer in that format.
 
@@ -402,7 +419,7 @@ They can hold chats, photos and passport details, so delete them when you're don
 
 What leaves your computer: names, usernames, jobs, employers, emails, phone numbers, links and wallet addresses go to the services
 in [SOURCES.md](SOURCES.md). For a photo with a location in it, the position goes to OpenStreetMap, rounded to
-about a kilometre. For weather they described, the town they gave and the dates go to Open-Meteo. An address they gave goes to the US Census
+about a kilometre. For weather they described, the town they gave and the dates go to Open-Meteo. Flight numbers go to ADSBdb. An address they gave goes to the US Census
 Bureau and OpenStreetMap. The photos, chat and documents themselves stay here unless you use `--image-search` (photos to
 Google) or `--llm` (chat to Anthropic).
 

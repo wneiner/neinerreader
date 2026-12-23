@@ -27,6 +27,9 @@ SERVICES = ("GitHub", "Reddit", "Telegram", "Gravatar", "Email MX records", "Sto
             "Freelancer", "Calendly", "HackerRank", "Mixcloud", "Dailymotion", "Wattpad", "Minds", "eToro", "Vivino", "Speedrun", "Trello", "Substack", "Hugging Face", "Twitch", "iNaturalist", "Pinterest", "PayPal.Me",
             "Posting hours", "Microsoft company name", "StopForumSpam address", "Copies of", "FDIC banks", "Artists Against 419", "Official list", "Frozen by Tether", "Where the money went", "Litecoin wallet", "XRP wallet",
             "Solana wallet", "Bank of", "Reddit reports", "Wikipedia", "Address check", "Weather", "Discord invite", "Telegram link", "WhatsApp group", "App Store", "Google Play", "PayPal page",
+            "Tinder", "InterPals", "DateInAsia", "Threads", "Flickr", "Letterboxd", "Clubhouse", "Kick", "Spotify", "GitLab", "Earlier X names", "Seized and ransom wallets", "BNB Chain", "Blocked by Circle", "SpamCalls.net", "Telegram number",
+            "Cisco OpenDNS safety filter", "Control D safety filter", "Google safety page", "Popularity", "Known exchanges", "University addresses", "Kickbox throwaway check", "Microsoft address check",
+            "Scamhaters United", "Telegram search", "Flight", "Monzo page", "Viber group", "KakaoTalk chat", "LINE group", "Federal prison records", "Justice Department cases", "Federal court cases",
             "Links", "Story", "Wallets", "IBAN", "Documents", "MRZ")
 SAFE_DETAIL = re.compile(r"\d+ handle\(s\), \d+ failed(, \d+ blocked)?|exit \d+|HTTP (\d{3}|none)|\d+ file\(s\)|not installed( \(setup --with-ai\))?|not requested \(--email-probe\)"
                          r"|--quick|no local images|no phone number|unparseable number")

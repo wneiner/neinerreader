@@ -369,6 +369,8 @@ def build_images(case_dir, case):
         origin = ("found" if re.match(r"found-[a-z0-9]+-", name)
                   else "video" if re.match(r"video-.*-frame\d+\.jpg$", name) else "provided")
         marks, made_by = clues.photo_file(name, meta) if origin == "provided" else ([], "")
+        if origin == "provided" and (whose := clues.owner(meta, case.get("name") or "")):
+            marks.append(whose)
         flags += marks + (read_flags(looked["read"][c["sha256"]], case) if origin != "found" and c["sha256"] in looked["read"] else [])
         gps = parse_gps(meta.get("GPSPosition"))
         if gps:
@@ -756,6 +758,10 @@ def build_phone(case, results):
         return out
     region = case.get("region", "US") or "US"
     text = "+" + raw[2:] if raw.startswith("00") else raw   # 0044... is how +44 is dialled from abroad
+    digits = re.sub(r"\D", "", text)
+    if text.startswith("+") and digits.startswith("888") and len(digits) in (7, 11):   # sold by Telegram, not by a phone company. enrich.py says more
+        out.update(parsed=False, type="Anonymous Telegram number", international="+" + digits)
+        return out
     try:
         n = phonenumbers.parse(text, region)
     except phonenumbers.NumberParseException:
@@ -821,8 +827,12 @@ def build_links(case, phone):
             {"label": "Facebook", "url": f"https://www.facebook.com/{quote(u)}"},
         ]})
     if case_usernames(case):
+        u = case_usernames(case)[0]
         groups.append({"title": "Username tools", "links": [
-            {"label": "WhatsMyName (web)", "url": "https://whatsmyname.app/"}]})
+            {"label": "WhatsMyName (web)", "url": "https://whatsmyname.app/"},
+            {"label": "Dating sites on Google", "url": google(f'"{u}" (site:pof.com OR site:okcupid.com OR site:match.com OR site:badoo.com OR site:zoosk.com OR site:tinder.com)')},
+            {"label": "Telegram search (Lyzem)", "url": "https://lyzem.com/search?q=" + quote_plus(u)},
+            {"label": "Dark web search (Ahmia)", "url": "https://ahmia.fi/search/?q=" + quote_plus(u)}]})
     if e:
         groups.append({"title": "Email", "links": [
             {"label": f'Google "{e}"', "url": google(f'"{e}"')},
@@ -875,6 +885,7 @@ def build_links(case, phone):
             {"label": "Court cases (CourtListener)", "url": "https://www.courtlistener.com/?q=" + quote_plus(f'"{n}"')},
             {"label": "Court records (JudyRecords)", "url": "https://www.judyrecords.com/getSearchResults/?search=" + quote_plus(f'"{n}"')},
             {"label": "Federal inmate locator", "url": "https://www.bop.gov/inmateloc/"},
+            {"label": "State court websites", "url": "https://www.ncsc.org/information-and-resources/state-court-websites"},
             {"label": "VINELink custody status", "url": "https://vinelink.vineapps.com/search/persons"},
             {"label": "Obituaries (claims of a late spouse)", "url": google(f'"{last}" obituary {loc}'.strip())},
             {"label": "Facebook people search", "url": "https://www.facebook.com/search/people/?q=" + quote_plus(n)},
@@ -1173,6 +1184,13 @@ def cross_checks(case, enrich, chat, phone, images, tied_accounts=()):
             tied = f"{p['platform']} @{p['handle']}" in (tied_accounts or ())
             out.append({"level": "warn" if tied else "info", "tag": "hours", "cards": ["accounts-card"], "text": f"{p['platform']} @{p['handle']} posts at hours that fit a clock around UTC{p['clock']:+g}, {gap(p['clock'], there):g} hours from where they say they live. "
                         + ("It uses the photos they sent you" if tied else "This matters only if the account is really theirs")})
+
+    # The age on a dating profile against what they said in the chat.
+    said = [int(a) for t in (chat or {}).get("told") or [] if t.get("label") == "Age" for q in t.get("quotes") or [] for a in clues.AGE.findall(str(q.get("text")))]
+    for p in (enrich or {}).get("profiles") or []:
+        if isinstance(p.get("age"), int) and said and min(abs(p["age"] - a) for a in said) >= 3:
+            if f"{p['platform']} @{p['handle']}" in (tied_accounts or ()) or rare_handle([p]):   # anyone can be called john there
+                out.append({"level": "warn", "tag": "story", "cards": ["accounts-card", "chat-card"], "text": f"The {p['platform']} profile @{p['handle']} says {p['age']}, but in the chat they said they are {said[0]}. Ask about it"})
 
     # 4. Their Reply-To address is a second email worth checking.
     if h.get("reply_to") and h["reply_to"] != (case.get("email") or "").lower():

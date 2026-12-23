@@ -39,6 +39,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 import clues
+import records
+import sites
 import sources
 import traces
 from common import (MAJOR_SITES, SHARED_SITES, SHORTENERS, clean_person_name, country_name, country_of, fold, host_of, load_case, looks_like_name, names_match, plural, registry_spelling, sha256,
@@ -144,7 +146,7 @@ def answered(status, *ok):
                            else f"the service didn't give an answer (HTTP {status})")
 
 
-PACE = {"api.trongrid.io": 1.0, "api.mainnet-beta.solana.com": 1.0, "nominatim.openstreetmap.org": 1.1}   # seconds between questions, for services that ask for it
+PACE = {"api.trongrid.io": 1.0, "tranco-list.eu": 1.1, "www.scamhatersunited.com": 0.5, "lyzem.com": 0.5, "api.mainnet-beta.solana.com": 1.0, "nominatim.openstreetmap.org": 1.1}   # seconds between questions, for services that ask for it
 _pace = {"lock": threading.Lock(), "next": {}}
 
 
@@ -581,6 +583,9 @@ def email_checks(case, case_dir):
             ("Gravatar accounts", lambda: sources.gravatar_email(addr, out))]
     if domain not in FREE_MAIL:
         jobs += [("Email domain age (RDAP)", age), ("Microsoft company name", lambda: traces.microsoft(domain, out))]
+        jobs += [("University addresses", lambda: traces.university(domain, out)), ("Kickbox throwaway check", lambda: traces.throwaway_mail(domain, out))]
+    if traces.MICROSOFT_MAIL.fullmatch(domain):
+        jobs.append(("Microsoft address check", lambda: traces.outlook(addr, out)))
     if domain in PROTON:
         jobs.append(("Proton key date", proton))
     if os.environ.get("IPQS_KEY"):
@@ -845,13 +850,13 @@ MEDICAL_JOBS = (("physician assistant", r"\bphysician'?s?'? (assistant|associate
 FINRA_CLAIM = r"\b(stock ?broker|financial advis[eo]r|investment advis[eo]r|wealth manager|registered rep)"
 
 
-def story_checks(case):
+def story_checks(case, flights=()):
     occupation = (case.get("occupation") or "").lower()
     first, last = clean_person_name(case.get("name", ""))
     reg_first, reg_last = registry_spelling(first), registry_spelling(last)   # the US registries only take plain letters
     kinds = [k for k, rx in CLAIMS if re.search(rx, occupation)]
     out = {"occupation": case.get("occupation", ""), "employer": case.get("employer", ""), "kinds": kinds, "items": []}
-    if not any(case.get(k) for k in ("occupation", "employer", "name", "address", "phone", "email", "usernames", "wallets")):
+    if not flights and not any(case.get(k) for k in ("occupation", "employer", "name", "address", "phone", "email", "usernames", "wallets")):
         return out
     full = case.get("name", "")
     state = us_state(case.get("location", ""))
@@ -1009,6 +1014,7 @@ def story_checks(case):
             {"label": "Search name + job", "url": "https://www.google.com/search?q=" + q(f'"{full}" {case.get("occupation", "")}')}])
     jobs += sources.story_jobs(case, kinds, first, last, item)
     jobs += traces.name_jobs(case, first, last, kinds, item) + traces.foreign_register(case, item) + traces.address(case, item) + traces.reddit_reports(case, item)
+    jobs += traces.scam_haters(case, first, last, item) + traces.telegram_posts(case, item) + traces.flights(flights, item) + records.jobs(case, first, last, item)
     run_parallel(jobs)
     order = {"found": 0, "not_found": 0, "manual": 1}
     out["items"].sort(key=lambda i: (order.get(i["status"], 2), i["badge"] == "Estimate", i["title"] if i["status"] != "manual" else ""))
@@ -1194,9 +1200,12 @@ def link_checks(case, extra=(), pictured=()):
                     r["facts"].append(fact("Oldest certificate", f"{iso_day(old)} ({age_text(old)})"))
                     r["signals"].append(sig("warn" if days_since(old) < 180 else "info", f"The oldest security certificate for this site is from {iso_day(old)}, so it probably went online around then"))
 
-        def blocked():
-            if sources.security_dns(host):
-                r["signals"].append(sig("bad", "Cloudflare's safety filter blocks this site as malware or phishing", "reports"))
+        blocks, asked = [], []
+
+        def blocked(name, says_no):
+            if says_no():
+                blocks.append(name)
+            asked.append(name)
 
         def hosting():
             ips = [a for a in dns(host, "A") if re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", a)]
@@ -1220,6 +1229,7 @@ def link_checks(case, extra=(), pictured=()):
             traces.scan_tags(d.get("results") or [], r)
             check(f"Copies of {domain}", traces.copies, domain, title, r)
             check(f"FDIC banks {domain}", traces.real_bank, domain, title, r)
+            r["title"] = title
             if total == 0:
                 r["signals"].append(sig("info", f"Nobody has scanned this site on urlscan.io{since}, which is typical of new or obscure sites"))
 
@@ -1236,10 +1246,17 @@ def link_checks(case, extra=(), pictured=()):
                 r["signals"].append(sig("warn", f"{plural(bad, 'security vendor')} flag this site", "reports"))
 
         jobs = [(f"Domain age {domain}", age), (f"Hosting {domain}", hosting), (f"urlscan {domain}", urlscan),
-                (f"Cloudflare safety filter {domain}", blocked), (f"Artists Against 419 {domain}", lambda: traces.fake_site(domain, r))]
+                (f"Cloudflare safety filter {domain}", lambda: blocked("Cloudflare", lambda: sources.security_dns(host))), (f"Google safety page {domain}", lambda: sites.google_page(domain, r)),
+                (f"Popularity {domain}", lambda: sites.visits(domain, r)), (f"Artists Against 419 {domain}", lambda: traces.fake_site(domain, r))]
         if os.environ.get("VT_API_KEY"):
             jobs.append((f"VirusTotal {domain}", virustotal))
-        run_parallel(jobs, workers=4)
+        jobs += [(f"{name} safety filter {domain}", lambda name=name, url=url, no=no: blocked(name, lambda: sites.filtered(host, name, url, no))) for name, url, no in sites.FILTERS]
+        run_parallel(jobs, workers=6)
+        r["signals"] += sites.filter_signal(sorted(blocks), len(asked))
+        fake = sites.imitates(host, domain)
+        if fake:
+            r["signals"].append(fake)
+        check(f"Known exchanges {domain}", sites.exchange, host, domain, r.pop("title", ""), r)
         checked = [n for n, _ in WATCHLISTS if watch.get(n)]
         label = re.sub(r"[^a-z0-9]", "", domain.split(".")[0])
         for name in checked:
@@ -1252,7 +1269,10 @@ def link_checks(case, extra=(), pictured=()):
         if lists_read:
             r["facts"].append(fact("Scam lists checked", lists_read))
         for name in sorted(set(official.get(host, []) + official.get(domain, []))):
-            r["signals"].append(sig("bad", f"On the warning list of {name}", "reports"))
+            if (r.get("rank") or 10**9) <= 100_000:   # regulators also list one bad page on a site everyone uses
+                r["signals"].append(sig("warn", f"On the warning list of {name}. It is also one of the 100,000 most visited sites, so the warning may be about one page on it, or about a service that isn't licensed there", "reports"))
+                continue
+            r["signals"].append(sig("warn", f"On the warning list of {name}. Large companies that are licensed in other countries are on it too", "reports") if name.startswith("Malaysia") else sig("bad", f"On the warning list of {name}", "reports"))
         on = sorted(set(scam.get(host, []) + scam.get(domain, [])))
         if on:
             r["signals"].append(sources.scam_list_signal(on))
@@ -1673,14 +1693,17 @@ def photo_links(case_dir):
     return list(dict.fromkeys(found))
 
 
-def chat_weather(case_dir):
-    """What the other person wrote about the weather, with dates."""
+def chat_part(case_dir, part):
     try:
         with open(os.path.join(case_dir, "results", "chat.json"), encoding="utf-8") as f:
-            said = json.load(f).get("weather") or []
-    except (OSError, ValueError, AttributeError):
+            return [x for x in json.load(f).get(part) or [] if isinstance(x, dict)]
+    except (OSError, ValueError, AttributeError, TypeError):
         return []
-    return [s for s in said if isinstance(s, dict) and re.match(r"\d{4}-\d\d-\d\d", str(s.get("at")))]
+
+
+def chat_weather(case_dir):
+    """What the other person wrote about the weather, with dates."""
+    return [s for s in chat_part(case_dir, "weather") if isinstance(s, dict) and re.match(r"\d{4}-\d\d-\d\d", str(s.get("at")))]
 
 
 def main():
@@ -1718,7 +1741,7 @@ def main():
         "headers": headers,
         "phone": phone_checks(case),
         "profiles": profile_checks(case, case_dir),
-        "story": check("Story", offline_ok(story_checks), case),
+        "story": check("Story", offline_ok(story_checks), case, [f for f in chat_part(case_dir, "flights") if re.fullmatch(r"\w{2}\d{1,4}", str(f.get("value")))]),
         "links": links,
         "wayback": wayback_checks(case, links),
         "weather": check("Weather", traces.weather, case, chat_weather(case_dir)) if chat_weather(case_dir) else None,
@@ -1746,7 +1769,7 @@ def main():
           + (f", {saved} using an earlier answer" if saved else "") + note)
 
 
-sources.E = traces.E = sys.modules[__name__]   # they share one connection check, one cache and one run list
+sources.E = traces.E = sites.E = records.E = sys.modules[__name__]   # they share one connection check, one cache and one run list
 fetch_list = sources.fetch_list
 
 if __name__ == "__main__":

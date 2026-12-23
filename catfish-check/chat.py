@@ -386,6 +386,7 @@ def analyse(messages, case, phone_tz=""):
     my_tz = zone(case.get("my_timezone")) or system_zone()[0]
     home = zone(case.get("their_timezone")) or zone(home_zone(case.get("location", "")))
     extra, out["told"], out["weather"] = clues.read_chat(messages, them, case, home, my_tz, stamp)
+    out["flights"] = clues.flights(theirs, stamp)
     out["signals"] += extra
     read_words(theirs, messages[0]["at"], out)
     out["signals"].sort(key=lambda s: {"bad": 0, "warn": 1}.get(s["level"], 2))

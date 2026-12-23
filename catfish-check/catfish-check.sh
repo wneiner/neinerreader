@@ -49,7 +49,7 @@ PINNED_FACES="dlib-bin==20.0.1.post1 face_recognition_models==0.3.0 numpy>=2.2,<
 
 RUN_FLAGS="--case --username --variants --email --phone --region --name --location --platform --profile-url --images
 --image-url --occupation --employer --address --their-timezone --my-timezone --link --wallet --iban --document --mrz --video
---email-headers --chat --chat-image --chat-them --chat-me --llm --offline --email-probe --twilio --image-search --faces --ai-model --quick --refresh --remove --no-open"
+--email-headers --chat --chat-image --chat-them --chat-me --llm --offline --email-probe --twilio --image-search --faces --records --ai-model --quick --refresh --remove --no-open"
 
 usage() {
   sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
@@ -114,6 +114,8 @@ Extra checks
   --email-probe        which sites the email is registered on (Holehe; password-reset checks disabled)
   --faces              compare the faces in the photos with each other and with the profile
                        pictures found, on this computer (needs setup --with-faces)
+  --records            federal prison records and Justice Department romance scam cases under
+                       their name (US). Leads only: many people share a name
   --image-search       find other web pages with their photos (sends the photos to Google; needs
                        GOOGLE_VISION_KEY; the first 1,000 a month are free)
   --ai-model           local AI-image detector (needs setup --with-ai)
@@ -129,7 +131,8 @@ Speed and control
 Environment: CATFISH_HOME (cases folder), CATFISH_TOOLS (tool install folder),
              CATFISH_AI_MODEL, TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN,
              IPQS_KEY, VT_API_KEY, CHAINABUSE_KEY, ANTHROPIC_API_KEY, GOOGLE_VISION_KEY,
-             BRAVE_KEY (web searches for their number, email and usernames). All optional
+             BRAVE_KEY (web searches for their number, email and usernames),
+             COURTLISTENER_KEY (federal court cases, with --records). All optional
 EOF
 }
 
@@ -585,7 +588,7 @@ cmd_wizard() {
 cmd_run() {
   local case_name="" email="" phone="" region="" name="" location="" platform=""
   local profile_url="" email_probe=0 quick=0 no_open=0 variants=0 twilio=0 image_search=0 ai_model=0 u="" refresh=0
-  local occupation="" employer="" their_tz="" my_tz="" mrz="" address="" faces=0 headers_file="" chat_file="" chat_them="" chat_me="" llm=0 offline=0
+  local occupation="" employer="" their_tz="" my_tz="" mrz="" address="" faces=0 records=0 headers_file="" chat_file="" chat_them="" chat_me="" llm=0 offline=0
   local -a images=() chat_images=() image_urls=() usernames=() links=() wallets=() ibans=() documents=() videos=() removals=() skipped=() done_steps=()
 
   # A flag that takes a value must be followed by one.
@@ -625,6 +628,7 @@ cmd_run() {
       --chat) need "$@"; chat_file="$2"; shift 2 ;;
       --chat-image) need "$@"; chat_images+=("$2"); shift 2 ;;
       --faces) faces=1; shift ;;
+      --records) records=1; shift ;;
       --chat-them) need "$@"; chat_them="$2"; shift 2 ;;
       --chat-me) need "$@"; chat_me="$2"; shift 2 ;;
       --llm) llm=1; shift ;;
@@ -712,13 +716,13 @@ cmd_run() {
     --argjson variants "$(json_array "${gen[@]+"${gen[@]}"}")" \
     --argjson links "$(json_array "${links[@]+"${links[@]}"}")" \
     --argjson wallets "$(json_array "${wallets[@]+"${wallets[@]}"}")" \
-    --argjson ibans "$(json_array "${ibans[@]+"${ibans[@]}"}")" \
+    --argjson ibans "$(json_array "${ibans[@]+"${ibans[@]}"}")" --argjson records "$records" \
     '{id:$id,title:$title,email:$email,phone:$phone,region:$region,name:$name,location:$location,
       platform:$platform,profile_url:$profile_url,image_urls:$image_urls,usernames:$usernames,
       variants:$variants,occupation:$occupation,employer:$employer,address:$address,their_timezone:$their_timezone,
       my_timezone:$my_timezone,mrz:$mrz,chat_them:$chat_them,chat_me:$chat_me,links:$links,
-      wallets:$wallets,ibans:$ibans,updated:$now}
-     | with_entries(select(.value != "" and .value != []))')"
+      wallets:$wallets,ibans:$ibans,records:($records == 1),updated:$now}
+     | with_entries(select(.value != "" and .value != [] and .value != false))')"
   if (( ! is_new )); then
     jq --argjson n "$new" '
       . as $o

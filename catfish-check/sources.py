@@ -310,7 +310,7 @@ def freelancer(u):
         return None
     where, clock = who.get("location") or {}, who.get("timezone") or {}
     country = where.get("country") or {}
-    return dict(url="https://www.freelancer.com/u/" + u, name=who.get("public_name") if " " in str(who.get("public_name") or "") else "", created=day(who.get("registration_date")),
+    return dict(url="https://www.freelancer.com/u/" + u, name=who.get("public_name") if " " in str(who.get("public_name") or "") and who.get("public_name") != "Closed User" else "", created=day(who.get("registration_date")),
                 place=", ".join(x for x in (where.get("city"), country.get("name")) if x), country=str(country.get("code") or "").upper(), zone=clock.get("timezone"),
                 image="https:" + who["avatar_large_cdn"] if str(who.get("avatar_large_cdn") or "").startswith("//") and "unknown" not in who["avatar_large_cdn"] else "", facts=[("Uses the site to", {"freelancer": "find work", "employer": "hire people"}.get(who.get("role")))])
 
@@ -462,6 +462,12 @@ def profile(case_dir, case, u, platform, found):
     if p["place"] or p["country"]:
         p["facts"].append(E.fact("Location", p["place"] or country_name(p["country"])))
     p["facts"] += [E.fact(k, f"{v:,}" if isinstance(v, int) else v) for k, v in found.get("facts") or [] if v not in (None, "", 0)]
+    if found.get("age"):
+        p["age"] = found["age"]
+        p["facts"].insert(0, E.fact("Age", f"{found['age']} on this profile"))
+    if found.get("dating"):
+        p["dating"] = True
+    p["signals"] += [E.sig(level, text, "renamed" if level != "info" else None) for level, text in found.get("signals") or []]
     if p["bio"]:
         p["facts"].append(E.fact("Bio", p["bio"][:200]))
     pic = str(found.get("image") or "")
@@ -475,11 +481,12 @@ def profile_jobs(case, case_dir, handles, profiles):
     def one(name, fn, u):
         found = fn(u)
         if found:
-            profiles.append(profile(case_dir, case, u, name.replace(" name", ""), found))
-    jobs = []
+            profiles.append(profile(case_dir, case, u, re.sub(r" name$", "", name), found))
+    import profiles as more   # it uses the helpers above
+    jobs, alphabet = [], {**ALPHABET, **more.ALPHABET}
     for u in handles:
-        for name, fn in PROFILES:
-            if name not in ALPHABET or re.fullmatch(ALPHABET[name], u, re.I):   # sites that don't allow such a username can't have it
+        for name, fn in (*PROFILES, *more.MORE):
+            if name not in alphabet or re.fullmatch(alphabet[name], u, re.I):   # sites that don't allow such a username can't have it
                 jobs.append((f"{name} @{u}", lambda name=name, fn=fn, u=u: one(name, fn, u)))
         jobs.append((f"Well-known people @{u}", lambda u=u: famous(u, profiles)))
     return jobs
@@ -574,12 +581,36 @@ def phone_jobs(case, out):
     if not number:
         return []
     digits = number[1:]
-    jobs = [("Throwaway phone numbers", lambda: throwaway(digits, out))]
+    if digits.startswith("888") and len(digits) in (7, 11):
+        return [("Telegram number", lambda: telegram_number(digits, out))]
+    jobs = [("Throwaway phone numbers", lambda: throwaway(digits, out)), ("SpamCalls.net", lambda: spam_calls(digits, out))]
     if number.startswith("+1") and len(digits) == 11:
         area, prefix, line = digits[1:4], digits[4:7], digits[7:]
         jobs += [("FTC call complaints", lambda: ftc(area + prefix + line, out)), ("FCC call complaints", lambda: fcc(f"{area}-{prefix}-{line}", out)),
                  ("Phone number block", lambda: block(area, prefix, line, out))]
     return jobs
+
+
+def telegram_number(digits, out):
+    """+888 numbers are sold by Telegram for crypto. Fragment is its shop, and shows which wallet bought one."""
+    out["signals"].append(E.sig("warn", "+888 isn't a country. It is an anonymous number that Telegram sells for crypto, so that people can use Telegram without a phone number of their own. It can't be called", "voip-range"))
+    status, text, _ = E.look("https://fragment.com/number/" + digits, as_json=False, follow=False, pick=lambda h: json.dumps([(re.search(r'tm-section-header-status[^>]*>([^<]+)', h) or ["", ""])[1], (re.search(r'gram\.org/address/([\w-]+)', h) or ["", ""])[1], (re.search(r'Purchased on <time datetime="([\d-]{10})', h) or ["", ""])[1]]))
+    E.answered(status, 200, 302)
+    state, wallet, bought = json.loads(text) if status == 200 and text else ("", "", "")
+    out["facts"] += [E.fact("On Fragment", f"{state}{f', bought on {bought}' if bought else ''}"), E.fact("Owner's TON wallet", wallet)] if state else [E.fact("On Fragment", "Not known there")]
+
+
+def spam_calls(digits, out):
+    """A complaint site that takes reports from all countries, not just the US."""
+    status, text, _ = E.look("https://spamcalls.net/en/num/" + digits, as_json=False, also=(410,), pick=lambda h: plain((re.search(r"<title>(.*?)</title>", h, re.S) or ["", ""])[1]))
+    E.answered(status, 200, 404, 410)
+    if status == 200 and digits not in re.sub(r"\D", "", text or ""):
+        raise RuntimeError("the page came without the number in it")
+    m = re.search(r"\((\d+) User Reports?\)", text or "") if status == 200 else None
+    if m:
+        n, what = int(m.group(1)), (re.search(r"☎\s*(.+?) from ", text) or ["", ""])[1]
+        out["facts"].append(E.fact("SpamCalls.net", f"{plural(n, 'report')}{f', mostly {what.lower()}' if what else ''}"))
+        out["signals"].append(E.sig("warn" if n >= 3 else "info", f"{plural(n, 'person', 'people')} reported this number on SpamCalls.net{f', mostly for {what.lower()}' if what else ''}. Anyone can report a number there, and callers can fake the number shown", "reports" if n >= 3 else None))
 
 
 def throwaway(digits, out):
@@ -655,7 +686,9 @@ SCAM_LISTS = (   # run by volunteers. Each has mistakes, so one alone is a cauti
 OFAC = "0xB10C/ofac-sanctioned-digital-currency-addresses/lists/sanctioned_addresses_"
 OTHER_LISTS = {"throwaway-numbers.json": "iP1SMS/disposable-phone-numbers/master/number-list.json", "wallets-scamsniffer.json": "scamsniffer/scam-database/main/blacklist/address.json",
                "wallets-mew.json": "MyEtherWallet/ethereum-lists/master/src/addresses/addresses-darklist.json", "tor.txt": "SecOps-Institute/Tor-IP-Addresses/master/tor-exit-nodes.lst",
+               "wallets-etherscan.csv": "forta-network/labelled-datasets/main/labels/1/phishing_scams.csv", "wallets-forta.csv": "forta-network/labelled-datasets/main/labels/1/etherscan_malicious_labels.csv",
                "vpn.txt": "X4BNet/lists_vpn/main/output/vpn/ipv4.txt", "hosting.txt": "X4BNet/lists_vpn/main/output/datacenter/ipv4.txt",
+               **{f"case-{key}.json": f"https://data.opensanctions.org/datasets/latest/{key}/entities.ftm.json" for key in ("il_mod_crypto", "us_fbi_lazarus_crypto", "ransomwhere")},
                **{f"ofac-{c}.txt": OFAC + c + ".txt" for c in ("XBT", "ETH", "TRX", "USDT", "USDC")}}
 LIST_DAYS = 7
 LIST_LIMIT = 40 << 20
@@ -686,8 +719,19 @@ def kept(name, path, tidy=None):
     return file
 
 
+def tidy_case(body):
+    """The wallets out of a list by OpenSanctions, with the note that goes with each, if there is one."""
+    rows = [json.loads(line) for line in body.decode("utf-8", "replace").splitlines() if '"CryptoWallet"' in line]
+    found = {a.lower(): ", ".join(r["properties"].get("notes") or [])[:80] for r in rows for a in r["properties"].get("publicKey") or []}
+    if len(found) < 10:
+        raise RuntimeError("the list has a new layout, so it wasn't used")
+    return json.dumps(found)
+
+
 def kept_list(name):
-    with open(kept(name, OTHER_LISTS[name]), encoding="utf-8", errors="replace") as f:
+    with open(kept(name, OTHER_LISTS[name], tidy_case if name.startswith("case-") else None), encoding="utf-8", errors="replace") as f:
+        if name.endswith(".csv"):
+            return {line.split(",")[0].strip().lower() for line in f if line.startswith("0x")}
         if name.endswith(".json"):
             return json.load(f)
         return {line.strip().lower() if not name.startswith("ofac") else line.strip() for line in f if line.strip() and not line.startswith("#")}
@@ -772,9 +816,9 @@ def wallet_jobs(w):
     """Extra checks for one crypto address. Adds to it in place."""
     import traces
     addr, chain = w["address"], w["chain"]
-    jobs = [("Sanctioned wallets", lambda: sanctioned(w))]
+    jobs = [("Sanctioned wallets", lambda: sanctioned(w)), ("Seized and ransom wallets", lambda: in_a_case(w))]
     if chain.startswith("Ethereum"):
-        jobs += [("Frozen by Tether", lambda: traces.frozen(w)), ("Where the money went", lambda: traces.eth_flow(w)), ("Scam wallet lists", lambda: listed_wallet(w)), ("GoPlus", lambda: goplus(w, "1")), ("Blockscout", lambda: blockscout(w)), ("Web3 profile", lambda: web3_name(w))]
+        jobs += [("Frozen by Tether", lambda: traces.frozen(w)), ("Blocked by Circle", lambda: traces.circle(w)), ("Where the money went", lambda: traces.eth_flow(w)), ("Scam wallet lists", lambda: listed_wallet(w)), ("GoPlus", lambda: goplus(w, "1")), ("Blockscout", lambda: blockscout(w)), ("BNB Chain", lambda: traces.bnb(w)), ("Web3 profile", lambda: web3_name(w))]
     elif chain == "Tron":
         jobs += [("GoPlus", lambda: goplus(w, "tron")), ("Frozen by Tether", lambda: traces.frozen(w)), ("Where the money went", lambda: traces.tron_flow(w))]
     elif chain == "Bitcoin":
@@ -793,8 +837,31 @@ def sanctioned(w):
         w["signals"].append(E.sig("bad", "On the US sanctions list. Sending money to it is illegal for people in the US", "reports"))
 
 
+CASES = (("il_mod_crypto", "bad", "Israel's government seized it. Its list is about paying for terrorism, and many wallets on it belong to money changers who also move money for scammers"),
+         ("us_fbi_lazarus_crypto", "bad", "The FBI says it belongs to North Korea's hackers"), ("ransomwhere", "bad", "Victims of computer blackmail paid ransom to it"))
+
+
+def in_a_case(w):
+    want, read = w["address"].lower(), 0
+    for key, level, text in CASES:
+        try:
+            found = kept_list(f"case-{key}.json")
+        except E.Offline:
+            raise
+        except Exception as exc:
+            problem = exc
+            continue
+        read += 1
+        if want in found:
+            w["signals"].append(E.sig(level, text + (f" ({found[want]})" if found[want] else ""), "reports"))
+    if read < len(CASES):
+        raise problem
+
+
 def listed_wallet(w):
     want, names = w["address"].lower(), []
+    if want in kept_list("wallets-etherscan.csv") or want in kept_list("wallets-forta.csv"):
+        names.append("Etherscan")
     if want in {str(a).lower() for a in kept_list("wallets-scamsniffer.json")}:
         names.append("ScamSniffer")
     hit = next((x for x in kept_list("wallets-mew.json") if isinstance(x, dict) and str(x.get("address", "")).lower() == want), None)
@@ -803,7 +870,7 @@ def listed_wallet(w):
         if hit.get("comment"):
             w["facts"].append(E.fact("Reported for", str(hit["comment"])[:160]))
     if names:
-        w["signals"].append(E.sig("bad", f"On {'the' if len(names) == 1 else 'both the'} {' and '.join(names)} list{'' if len(names) == 1 else 's'} of scam wallets", "reports"))
+        w["signals"].append(E.sig("bad", f"On the {' and '.join([', '.join(names[:-1]), names[-1]] if len(names) > 1 else names)} list{'' if len(names) == 1 else 's'} of scam wallets", "reports"))
 
 
 def goplus(w, chain):
@@ -888,6 +955,52 @@ LICENCES = {
     "TX": ("Texas", "https://data.texas.gov/resource/7358-krk7.json", lambda f, l: f"upper(owner_name) like {quoted(l + ', ' + f + '%')}",
            lambda r: (r.get("owner_name"), r.get("license_type"), "expires " + str(r.get("license_expiration_date_mmddccyy") or "")[:10], str(r.get("business_county") or "").title(), "")),
 }
+def by_name(col):
+    """For tables that keep the whole name in one column, first name first."""
+    return lambda f, l: f"upper({col}) like {quoted(f + '% ' + l)}"
+
+
+def by_last(col, comma=""):
+    return lambda f, l: f"(upper({col}) like {quoted(l + comma + ' ' + f + '%')} OR upper({col}) like {quoted(l + comma + '  ' + f + '%')})"   # some have two spaces
+
+
+def turned(name):
+    """"SMITH JOHN A" and "Smith, John A" as "JOHN A SMITH"."""
+    last, _, rest = " ".join(str(name or "").replace(",", " ").split()).partition(" ")
+    return f"{rest} {last}".strip()
+
+
+def nice(text):
+    """Without the shouting that registers are written in."""
+    text = " ".join(str(text or "").split())
+    return text.title() if text.isupper() else text
+
+
+# Registers for one kind of work: (state, what it lists, table, the columns asked for, where(), row() as above, which jobs it fits, page to search by hand). The gender, race and birth year some of them publish aren't asked for.
+WORK = (
+    ("TX", "Texas nurses (RN)", "https://data.texas.gov/resource/tgb2-j935.json", "first_name,last_name,license_status,texas_license_issuance_date", by_two("first_name", "last_name"),
+     lambda r: (f"{r.get('first_name')} {r.get('last_name')}", "Registered nurse", r.get("license_status"), "", r.get("texas_license_issuance_date")), r"\bnurse|\brn\b", "https://txbn.boardsofnursing.org/licenselookup"),
+    ("TX", "Texas nurses (LVN)", "https://data.texas.gov/resource/yjie-tuwv.json", "first_name,last_name,license_status,county_of_residence,texas_license_issuance_date", by_two("first_name", "last_name"),
+     lambda r: (f"{r.get('first_name')} {r.get('last_name')}", "Vocational nurse", r.get("license_status"), r.get("county_of_residence"), r.get("texas_license_issuance_date")), r"\bnurse|\blvn\b", "https://txbn.boardsofnursing.org/licenselookup"),
+    ("TX", "Texas doctors", "https://data.texas.gov/resource/tm3v-pfq9.json", "first_name,last_name,license_type,registration_status,license_issue_date", by_two("first_name", "last_name"),
+     lambda r: (f"{r.get('first_name')} {r.get('last_name')}", r.get("license_type"), r.get("registration_status"), "", r.get("license_issue_date")), r"\b(doctor|surgeon|physician|cardiologist|psychiatrist|pediatrician|anesthesiologist|dermatolog|neurolog|oncolog|orthop)", "https://profile.tmb.state.tx.us/"),
+    ("TX", "Texas real-estate agents", "https://data.texas.gov/resource/s7ft-44qi.json", "first_name,last_name,license_type,status,county,original_license_date", by_two("first_name", "last_name"),
+     lambda r: (f"{r.get('first_name')} {r.get('last_name')}", r.get("license_type"), r.get("status"), r.get("county"), r.get("original_license_date")), r"\breal ?estate|\brealtor", "https://www.trec.texas.gov/apps/license-holder-search/"),
+    ("TX", "Texas insurance agents", "https://data.texas.gov/resource/kxv3-diwf.json", "name,license_type,expiration_date,city,license_issue_date", by_name("name"),
+     lambda r: (r.get("name"), r.get("license_type"), "expires " + str(r.get("expiration_date"))[:10], r.get("city"), r.get("license_issue_date")), r"\binsurance|\badjuster", "https://www.sircon.com/ComplianceExpress/Inquiry/consumerInquiry.do?nonSscrb=Y"),
+    ("NY", "New York real-estate agents", "https://data.ny.gov/resource/yg7h-zjbf.json", "license_holder_name,license_type,business_name,business_city,license_expiration_date", by_last("license_holder_name"),
+     lambda r: (turned(r.get("license_holder_name")), f"{nice(r.get('license_type'))} at {nice(r.get('business_name'))}", "expires " + str(r.get("license_expiration_date"))[:10], r.get("business_city"), ""), r"\breal ?estate|\brealtor", "https://appext20.dos.ny.gov/nydos/selSearchType.do"),
+    ("NY", "New York hairdressers, barbers and beauticians", "https://data.ny.gov/resource/ucu3-8265.json", "license_holder_name,license_type,license_expiration_date,license_effective_term", by_last("license_holder_name"),
+     lambda r: (turned(r.get("license_holder_name")), r.get("license_type"), "expires " + str(r.get("license_expiration_date"))[:10], "", ""), r"\b(hair|barber|beautician|cosmet|nail tech|esthetician)", "https://appext20.dos.ny.gov/nydos/selSearchType.do"),
+    ("CO", "Colorado real-estate agents", "https://data.colorado.gov/resource/4zse-6bnw.json", "firstname,lastname,licensetype,licensestatus,city,licensefirstissuedate", by_two("firstname", "lastname"),
+     lambda r: (f"{r.get('firstname')} {r.get('lastname')}", r.get("licensetype"), r.get("licensestatus"), r.get("city"), r.get("licensefirstissuedate")), r"\breal ?estate|\brealtor|\bappraiser", "https://apps2.colorado.gov/dre/licensing/Lookup/LicenseLookup.aspx"),
+    ("WA", "Washington contractors", "https://data.wa.gov/resource/4xk5-x9j6.json", "principalname,businessname,contractorlicensetypecodedesc,startdate", by_last("principalname", ","),
+     lambda r: (turned(r.get("principalname")), f"{nice(r.get('contractorlicensetypecodedesc'))}, {nice(r.get('businessname'))}", "", "", r.get("startdate")), r"\b(contractor|builder|electrician|plumber|roofer|construction|carpenter)", "https://secure.lni.wa.gov/verify/"),
+    ("WA", "Washington accountants", "https://data.wa.gov/resource/6du3-3h9e.json", "firstname,lastname,city,status,originalissue", by_two("firstname", "lastname"),
+     lambda r: (f"{r.get('firstname')} {r.get('lastname')}", "Certified public accountant", r.get("status"), r.get("city"), r.get("originalissue")), r"\baccountant|\bcpa\b", "https://acb.wa.gov/licensee-search"),
+    ("OR", "Oregon contractors", "https://data.oregon.gov/resource/g77e-6bhs.json", "rmi_name,full_name,license_type,city,lic_exp_date,orig_regis_date", by_name("rmi_name"),
+     lambda r: (r.get("rmi_name"), f"Contractor, {nice(r.get('full_name'))}", "expires " + str(r.get("lic_exp_date"))[:10], r.get("city"), r.get("orig_regis_date")), r"\b(contractor|builder|roofer|construction|carpenter|plumber)", "https://search.ccb.state.or.us/search/"),
+)
 CO_CODES = {"RN": "Registered nurse", "PN": "Practical nurse", "DR": "Physician", "DEN": "Dentist", "PHA": "Pharmacist", "PE": "Professional engineer", "PLS": "Land surveyor", "COS": "Cosmetologist",
             "JW": "Journeyman electrician", "ME": "Master electrician", "CPA": "Accountant", "NA": "Nurse aide", "VET": "Veterinarian", "PSY": "Psychologist", "PA": "Physician assistant"}
 SYNONYMS = ((r"\b(doctor|surgeon|physician|cardiologist|psychiatrist|pediatrician|anesthesiologist)", ("physician", "medical doctor", "surgeon")), (r"\bnurse", ("nurse",)), (r"\breal estate|\brealtor", ("real estate", "broker", "salesperson")),
@@ -907,16 +1020,23 @@ FINDER = {"CO": "https://apps2.colorado.gov/dora/licensing/lookup/licenselookup.
           "IL": "https://online-dfpr.micropact.com/lookup/licenselookup.aspx", "WA": "https://fortress.wa.gov/doh/providercredentialsearch/", "TX": "https://www.tdlr.texas.gov/LicenseSearch/"}
 
 
-def register(url, where, limit=50):
-    status, d, _ = E.look(url + "?" + urllib.parse.urlencode({"$where": where, "$limit": limit}), timeout=25)
+def register(url, where, limit=50, columns=""):
+    status, d, _ = E.look(url + "?" + urllib.parse.urlencode({"$where": where, "$limit": limit, **({"$select": columns} if columns else {})}), timeout=25)
     if status != 200 or not isinstance(d, list):
         raise RuntimeError(f"HTTP {status}")
     return [r for r in d if isinstance(r, dict)]
 
 
 def year(text):
-    m = re.search(r"\b(19|20)\d{2}\b", str(text or ""))
+    m = re.search(r"\b(19|20)\d{2}\b", str(text or "")) or re.match(r"(?:19|20)\d{2}(?=\d{4}$)", str(text or ""))   # also 19271210
     return m.group(0) if m else ""
+
+
+def how_many(first, last):
+    """What a hit under this name is worth."""
+    import clues
+    n = clues.how_common(first, last)
+    return f"About {round(n, -2) if n >= 1000 else round(n, -1) if n >= 100 else n:,} people in the US share it, so compare the town and the dates. " if n and n >= 20 else "A matching name is not confirmation. "
 
 
 def story_jobs(case, kinds, first, last, item):
@@ -943,6 +1063,15 @@ def story_jobs(case, kinds, first, last, item):
                  [{"label": str(r[0]).title(), "sub": " · ".join(str(x) for x in (r[1], str(r[2] or "").capitalize(), str(r[3] or "").title(), f"since {year(r[4])}" if year(r[4]) else "") if x), "url": FINDER[state]} for r in rows[:6]])
         else:
             item(f"{name} licence register", "not_found", f"No licence under \"{f} {l}\" in {name}. It covers {scope}, and not everyone needs a licence, so ask which one they have.", links=[{"label": "Search the register", "url": FINDER[state]}])
+
+    def work(what, url, columns, where, row, page):
+        rows = [r for r in map(row, register(url, where(f, l), 100, columns)) if same(r[0])]
+        rows.sort(key=lambda r: ("activ" not in fold(str(r[2])) and "current" not in fold(str(r[2])) and "expires" not in str(r[2]), "inactiv" in fold(str(r[2]))))
+        if rows:
+            item(what, "found", f"{plural(len(rows), 'licence')} under this name. {how_many(first, last)}{E.THIRD_PARTY}.",
+                 [{"label": str(r[0]).title(), "sub": " · ".join(str(x) for x in (nice(r[1]), re.sub(r"\s*\([A-Z]\)$", "", str(r[2] or "")).capitalize(), str(r[3] or "").title(), f"since {year(r[4])}" if year(r[4]) else "") if x), "url": page} for r in rows[:6]])
+        else:
+            item(what, "not_found", f"Nobody called \"{f} {l}\" is on this list. " + ("It has the owners of licensed firms, not the people who work for them." if "contractors" in what else "Everyone who does this work there has to be, unless they are licensed under another name, like one from before a marriage."), links=[{"label": "Search the register", "url": page}])
 
     def lawyers():
         rows = [r for r in register(NY_LAWYERS, by_two("first_name", "last_name")(f, l)) if same(f"{r.get('first_name')} {r.get('last_name')}")]
@@ -995,6 +1124,8 @@ def story_jobs(case, kinds, first, last, item):
     licensed = {"WA": "medical" in kinds, "TX": bool(re.search(TEXAS_TRADES, job))}   # the first lists only health workers, the second only some trades
     if f and l and state in LICENCES and licensed.get(state, bool({"medical", "engineer"} & set(kinds) or re.search(LICENSED_JOBS, job))):
         jobs.append((f"Licence register {state}", licences))
+    if f and l:
+        jobs += [(f"Licence register {what}", lambda a=(what, url, columns, where, row, page): work(*a)) for where_, what, url, columns, where, row, rx, page in WORK if where_ == state and re.search(rx, job)]
     if f and l and "legal" in kinds and state in ("NY", "US"):
         jobs.append(("New York lawyers", lawyers))
     if first and last and "academic" in kinds:

@@ -92,8 +92,22 @@ ACCOUNTS.update({
     "Pinterest": {"https://www.pinterest.com/": page('<meta content="Mark Webb (markw) - Profile | Pinterest" name="og:title" property="og:title"/><meta content="Mark Webb | Hiker" property="og:description"/>')},
     "PayPal.Me": {"https://www.paypal.com/": page('<meta property="og:title" content="Pay Mark Webb using PayPal.Me">')},
 })
-NO_NAME = {"Hacker News", "Reddit archive", "Speedrun", "Twitch"}
-NO_DATE = {"Gravatar", "SoundCloud", "about.me", "Calendly", "eToro", "Vivino", "Pinterest", "PayPal.Me"}   # these don't say when the account was made
+ACCOUNTS.update({
+    "Tinder": {"https://tinder.com/": page('<script>window.__data={"webProfile":' + json.dumps({"username": "markw", "user": {"name": "Mark Webb", "birth_date": "1980-12-26T04:25:49.435Z", "_id": "5da39c0243b4552a3b01f5ec", "badges": [{"type": "selfie_verified"}],
+        "photos": [{"url": "https://images-ssl.gotinder.com/x.jpeg"}], "jobs": [{"title": {"name": "Welder"}, "company": {"name": "Rig Co"}}], "schools": [{"name": "Leeds"}]}}) + '};</script>')},
+    "InterPals": {"https://interpals.net/": page('<h1 class="x"> Mark Webb </h1><span class="a"> 45 <i class="fa"></i></span><i data-lucide="map-pin"></i><span class="b">Leeds, United Kingdom</span>')},
+    "DateInAsia": {"https://www.dateinasia.com/": page('<meta name="description" content="Hiker"/><div><div>Age:</div> <div class="y">45</div></div><div> <div>Location:</div> <div> Cebu, Philippines </div></div><div><div>Relationship status:</div><div>Married</div></div>')},
+    "Threads": {"https://www.threads.com/": page('<meta property="og:title" content="Mark Webb (&#064;markw) &#x2022; Threads, Say more"/><meta property="og:description" content="12 Followers &#x2022; 3 Threads &#x2022; Hiker. See the latest conversations with &#064;markw."/>')},
+    "Flickr": {"https://www.flickr.com/": page('<meta property="og:title" content="Mark Webb"><script>{"person-public-profile-models":[{"data":{"joinedDate":{"data":"1093191620","x":1},"city":"Leeds","country":"United Kingdom","hometown":"","occupation":"Welder","profileDescription":"Hi","twitter":"mw"}}]}</script>')},
+    "Letterboxd": {"https://letterboxd.com/": page("<rss><channel><title>Letterboxd - Mark Webb</title><item><pubDate>Sun, 20 Dec 2026 11:26:08 +1300</pubDate></item></channel></rss>")},
+    "Clubhouse": {"https://www.clubhouse.com/": script("__NEXT_DATA__", {"props": {"pageProps": {"routeProps": {"user": {"full_name": "Mark Webb", "username": "markw", "bio": "Hiker", "twitter_username": "mw", "photo_url": "https://x.example/p"}}}}})},
+    "Kick": {"https://kick.com/": page({"slug": "markw", "followers_count": 4, "user": {"username": "markw", "bio": "Hi", "instagram": "mw/", "twitter": ""}, "chatroom": {"created_at": "2022-10-22T06:59:51.000000Z"}})},
+    "Spotify": {"https://open.spotify.com/": page('<meta property="og:title" content="Mark Webb"/><meta property="og:image" content="https://i.scdn.co/image/x"/>')},
+    "GitLab": {"https://gitlab.com/": page([{"username": "markw", "name": "Mark Webb", "avatar_url": "https://secure.gravatar.com/avatar/x"}])},
+    "Earlier X names": {"https://api.memory.lol/": page({"accounts": [{"id": 1, "screen_names": {"kpopfan_99": ["2015-01-01", "2020-02-02"], "markw": ["2024-05-05", "2026-07-15"]}}]})},
+})
+NO_NAME = {"Hacker News", "Reddit archive", "Speedrun", "Twitch", "DateInAsia", "Kick", "Earlier X names"}
+NO_DATE = {"InterPals", "DateInAsia", "Threads", "Letterboxd", "Clubhouse", "Spotify", "GitLab", "Earlier X names", "Gravatar", "SoundCloud", "about.me", "Calendly", "eToro", "Vivino", "Pinterest", "PayPal.Me"}   # these don't say when the account was made
 
 
 class Profiles(unittest.TestCase):
@@ -241,7 +255,7 @@ class Lists(unittest.TestCase):
 
     def test_cloudflare_blocks_it(self):
         blocked = page({"Status": 0, "Answer": [{"data": "0.0.0.0"}], "Comment": ["EDE(16): Censored"]})
-        self.assertIn("Cloudflare's safety filter", text_of(self.links("shop.example", routes={"https://security.cloudflare-dns.com/": blocked})[0][0]))
+        self.assertIn("The safety filter of Cloudflare blocks", text_of(self.links("shop.example", routes={"https://security.cloudflare-dns.com/": blocked})[0][0]))
         self.assertNotIn("Cloudflare", text_of(self.links("shop.example")[0][0]))
 
     def test_the_oldest_certificate_stands_in_for_a_missing_date(self):
@@ -268,7 +282,7 @@ class Wallets(unittest.TestCase):
         self.assertIn("US sanctions list", text_of(self.look("0x8589427373D6D84E98730D7795D8f6f8731FDA16")))
         self.assertNotIn("sanctions", text_of(self.look("0x742d35Cc6634C0532925a3b844Bc454e4438f44e")))
         w = self.look(self.BAD)
-        self.assertIn("both the ScamSniffer and MyEtherWallet lists of scam wallets", text_of(w))
+        self.assertIn("On the ScamSniffer and MyEtherWallet lists of scam wallets", text_of(w))
         self.assertIn("Fake giveaway", [f["value"] for f in w["facts"]])
 
     def test_what_other_services_know(self):

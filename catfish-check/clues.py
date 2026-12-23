@@ -8,12 +8,16 @@ things they said about themselves that can't both be true.
 A clue says what was seen and gives the ordinary explanation too. People take screenshots, dictate messages and mistype names.
 """
 
+import base64
+import binascii
+import hashlib
 import os
 import re
+import unicodedata
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
-from common import country_of, fold, plural
+from common import country_name, country_of, fold, looks_like_name, names_match, plural, the_country
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -71,9 +75,32 @@ def exif_time(stamp):
         return None
 
 
+def x_photo(stem):
+    """The day a picture was put on X, from the name X gave it, or None. The first letters of the name are a clock."""
+    if not re.fullmatch(r"[\w-]{15}(?:[-_](?:large|orig|small|medium))?", stem, re.A):
+        return None
+    try:
+        n = int.from_bytes(base64.urlsafe_b64decode(stem[:15] + "=")[:8], "big")
+        day = datetime.fromtimestamp(((n >> 22) + 1288834974657) / 1000, timezone.utc)
+    except (binascii.Error, ValueError, OverflowError, OSError):
+        return None
+    return day if n & 4095 < 40 and 2011 <= day.year and day <= datetime.now(timezone.utc) else None   # the middle of a real one is nearly empty
+
+
+def owner(meta, claimed):
+    """Whose camera or picture it is, when the file says so and it isn't the name they gave."""
+    for key, what in (("OwnerName", "The camera is set up for"), ("CameraOwnerName", "The camera is set up for"), ("Artist", "The file names as its maker"), ("By-line", "The file names as its maker"), ("Creator", "The file names as its maker"),
+                      ("Copyright", "The file says it is the property of"), ("CopyrightNotice", "The file says it is the property of")):
+        who = re.sub(r"(?i)\bcopyright\b|\(c\)|©|\b(19|20)\d\d\b|all rights reserved\.?|photography|photo(s|grapher)?\b", " ", str(meta.get(key) or ""))
+        who = " ".join(who.split()).strip(" ,.-:|/")
+        if who and len(who.split()) >= 2 and looks_like_name(who) and not (claimed and names_match(who, claimed) is not False):
+            return {"level": "info", "tag": "saved", "text": f"{what} {who}" + (f", not {claimed}" if claimed else "") + ". That can be the photographer, a friend, or the person the photo was taken from. Ask who that is"}
+    return None
+
+
 def photo_file(name, meta):
     """What the name and the marks in one picture file say about where it came from, as flags. The second value is the AI maker, if the name gives one."""
-    stem, out = os.path.splitext(name)[0].lower(), []
+    stem, out, posted = os.path.splitext(name)[0].lower(), [], x_photo(os.path.splitext(name)[0])
     stock = next((label for key, label in STOCK_NAMES if key in stem.replace("_", "-") or key in stem), "")
     ai = next((label for key, label in AI_NAMES if key in stem), "")
     if stock:
@@ -81,6 +108,8 @@ def photo_file(name, meta):
     mark = str(meta.get("SpecialInstructions") or meta.get("Instructions") or "")
     if mark.startswith("FBMD"):
         out.append({"level": "info", "tag": "saved", "text": "Facebook's hidden mark is in the file, so it was downloaded from Facebook or Instagram. If they sent it to you as their own snapshot, ask whose page it was on"})
+    elif posted:
+        out.append({"level": "info", "tag": "saved", "text": f"The file has a name from X (Twitter), and that name says it was put there on {posted:%Y-%m-%d}. If they sent it to you as their own snapshot, ask which account it was on"})
     elif not stock and not ai:
         for rx, text in SAVED_FROM:
             m = re.search(rx, stem)
@@ -160,6 +189,107 @@ WEATHER = (("snow", r"\b(?:it'?s|it is|still|been|we have|so much|heavy) (?:snow
 # A house number, a street and what follows it, as people write them in the US, the UK, Canada and Australia.
 STREET = re.compile(r"\b\d{1,6}[A-Za-z]? (?:[NSEW]\.? |North |South |East |West )?(?:[A-Z0-9][\w.'-]*\.? ){1,4}(?:Street|St|Avenue|Ave|Road|Rd|Drive|Dr|Lane|Ln|Boulevard|Blvd|Court|Ct|Way|Place|Pl|Terrace|Parkway|Pkwy|Highway|Hwy|Circle|Cir)\b\.?[^\n!?]{0,60}")
 NOT_NOW = re.compile(r"\b(?:yesterday|tomorrow|last (?:night|week|year)|when i|used to|will be|going to|if it|your (?:side|end|place|city)|there\?|is it)\b|\?", re.I)
+
+
+# ---- parcels and flights
+
+CARGO = re.compile(r"\b(parcel|package|track\w*|ship\w*|deliver\w*|courier|consignment|customs|box|mail(?:ed)?|sent you)\b", re.I)
+UPS, POST, USPS = re.compile(r"\b1Z[0-9A-Z]{16}\b", re.I), re.compile(r"\b([A-Z]{2})(\d{8})(\d)([A-Z]{2})\b"), re.compile(r"(?<!\d)9[1-5]\d{2}(?:[ -]?\d{4}){4}[ -]?\d{2}(?!\d)")
+FLIGHT = re.compile(r"\b([A-Z]{2}|[A-Z]\d|\d[A-Z])[ -]?(\d{2,4})\b")
+FLYING = re.compile(r"\b(flight|fly(?:ing)?|boarding|plane|airport|gate|landed|landing|departure|layover)\b", re.I)
+
+
+def tracking(text):
+    """[(number, who it belongs to, whether the last digit fits, country)] for the parcel numbers in a text. A made-up number nearly always has a wrong last digit."""
+    out = []
+    for m in UPS.finditer(text):
+        n = m.group(0).upper()
+        values = [int(c) if c.isdigit() else (ord(c) - 63) % 10 for c in n[2:]]
+        out.append((n, "UPS", str((10 - (sum(values[0:15:2]) + 2 * sum(values[1:15:2])) % 10) % 10) == n[-1], ""))
+    for m in USPS.finditer(text):
+        n = re.sub(r"\D", "", m.group(0))
+        out.append((n, "the US Postal Service", (10 - sum(int(c) * (3 if i % 2 == 0 else 1) for i, c in enumerate(reversed(n[:-1]))) % 10) % 10 == int(n[-1]), "US"))
+    for m in POST.finditer(text):
+        s = 11 - sum(int(c) * w for c, w in zip(m.group(2), (8, 6, 4, 2, 3, 5, 9, 7))) % 11
+        country = country_name(m.group(4))
+        if country and country != m.group(4):
+            out.append((m.group(0), f"the post office of {the_country(m.group(4))}", {10: 0, 11: 5}.get(s, s) == int(m.group(3)), m.group(4)))
+    return out
+
+
+def parcels(theirs):
+    out = []
+    for i, m in theirs:
+        if not CARGO.search(m["text"]):
+            continue
+        for number, who, fits, _ in tracking(m["text"]):
+            if any(number in s["text"] for s in out):
+                continue
+            out.append({"level": "info", "text": f"They sent the parcel number {number} ({when(m, i)}). It has the form that {who} uses. Look it up on the carrier's own site, not through a link they send"} if fits else
+                       {"level": "warn", "tag": "story", "text": f"The parcel number {number} ({when(m, i)}) looks like one of {who}, but it can't be real: the last digit doesn't fit the others. Made-up parcels are used to ask for customs or delivery fees. A typing mistake does the same"})
+    return out[:4]
+
+
+def flights(theirs, stamp):
+    """Flight numbers they named, for enrich.py to look up."""
+    found = {}
+    for i, m in theirs:
+        if FLYING.search(m["text"]) and len(m["text"]) < 1500:
+            for a, n in FLIGHT.findall(m["text"]):
+                if a not in ("AM", "PM", "US", "ID", "NO", "TV", "OK", "GB", "MB", "KM", "KG", "MM", "CM") and not re.search(rf"[$€£]\s?{n}\b", m["text"]):
+                    found.setdefault(f"{a}{int(n)}", {"value": f"{a}{int(n)}", "at": stamp(m), "n": i + 1, "when": when(m, i)})
+    return list(found.values())[:5]
+
+
+# ---- copied quotes
+
+_quotes = {}
+
+
+def quote_words(text):
+    text = unicodedata.normalize("NFKD", text.replace("’", "'")).encode("ascii", "ignore").decode().lower().replace("'", "")
+    return re.findall("[a-z]+", text)
+
+
+def fingerprint(words):
+    return base64.b85encode(hashlib.blake2b(" ".join(words).encode(), digest_size=5).digest()).decode()[:7]
+
+
+def known_quotes():
+    """{fingerprint of eight words: who said it} from the table that comes with the program."""
+    if not _quotes:
+        with open(os.path.join(HERE, "quotes.txt"), encoding="ascii") as f:
+            for line in f:
+                who, _, rest = line.rstrip("\n").partition("|")
+                if rest and not line.startswith("# "):
+                    for prints in rest.split(" "):
+                        for i in range(0, len(prints), 7):
+                            _quotes[prints[i:i + 7]] = who
+    return _quotes
+
+
+def copied(theirs):
+    """Messages with the words of a known love quote in them, when they didn't say whose it is."""
+    hits, seen = [], set()
+    for i, m in theirs:
+        words = quote_words(m["text"][:3000])
+        if len(words) < 8:
+            continue
+        for k in range(len(words) - 7):
+            who = known_quotes().get(fingerprint(words[k:k + 8]))
+            if who:
+                names_it = any(part in words for part in quote_words(who) if len(part) > 3)
+                if not names_it and " ".join(words[k:k + 8]) not in seen:
+                    seen.add(" ".join(words[k:k + 8]))
+                    hits.append((who, " ".join(m["text"].split())[:110], when(m, i)))
+                break
+    if not hits:
+        return []
+    who, text, day = hits[0]
+    by = "an unknown writer" if "unknown" in who.lower() or "anonym" in who.lower() else who
+    if len(hits) >= 3:
+        return [{"level": "warn", "tag": "script", "text": f"{len(hits)} of their messages use the words of known quotes without saying so, like \"{text}\" ({day}), which is from {by}. Scammers paste love quotes to many people. So do some romantics, so ask them to tell you something in their own words"}]
+    return [{"level": "info", "text": f"{'A message uses' if len(hits) == 1 else 'Two messages use'} the words of a known quote: \"{text}\" ({day}) is from {by}. Many people do that. It matters if they say they wrote it for you"}]
 
 
 def quote(text, m, room=60):
@@ -249,6 +379,7 @@ def read_chat(messages, them, case, their_tz, my_tz, stamp):
         if len(uk) >= 3:
             signals.append({"level": "info", "text": "They say they live in the United States but use British spelling and words (" + ", ".join(w for w, _ in uk.most_common(4)) + "). That is what schools teach in the UK and in many countries of Africa, Asia and Oceania. Ask where they grew up"})
 
+    signals += parcels(theirs) + copied(theirs)
     told, weather = tell(theirs, stamp)
     ages = {}
     for i, m in theirs:

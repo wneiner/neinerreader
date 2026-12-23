@@ -5,6 +5,7 @@ one of the lists that are kept on this computer.
 """
 
 import json
+import struct
 import time
 
 NOW = int(time.time())
@@ -37,6 +38,17 @@ def install(enrich, overrides=None):
     enrich.fetch_list = fake_list
     enrich.OFFLINE = False
     enrich.CHECKS.clear()
+
+
+def dns_reply(code, *ips):
+    """An answer in the form name servers speak, for shop.example."""
+    question = b"\x04shop\x07example\x00\x00\x01\x00\x01"
+    return struct.pack(">HHHHHH", 0, 0x8180 | code, 1, len(ips), 0, 0) + question + b"".join(b"\xc0\x0c" + struct.pack(">HHIH", 1, 1, 60, 4) + bytes(map(int, ip.split("."))) for ip in ips)
+
+
+def sanctioned(key, rows):
+    """A list by OpenSanctions: one record per line."""
+    return "\n".join(json.dumps({"id": f"{key}-{i}", "schema": schema, "datasets": [key], "properties": props}) for i, (schema, props) in enumerate(rows))
 
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 4000
@@ -142,6 +154,32 @@ ROUTES = {
     "https://chat.whatsapp.com/": (200, '<meta property="og:title" content="">', {}),
     "https://itunes.apple.com/": (200, {"resultCount": 0, "results": []}, {}),
     "https://play.google.com/": (404, "", {}),
+    # a username nobody has
+    "https://tinder.com/": (200, '<title>Tinder</title><script>window.__data={"webProfile":{}};</script>', {}), "https://interpals.net/": (404, "User not found", {}), "https://www.dateinasia.com/": (404, "gone", {}),
+    "https://www.threads.com/": (302, "", {"Location": "https://www.threads.com/login/"}), "https://www.threads.com/@nasa": (200, '<meta property="og:title" content="NASA (&#064;nasa) &#x2022; Threads, Say more">', {}),
+    "https://www.flickr.com/": (404, "gone", {}), "https://letterboxd.com/": (404, "gone", {}), "https://www.clubhouse.com/": (404, "404", {}), "https://kick.com/": (404, {"message": "Channel not found."}, {}),
+    "https://open.spotify.com/": (404, "<title>Page not found</title>", {}), "https://gitlab.com/": (200, [], {}), "https://api.memory.lol/": (200, {"accounts": []}, {}),
+    # an ordinary site
+    "https://doh.opendns.com/": (200, dns_reply(0, "203.0.113.9"), {}), "https://freedns.controld.com/": (200, dns_reply(0, "203.0.113.9"), {}), "https://doh.cleanbrowsing.org/": (200, dns_reply(0, "203.0.113.9"), {}),
+    "https://transparencyreport.google.com/": (200, ')]}\'\n\n[["sb.ssr",1,false,false,false,false,false,1796754822797,"shop.example",false]]', {}), "https://tranco-list.eu/": (200, {"ranks": [], "domain": "shop.example"}, {}),
+    # nothing known about a number, an address, a wallet or a name
+    "https://spamcalls.net/": (410, "<title>+447700900123</title>", {}), "https://fragment.com/": (302, "", {}), "https://login.microsoftonline.com/common/": (200, {"IfExistsResult": 5, "ThrottleStatus": 0}, {}),
+    "https://open.kickbox.com/": (200, {"disposable": False}, {}), "https://bsc-dataseed.binance.org/": (200, {"jsonrpc": "2.0", "id": 1, "result": "0x0"}, {}), "https://api.adsbdb.com/": (404, {"response": "unknown callsign"}, {}),
+    "https://www.scamhatersunited.com/": (200, {"feed": {"openSearch$totalResults": {"$t": "0"}}}, {}), "https://lyzem.com/": (200, "<p>0 results – 40ms</p>", {}),
+    "https://www.bop.gov/": (200, {"Captcha": False, "InmateLocator": []}, {}), "https://www.courtlistener.com/": (200, {"count": 0, "results": []}, {}),
+    "https://find-and-update.company-information.service.gov.uk/": (200, {"items": []}, {}), "https://ariregister.rik.ee/": (200, {"status": "OK", "data": []}, {}), "https://abr.business.gov.au/": (200, "No matching names found", {}),
+    "https://data.gov.sg/": (200, {"success": True, "result": {"records": []}}, {}), "https://data.oregon.gov/": (200, [], {}),
+    "https://monzo.me/": (200, '<meta property="og:title" content="Send money instantly through a link">', {}), "https://chats.viber.com/": (404, "gone", {}), "https://open.kakao.com/": (200, '<meta property="og:title" content="KakaoTalk Open Chat">', {}), "https://line.me/": (404, "gone", {}),
+    "list:il_mod_crypto": sanctioned("il_mod_crypto", [("CryptoWallet", {"publicKey": [f"TSeizedWalletNumber{i:015d}"], "currency": ["USDT"]}) for i in range(20)] + [("Person", {"name": ["Somebody"]})]),
+    "list:us_fbi_lazarus_crypto": sanctioned("us_fbi_lazarus_crypto", [("CryptoWallet", {"publicKey": [f"0x{i:040x}"]}) for i in range(0xfb1000, 0xfb1020)]),
+    "list:ransomwhere": sanctioned("ransomwhere", [("CryptoWallet", {"publicKey": [f"1Ransom{i:026d}"], "notes": ["Locky"]}) for i in range(20)]),
+    "list:ch_finma_warnings": sanctioned("ch_finma_warnings", [("LegalEntity", {"name": [f"Fund {i}"], "website": [f"https://swiss-warned-{i}.example/"]}) for i in range(150)]),
+    "list:my_investor_alert_list": sanctioned("my_investor_alert_list", [("LegalEntity", {"name": [f"Fund {i}"], "website": [f"http://malay-warned-{i}.example", "https://t.me/somebody", "https://www.facebook.com/x"]}) for i in range(150)]),
+    "list:phishing_scams.csv": "address,etherscan_tag,etherscan_labels,is_contract\n0x00000000000000000000000000000000000ebad2,Fake_Phishing1,phish-hack,False\n",
+    "list:etherscan_malicious_labels.csv": "banned_address,wallet_tag,data_source\n0x00000000000000000000000000000000000ebad3,Fake_Phishing2,x\n",
+    "list:api.coingecko.com": [{"name": f"Exchange {i}", "url": f"https://www.realexchange{i}.example/", "year_established": 2012, "trust_score": 9} for i in range(240)],
+    "list:world_universities": [{"name": f"University {i}", "alpha_two_code": "GB", "domains": [f"uni{i}.ac.example"]} for i in range(5200)],
+    "list:www.justice.gov": {"metadata": {"resultset": {"count": "60"}}, "results": [{"title": f"Man {i} Sentenced In Romance Scam", "date": "1700000000", "url": f"https://www.justice.gov/pr/{i}", "body": f"<p>Case {i}. The man called himself Victor Q. Hale.</p>" if i == 3 else "<p>Text</p>"} for i in range(50)]},
     "list:hole.cert.pl": "\n".join(f"polish-fake-{i}.example" for i in range(200)),
     "list:ialsearch": {"response": {"docs": [{"website_s": f"https://mas-warned-{i}.example/#/x ; www.mas-second-{i}.example"} for i in range(80)]}},
     "list:fraudulent-bank-scams": {"result": {"records": [{"fraud_website_address": f"hxxps://hk-fake-{i}[.]example/login/1;hxxp://hk-two-{i}[.]example"} for i in range(80)]}},

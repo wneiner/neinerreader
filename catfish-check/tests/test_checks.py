@@ -379,7 +379,7 @@ class Online(unittest.TestCase):
 
     def test_medical_lookup_only_for_us_locations(self):
         us = enrich.story_checks({"name": "Dr. Mark Williams Jr.", "occupation": "Doctor", "location": "Houston, TX"})
-        self.assertEqual(us["items"][0]["title"], "US medical registry (NPI)")
+        self.assertIn("US medical registry (NPI)", [i["title"] for i in us["items"]])
         self.assertIn("\"Mark Williams\"", us["items"][0]["detail"])           # title and suffix stripped
         self.assertEqual(us["items"][0]["level"], "info")
         fr = enrich.story_checks({"name": "Pierre Dupont", "occupation": "Doctor", "location": "Paris, France"})
@@ -396,7 +396,7 @@ class Online(unittest.TestCase):
         enrich.http = boom
         out = enrich.email_checks({"email": "a@b.co"}, self.dir)
         self.assertEqual(out["signals"], [])
-        self.assertTrue(all(c["status"] == "error" for c in enrich.CHECKS))
+        self.assertEqual([c["name"] for c in enrich.CHECKS if c["status"] != "error"], ["University addresses"])   # that one is a list on this computer
 
 
 class CrossChecks(unittest.TestCase):

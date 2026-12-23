@@ -37,7 +37,7 @@ ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 TEXT = {"name": "--name", "platform": "--platform", "location": "--location", "occupation": "--occupation", "employer": "--employer", "address": "--address", "phone": "--phone",
         "email": "--email", "profile_url": "--profile-url", "their_timezone": "--their-timezone", "chat_them": "--chat-them"}
 LISTS = {"usernames": "--username", "links": "--link", "wallets": "--wallet", "ibans": "--iban"}
-SWITCHES = {"variants": "--variants", "email_probe": "--email-probe", "quick": "--quick", "twilio": "--twilio", "image_search": "--image-search", "faces": "--faces"}
+SWITCHES = {"variants": "--variants", "email_probe": "--email-probe", "quick": "--quick", "twilio": "--twilio", "image_search": "--image-search", "faces": "--faces", "records": "--records"}
 
 
 def safe_name(name):

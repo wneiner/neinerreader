@@ -1,0 +1,181 @@
+"""What others say about a website: the safety filters of three companies, Google's own safety page, how many people visit it, whether the name imitates a
+well-known brand, and whether a trading site is a known exchange.
+
+enrich.py runs these for every link, with the same rules as sources.py: no answer raises, so it shows as not checked.
+"""
+
+import base64
+import json
+import re
+import struct
+import time
+import urllib.parse
+
+from common import MAJOR_SITES, SHARED_SITES, host_of
+from sources import got, kept
+
+E = None   # enrich.py puts itself here
+
+
+# ---------------------------------------------------------------- safety filters
+
+FILTERS = (   # free name services that refuse to lead people to dangerous sites, and how each says no
+    ("Cisco OpenDNS", "https://doh.opendns.com/dns-query", lambda ips: any(ip.startswith("146.112.61.") for ip in ips)),
+    ("Control D", "https://freedns.controld.com/p1", lambda ips: bool(ips) and set(ips) == {"0.0.0.0"}))   # sources.py asks Cloudflare, the third one
+
+
+def dns_question(host):
+    head = struct.pack(">HHHHHH", 0, 256, 1, 0, 0, 0)
+    name = b"".join(bytes([len(part)]) + part for part in host.encode("idna").split(b".") if part)
+    return base64.urlsafe_b64encode(head + name + b"\0" + struct.pack(">HH", 1, 1)).decode().rstrip("=")
+
+
+def dns_answer(body):
+    """The addresses in a reply in the form name servers speak."""
+    try:
+        count, at = struct.unpack(">H", body[6:8])[0], 12
+
+        def skip(i):
+            while body[i]:
+                if body[i] >= 192:
+                    return i + 2
+                i += body[i] + 1
+            return i + 1
+        at, ips = skip(at) + 4, []
+        for _ in range(count):
+            at = skip(at)
+            kind, _, _, size = struct.unpack(">HHIH", body[at:at + 10])
+            if at + 10 + size > len(body):
+                raise IndexError
+            if kind == 1 and size == 4:
+                ips.append(".".join(map(str, body[at + 10:at + 14])))
+            at += 10 + size
+        return ips
+    except (IndexError, struct.error, TypeError):
+        raise RuntimeError("the answer couldn't be read") from None
+
+
+def filtered(host, name, url, says_no):
+    """True if this filter blocks the site."""
+    status, body, _ = E.look(f"{url}?dns={dns_question(host)}", headers={"Accept": "application/dns-message"}, raw=True, timeout=7)
+    E.answered(status, 200)
+    return says_no(dns_answer(body))
+
+
+def filter_signal(names, asked):
+    if not names:
+        return []
+    who = " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
+    if len(names) > 1:
+        return [E.sig("bad", f"{len(names)} of {asked} safety filters block this site as malware or phishing: {who}", "reports")]
+    return [E.sig("warn", f"The safety filter of {who} blocks this site as malware or phishing. The other{'s' if asked > 2 else ''} asked {'do' if asked > 2 else 'does'} not, and one alone can be wrong", "reports")]
+
+
+def google_page(domain, r):
+    """Google's public safety page about a site, the same list that makes Chrome show a red warning."""
+    text = got("https://transparencyreport.google.com/transparencyreport/api/v3/safebrowsing/status?site=" + urllib.parse.quote(domain), as_json=False)
+    m = re.search(r'\["sb\.ssr",(\d+),', text or "")
+    if not m:
+        raise RuntimeError("the answer couldn't be read")
+    code = int(m.group(1))
+    if code == 2:
+        r["signals"].append(E.sig("bad", "Google marks this site as dangerous. Chrome shows a red warning before opening it", "reports"))
+    elif code == 3:
+        r["signals"].append(E.sig("warn", "Google marks some pages on this site as dangerous", "reports"))
+
+
+def visits(domain, r):
+    """How well known a site is, from the Tranco list of the million most visited ones."""
+    d = got("https://tranco-list.eu/api/ranks/domain/" + urllib.parse.quote(domain))
+    if not isinstance((d or {}).get("ranks"), list):
+        raise RuntimeError("the service didn't give an answer")
+    rank = next((x.get("rank") for x in d["ranks"] if isinstance(x, dict) and isinstance(x.get("rank"), int)), None)
+    r["rank"] = rank
+    r["facts"].append(E.fact("How well known", f"Number {rank:,} of the most visited sites in the world" if rank else "Not one of the million most visited sites"))
+
+
+# ---------------------------------------------------------------- names that imitate a brand
+
+BRANDS = {   # the name people know, and the addresses that belong to it
+    "coinbase": "coinbase.com", "binance": "binance.com binance.us", "kraken": "kraken.com", "kucoin": "kucoin.com", "bybit": "bybit.com", "bitfinex": "bitfinex.com", "bitstamp": "bitstamp.net", "bitget": "bitget.com bitgetapps.com",
+    "metamask": "metamask.io", "trustwallet": "trustwallet.com", "blockchain": "blockchain.com blockchain.info", "uniswap": "uniswap.org", "ledger": "ledger.com", "robinhood": "robinhood.com", "etrade": "etrade.com", "etoro": "etoro.com",
+    "paypal": "paypal.com paypal.me", "venmo": "venmo.com", "zelle": "zellepay.com zelle.com", "cashapp": "cash.app cashapp.com", "westernunion": "westernunion.com", "moneygram": "moneygram.com", "revolut": "revolut.com revolut.me",
+    "wellsfargo": "wellsfargo.com", "bankofamerica": "bankofamerica.com bofa.com", "citibank": "citibank.com citi.com", "capitalone": "capitalone.com capitalonebank.com", "santander": "santander.com santanderbank.com santander.co.uk", "barclays": "barclays.co.uk barclays.com", "hsbc": "hsbc.com hsbc.co.uk",
+    "facebook": "facebook.com fb.com", "instagram": "instagram.com", "whatsapp": "whatsapp.com wa.me", "telegram": "telegram.org telegram.me t.me", "tiktok": "tiktok.com", "snapchat": "snapchat.com", "tinder": "tinder.com gotinder.com",
+    "bumble": "bumble.com", "netflix": "netflix.com", "amazon": "amazon.com payments-amazon.com", "walmart": "walmart.com", "microsoft": "microsoft.com microsoftonline.com microsoftonline.us microsoft365.com microsoftapp.net s-microsoft.com", "google": "google.com", "icloud": "icloud.com", "steam": "steampowered.com steamcommunity.com",
+    "fedex": "fedex.com", "dhl": "dhl.com dhl.de", "usps": "usps.com usps.gov", "airbnb": "airbnb.com airbnbpayments.com", "tdameritrade": "tdameritrade.com", "schwab": "schwab.com", "fidelity": "fidelity.com", "tradingview": "tradingview.com", "metatrader": "metatrader5.com metatrader4.com"}
+OWNED = {d: b for b, ds in BRANDS.items() for d in ds.split()}
+BAIT = (r"(?:log-?in|sign-?in|secur\w*|support|wallets?|pay(?:ments?)?|help(?:desk)?|online|verif\w*|apps?|trad(?:e|es|er|ing)|pro|exchange|crypto|coins?|vip|official|accounts?|service|giftcards?|gift|refund|claim|bonus|reward|earn|invest\w*|global|web|"
+        r"update|alert|unlock|center|centre|customer|care|connect|dapp|defi|swap|market|fx|btc|usdt|eth|h5|m|us|uk|asia|id|kyc|tracking|parcel|package|delivery|express|billing|card|bank|cash)")
+LOOKS_LIKE = str.maketrans("0135", "oles")
+CHEAP_ENDINGS = set("top vip xyz cc shop online site club pro live icu cyou win bid buzz lol life world fun store website space tech ltd company fit rest bond sbs cfd click link work today asia one mobi biz ws pw tk ml ga cf gq".split())
+CARRIERS = {"edgekey.net", "akadns.net", "edgesuite.net", "akamaized.net", "cloudfront.net", "trafficmanager.net", "azureedge.net", "fastly.net", "cdn77.org", "cloudflare.net", "b-msedge.net", "ttdns2.com"}   # they put a customer's address in front of their own
+
+
+def one_off(a, b):
+    """True if one letter was added, left out, changed, or two neighbours swapped."""
+    if a == b or abs(len(a) - len(b)) > 1:
+        return False
+    i = next((k for k, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+    return a[i + 1:] == b[i + 1:] or a[i:] == b[i + 1:] or a[i + 1:] == b[i:] or (a[i:i + 2] == b[i:i + 2][::-1] and a[i + 2:] == b[i + 2:])
+
+
+def imitates(host, domain):
+    """The finding for an address made to look like a brand's, or None. Compared on this computer."""
+    if domain in OWNED or domain in CARRIERS or domain.split(".")[0] in BRANDS and re.fullmatch(r"[a-z]{2}|(?:com?|net|org)\.[a-z]{2}", domain.split(".", 1)[-1]):   # like amazon.de and google.com.br
+        return None
+    for real in OWNED:
+        if re.search(rf"(?:^|\.){re.escape(real)}[.-]", host):
+            return E.sig("bad", f"The address starts like {real}, but the real owner is the last part, {domain}. That is a trick to look like {real}", "copies")
+    label, ending = domain.split(".")[0], domain.split(".", 1)[-1]
+    bare, spelled = label.replace("-", ""), label.replace("-", "").translate(LOOKS_LIKE).replace("rn", "m").replace("vv", "w")
+    for brand, real in BRANDS.items():
+        real = real.split()[0]
+        if spelled == brand and bare != brand:
+            return E.sig("bad", f"The name is {brand.title()} written with lookalike letters. The real site is {real}", "copies")
+        if len(brand) < 5:
+            if re.fullmatch(rf"(?:{BAIT}-)*{brand}(?:-{BAIT})+|(?:{BAIT}-)+{brand}", label):
+                return E.sig("warn", f"The name uses \"{brand.upper()}\", but the real site is {real}. Fake sites add words like this to a brand people trust", "copies")
+        elif re.fullmatch(rf"(?:{BAIT}-?)*{brand}(?:-?{BAIT}|\d{{1,4}})+|(?:{BAIT}-?)+{brand}", label):
+            return E.sig("warn", f"The name uses \"{brand}\", but the real site is {real}. Fake sites add words like this to a brand people trust. Some fan and partner sites do too", "copies")
+        if bare == brand and ending in CHEAP_ENDINGS:
+            return E.sig("warn", f"It has the name {brand.title()} but a different ending than the real site, {real}. Companies own some of the other endings, so type {real} yourself instead of following the link", "copies")
+        if len(brand) >= 7 and one_off(bare, brand) and bare != "citicbank":
+            return E.sig("warn", f"The name is one letter away from {brand.title()}, whose real site is {real}", "copies")
+    return None
+
+
+# ---------------------------------------------------------------- exchanges
+
+MONEY_SITE = re.compile(r"(?=.*(?:crypto|coin|btc|bitcoin|\beth\b|usdt|token|blockchain|defi|web3))(?=.*(?:exchange|trad(?:e|ing)|swap|futures|invest|mining|staking|earn|profit|market|pro\b|fx))", re.I | re.S)
+
+
+def exchanges():
+    """{site: [name, founded, trust]} for every exchange CoinGecko lists. Fetched once a week, in a few pages."""
+    page = "https://api.coingecko.com/api/v3/exchanges?per_page=250&page="
+
+    def tidy(body):
+        rows, n = json.loads(body), 1
+        while len(rows) == 250 * n and n < 8:
+            n += 1
+            time.sleep(2.5)   # it allows only a few questions a minute
+            rows += json.loads(E.fetch_list(page + str(n)))
+        found = {host_of(x.get("url") or ""): [x.get("name"), x.get("year_established"), x.get("trust_score")] for x in rows if isinstance(x, dict)}
+        found = {h: v for h, v in found.items() if h and h not in MAJOR_SITES | SHARED_SITES}
+        if len(found) < 200:
+            raise RuntimeError("the list has a new layout, so it wasn't used")
+        return json.dumps(found)
+    with open(kept("exchanges.json", page + "1", tidy), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def exchange(host, domain, title, r):
+    """For a site that is about trading crypto: whether it is one of the exchanges that people really use."""
+    if not MONEY_SITE.search(f"{domain.replace('.', ' ')} {title}"):
+        return
+    known = exchanges()
+    hit = known.get(host) or known.get(domain)
+    if hit:
+        r["signals"].append(E.sig("info", f"CoinGecko lists it as the exchange {hit[0]}{f', running since {hit[1]}' if hit[1] else ''}. A real exchange doesn't make the person real: many victims are told to buy there and send the coins on"))
+    elif not r.get("rank"):
+        r["signals"].append(E.sig("warn", f"It presents itself as a crypto trading site, but isn't one of the {len(known):,} exchanges on CoinGecko, where nearly every real one is. Don't put money in", "app"))

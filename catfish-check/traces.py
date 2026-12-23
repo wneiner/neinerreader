@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 
 import clues
 from chat import fmt_offset, infer_offset
-from common import MAJOR_SITES, SHARED_SITES, clean_person_name, country_name, country_of, fold, host_of, names_match, plural, us_state, US_STATE_NAMES
+from common import MAJOR_SITES, SHARED_SITES, clean_person_name, country_name, country_of, fold, host_of, names_match, plural, the_country, us_state, US_STATE_NAMES
 from sources import day, e164, got, kept, meta, plain
 
 E = None   # enrich.py puts itself here
@@ -63,6 +63,31 @@ def frozen(w):
         raise RuntimeError("the network didn't give an answer")
     if int(answer, 16):
         w["signals"].append(E.sig("bad", "Tether has frozen this wallet. It does that when the police or a court ask, or after a known theft", "reports"))
+
+
+USDC_ETH, USDT_BNB = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", "0x55d398326f99059fF775485246999027B3197955"
+
+
+def number(answer):
+    try:
+        return int(str((answer or {}).get("result")), 16)
+    except ValueError:
+        raise RuntimeError("the service didn't give an answer") from None
+
+
+def bnb(w):
+    """The same address on BNB Chain, where many scams collect because fees are low. A wallet that is empty on Ethereum can be busy there."""
+    node = "https://bsc-dataseed.binance.org/"
+    sent = number(ask(node, {"jsonrpc": "2.0", "id": 1, "method": "eth_getTransactionCount", "params": [w["address"], "latest"]}))
+    usdt = number(ask(node, {"jsonrpc": "2.0", "id": 1, "method": "eth_call", "params": [{"to": USDT_BNB, "data": "0x70a08231" + w["address"][2:].lower().rjust(64, "0")}, "latest"]})) / 1e18
+    if sent or usdt >= 0.01:
+        w["facts"].append(E.fact("On BNB Chain", f"{usd(usdt)} in USDT, {plural(sent, 'payment')} sent"))
+
+
+def circle(w):
+    """Whether Circle, the company behind USDC, has blocked the wallet. It does so for the police and the courts, like Tether."""
+    if number(ask("https://eth.blockscout.com/api/eth-rpc", {"jsonrpc": "2.0", "id": 1, "method": "eth_call", "params": [{"to": USDC_ETH, "data": "0xfe575a87" + w["address"][2:].lower().rjust(64, "0")}, "latest"]})):
+        w["signals"].append(E.sig("bad", "Circle, the company behind USDC, has blocked this wallet. That happens when the police or a court ask for it", "reports"))
 
 
 def exchange_names():
@@ -293,6 +318,14 @@ def invite(host, url, r, case):
         job = ("Google Play", lambda: google_app(query["id"][0], r))
     elif host in ("paypal.me", "paypal.com") and parts and (host == "paypal.me" or parts[0] == "paypalme"):
         job = ("PayPal page", lambda: paypal(parts[1] if parts[0] == "paypalme" and len(parts) > 1 else parts[0], r, case))
+    elif host == "monzo.me" and parts:
+        job = ("Monzo page", lambda: monzo(parts[0], r, case))
+    elif host == "chats.viber.com" and parts:
+        job = ("Viber group", lambda: titled("https://chats.viber.com/" + urllib.parse.quote(parts[0]), r, "Viber group", ("", "Rakuten Viber")))
+    elif host == "open.kakao.com" and len(parts) > 1:
+        job = ("KakaoTalk chat", lambda: titled("https://open.kakao.com/" + "/".join(urllib.parse.quote(p) for p in parts[:2]), r, "KakaoTalk chat", ("", "KakaoTalk Open Chat")))
+    elif host == "line.me" and len(parts) > 2 and parts[:2] == ["ti", "g2"]:
+        job = ("LINE group", lambda: titled("https://line.me/ti/g2/" + urllib.parse.quote(parts[2]), r, "LINE group", ("", "LINE OPENCHAT")))
     elif re.search(r"\.(apk|xapk|mobileconfig|ipa|exe|msi|scr|dmg)$", path, re.I):
         r["signals"].append(E.sig("bad", "It downloads a program or a settings file straight from a website, outside the app stores. Don't open it: that is how fake trading apps and spyware get onto phones", "app"))
         return False
@@ -348,6 +381,31 @@ def whatsapp_group(code, r):
     pitch(title, r)
 
 
+def titled(url, r, what, nothing):
+    """The name of a group, from the page behind its invite link."""
+    text = got(url, as_json=False, pick=lambda h: json.dumps([meta(h, "og:title"), meta(h, "og:description")]))
+    title, about = json.loads(text) if text else ("", "")
+    if title in nothing:
+        r["signals"].append(E.sig("info", f"The {what} behind this link is closed, or its name isn't shown"))
+        return
+    r["facts"].append(E.fact(what, title))
+    pitch(f"{title} {about}", r)
+
+
+def monzo(name, r, case):
+    """Monzo is a British bank. Its payment pages show the account holder's name."""
+    def pick(h):
+        return json.dumps([meta(h, "og:title"), (re.search(rf">([^<>]{{3,60}})</[^>]+>(?:\s*<[^>]+>)*\s*@(?:<!-- -->)?{re.escape(name)}\b", h, re.I) or ["", ""])[1]])
+    title, full = json.loads(got("https://monzo.me/" + urllib.parse.quote(name), as_json=False, pick=pick) or '["", ""]')
+    shown = plain(full) or re.sub(r"^Pay ", "", title) if title.startswith("Pay ") else ""
+    if not shown:
+        r["signals"].append(E.sig("info", "There is no Monzo page under this name"))
+        return
+    r["facts"].append(E.fact("Monzo shows the name", shown))
+    if case.get("name") and " " in shown and names_match(shown, case["name"]) is False:
+        r["signals"].append(E.sig("warn", f"The Monzo account belongs to {shown}, not {case['name']}. Asking you to pay somebody else is a common sign of a scam", "name"))
+
+
 def app_facts(r, name, seller, made, ratings, what):
     r["facts"] += [E.fact("App", name), E.fact("From", seller)]
     if made:
@@ -401,6 +459,8 @@ def paypal(name, r, case):
 
 OFFICIAL = (("CERT Polska, Poland's national computer security team", "official-certpl.txt", "https://hole.cert.pl/domains/v2/domains.txt"),
             ("Singapore's financial regulator (MAS)", "official-mas.txt", "https://www.mas.gov.sg/api/v1/ialsearch?wt=json&rows=3000&q=*:*&fl=website_s"),
+            ("Switzerland's financial regulator (FINMA)", "official-finma.txt", "https://data.opensanctions.org/datasets/latest/ch_finma_warnings/entities.ftm.json"),
+            ("Malaysia's securities regulator (SC), as not licensed there", "official-malaysia.txt", "https://data.opensanctions.org/datasets/latest/my_investor_alert_list/entities.ftm.json"),
             ("Hong Kong's bank regulator (HKMA), as a fake bank site", "official-hkma.txt", "https://api.hkma.gov.hk/public/bank-svf-info/fraudulent-bank-scams?lang=en&pagesize=1000"))
 FDIC = "https://api.fdic.gov/banks/institutions?filters=ACTIVE:1&fields=NAME,WEBADDR&limit=10000&format=json"
 
@@ -417,7 +477,9 @@ def official_lists(targets):
 
     def tidy(body):
         text = body.decode("utf-8", "replace")
-        if text.lstrip().startswith("{"):
+        if '"ftm' in text[:400] or '"schema":' in text[:2000]:   # a list by OpenSanctions, one record per line
+            found = {h for line in text.splitlines() if '"website"' in line for x in json.loads(line)["properties"].get("website") or [] for h in hosts_in(x)} - MAJOR_SITES - SHARED_SITES
+        elif text.lstrip().startswith("{"):
             d = json.loads(text)
             rows = [x.get("website_s") for x in (d.get("response") or {}).get("docs") or []] + [x.get("fraud_website_address") for x in (d.get("result") or {}).get("records") or []]
             found = {h for x in rows for h in hosts_in(x)} - MAJOR_SITES - SHARED_SITES
@@ -523,6 +585,48 @@ def microsoft(domain, out):
         out["company"] = plain(d["FederationBrandName"])
 
 
+MICROSOFT_MAIL = re.compile(r"(outlook|hotmail|live)\.[a-z.]{2,6}|msn\.com|passport\.com")
+
+
+def outlook(addr, out):
+    """Whether Microsoft knows the address. It is the question its sign-in page asks after you type one, and nobody gets a message."""
+    d = ask("https://login.microsoftonline.com/common/GetCredentialType", {"username": addr, "isOtherIdpSupported": True})
+    code = d.get("IfExistsResult")
+    if d.get("ThrottleStatus") == 1 or code not in (0, 1, 5, 6):
+        raise RuntimeError("the service didn't give an answer")
+    if code == 1:
+        out["signals"].append(E.sig("warn", "Microsoft has no account with this address, so mail to it won't arrive. Check the spelling. It may also have been closed"))
+    else:
+        out["facts"].append(E.fact("Account at Microsoft", "Exists"))
+
+
+def throwaway_mail(domain, out):
+    """A second opinion on throwaway addresses, for providers that are newer than the list."""
+    d = got("https://open.kickbox.com/v1/disposable/" + urllib.parse.quote(domain))
+    if not isinstance((d or {}).get("disposable"), bool):
+        raise RuntimeError("the service didn't give an answer")
+    if d["disposable"] and not any("(throwaway)" in s["text"] for s in out["signals"]):
+        out["signals"].append(E.sig("bad", "Kickbox, a company that checks email addresses, lists it as a disposable (throwaway) provider"))
+
+
+def university(domain, out):
+    """Which university an address belongs to. From a list kept on this computer."""
+    def tidy(body):
+        found = {d.lower(): [x.get("name"), x.get("alpha_two_code")] for x in json.loads(body) for d in x.get("domains") or []}
+        if len(found) < 5000:
+            raise RuntimeError("the list has a new layout, so it wasn't used")
+        return json.dumps(found)
+    with open(kept("universities.json", "Hipo/university-domains-list/master/world_universities_and_domains.json", tidy), encoding="utf-8") as f:
+        known = json.load(f)
+    parts = domain.split(".")
+    hit = next((known[d] for d in (".".join(parts[i:]) for i in range(len(parts) - 1)) if d in known), None)
+    if hit:
+        name, country = hit[0], country_name(hit[1])
+        out["facts"].append(E.fact("University", f"{name}, {country}"))
+        out["company"] = out.get("company") or name
+        out["signals"].append(E.sig("info", f"The address is from {name} in {the_country(hit[1])}. Such an address is hard to fake, but students, staff and many former students have one. Write to it and see who answers"))
+
+
 def spam_address(headers):
     d = got("https://api.stopforumspam.org/api?json&ip=" + urllib.parse.quote(headers["origin_ip"]))
     hit = (d or {}).get("ip")
@@ -570,6 +674,77 @@ def reddit_reports(case, item):
     return [(f"Reddit reports {what}", lambda what=what, forms=forms: one(what, forms)) for what, forms in asks]
 
 
+def asks_for(case):
+    """[(what it is, [ways to write it])] for everything about them that is unusual enough to search for."""
+    number, asks = e164(case), []
+    if number.startswith("+1") and len(number) == 12:
+        a, b, c = number[2:5], number[5:8], number[8:]
+        asks.append(("their phone number", [f"{a}-{b}-{c}", f"({a}) {b}-{c}", number[2:]]))
+    elif number:
+        asks.append(("their phone number", [number, number[1:]]))
+    if case.get("email"):
+        asks.append(("their email address", [case["email"]]))
+    asks += [(f"@{u}", [u]) for u in (case.get("usernames") or []) if len(u) >= 7 and re.search(r"[\d_.-]", u)][:3]
+    asks += [("their crypto wallet", [w]) for w in (case.get("wallets") or [])[:2]]
+    return asks
+
+
+def flat(text):
+    return re.sub(r"\W", "", str(text or "")).lower()
+
+
+def scam_haters(case, first, last, item):
+    """Scamhaters United, where volunteers have posted fake profiles, stolen photos, numbers and email addresses since 2016."""
+    def posts(words, really):
+        def pick(d):   # the posts are long, so only whether each one really has the words is kept
+            feed = d.get("feed") if isinstance(d, dict) else None
+            if not isinstance(feed, dict):
+                return None
+            out = []
+            for e in feed.get("entry") or []:
+                title, text = plain((e.get("title") or {}).get("$t")), plain((e.get("content") or e.get("summary") or {}).get("$t"))
+                url = next((l.get("href") for l in e.get("link") or [] if l.get("rel") == "alternate"), "")
+                out.append([title[:100] or "Post without a title", str((e.get("published") or {}).get("$t"))[:10], url, really(f"{title} {text}")])
+            return out
+        return got("https://www.scamhatersunited.com/feeds/posts/default?alt=json&max-results=6&q=" + urllib.parse.quote(f'"{words}"'), timeout=25, pick=pick)
+
+    def one(what, forms):
+        found = {}
+        for words in forms:
+            for title, on, url, real in posts(words, lambda text: flat(words) in flat(text)):   # the search also returns near matches
+                if real:
+                    found[url] = (title, on)
+            if found:
+                break
+        if found:
+            item(f"Scamhaters United: {what}", "found", f"{plural(len(found), 'post')} on this list of fake profiles {'mentions' if len(found) == 1 else 'mention'} it. Look at the photos and the story there.",
+                 [{"label": t, "sub": on, "url": url} for url, (t, on) in list(found.items())[:5]], level="bad", badge="Reported")
+
+    def name():
+        rx = re.compile(rf"\b{re.escape(first)}\s+{re.escape(last)}\b", re.I)
+        found = {url: (t, on) for t, on, url, real in posts(f"{first} {last}", lambda text: bool(rx.search(text))) if real}
+        if found:
+            item("Scamhaters United: their name", "found", f"{plural(len(found), 'post')} on this list of fake profiles {'has' if len(found) == 1 else 'have'} the name {first} {last}. Scammers reuse names, and real people share them, so compare the photos.",
+                 [{"label": t, "sub": on, "url": url} for url, (t, on) in list(found.items())[:5]], badge="Same name")
+    jobs = [(f"Scamhaters United {what}", lambda what=what, forms=forms: one(what, forms)) for what, forms in asks_for(case)]
+    return jobs + ([("Scamhaters United name", name)] if first and last else [])
+
+
+def telegram_posts(case, item):
+    """Public Telegram groups and channels that mention something of theirs, through the search engine Lyzem."""
+    def one(what, words):
+        text = got("https://lyzem.com/search?q=" + urllib.parse.quote(words), as_json=False, timeout=20, pick=lambda h: json.dumps([len(re.findall("search-result-title", h)), "0 results" in h, [
+            [plain(t), plain(a), u] for u, t, a in re.findall(r'search-result-title">\s*<a href="(https://t\.me/[^"]+)">(.*?)</a>.*?search-result-descr">(.*?)</p>', h, re.S)]]))
+        n, none, rows = json.loads(text) if text else (0, False, [])
+        if not n and not none:
+            raise RuntimeError("the page came without results in it")
+        rows = [r for r in rows if flat(words) in flat(" ".join(r))]
+        if rows:
+            item(f"On Telegram: {what}", "found", f"{plural(len(rows), 'public Telegram post')} or group{'s' if len(rows) > 1 else ''} with it. See whether people warn about it, or whether they advertise it themselves.",
+                 [{"label": t[:100] or u, "sub": a[:160], "url": u} for t, a, u in rows[:5]], badge="On Telegram")
+    return [(f"Telegram search {what}", lambda what=what, forms=forms: one(what, forms[-1])) for what, forms in asks_for(case)]
+
+
 # ---------------------------------------------------------------- names, addresses, companies
 
 def name_jobs(case, first, last, kinds, item):
@@ -602,10 +777,10 @@ COMPANY_FORMS = r"\b(ltd|limited|llc|inc|corp|co|company|plc|gmbh|as|asa|oy|oyj|
 
 
 def foreign_register(case, item):
-    """Company registers of four more countries that anyone may search."""
+    """Company registers of eight more countries that anyone may search."""
     country, name = country_of(case.get("location", "")), (case.get("employer") or "").strip()
     core = " ".join(re.sub(COMPANY_FORMS, " ", name, flags=re.I).split()).strip(" ,.")
-    if country not in ("NO", "FI", "CZ", "FR") or len(E.company_key(name)) < 4:
+    if country not in ("NO", "FI", "CZ", "FR", "GB", "EE", "AU", "SG") or len(E.company_key(name)) < 4:
         return []
 
     def norway():
@@ -625,15 +800,54 @@ def foreign_register(case, item):
         d = got("https://recherche-entreprises.api.gouv.fr/search?per_page=20&q=" + urllib.parse.quote(core))
         return [(x.get("nom_complet"), (x.get("siege") or {}).get("libelle_commune"), x.get("date_creation"), "https://annuaire-entreprises.data.gouv.fr/entreprise/" + str(x.get("siren"))) for x in (d or {}).get("results") or []]
 
+    def britain():
+        d = got("https://find-and-update.company-information.service.gov.uk/search/companies?q=" + urllib.parse.quote(core))
+        return [(x.get("title"), " · ".join(t for t in ((x.get("address") or {}).get("locality") or "", "closed" if "dissolved" in str(x.get("company_status")) else "") if t),
+                 (re.search(r"(?:Incorporated|Registered) on \d{1,2} \w+ (\d{4})", str(x.get("description"))) or ["", ""])[1], "https://find-and-update.company-information.service.gov.uk" + str((x.get("links") or {}).get("self") or ""))
+                for x in (d or {}).get("items") or []]
+
+    def estonia():
+        d = got("https://ariregister.rik.ee/eng/api/autocomplete?q=" + urllib.parse.quote(core))
+        return [(x.get("name"), str(x.get("legal_address") or "").split(",")[0], "", x.get("url")) for x in (d or {}).get("data") or []]
+
+    def australia():
+        def pick(h):
+            rows = re.findall(r'href="/ABN/View\?abn=(\d+)">.*?</td>\s*<td>(.*?)</td>\s*<td>(.*?)</td>\s*<td>(.*?)</td>', h, re.S)
+            return json.dumps([[plain(n), plain(place), abn] for abn, n, _, place in rows[:200]])
+        rows = json.loads(got("https://abr.business.gov.au/Search/ResultsActive?SearchText=" + urllib.parse.quote(core), as_json=False, timeout=20, pick=pick) or "[]")
+        return [(n, place, "", "https://abr.business.gov.au/ABN/View?abn=" + abn) for n, place, abn in rows]
+
+    def singapore():
+        d = got("https://data.gov.sg/api/action/datastore_search?resource_id=d_3f960c10fed6145404ca7b821f263b87&limit=50&q=" + urllib.parse.quote(core))
+        return [(x.get("entity_name"), "closed" if "eregister" in str(x.get("uen_status_desc")) else "", x.get("uen_issue_date"), "https://www.bizfile.gov.sg/") for x in ((d or {}).get("result") or {}).get("records") or []]
+
+    where = the_country(country)
+
     def one():
-        rows = [r for r in {"NO": norway, "FI": finland, "CZ": czech, "FR": france}[country]() if E.company_key(r[0] or "").startswith(E.company_key(name))]
-        where = country_name(country)
+        rows = [r for r in {"NO": norway, "FI": finland, "CZ": czech, "FR": france, "GB": britain, "EE": estonia, "AU": australia, "SG": singapore}[country]() if E.company_key(r[0] or "").startswith(E.company_key(name))]
         if rows:
             item(f"Company register of {where}", "found", f"{plural(len(rows), 'company', 'companies')} in {where} with this name. That the company is real doesn't mean they work there: call it on a number you find yourself.",
                  [{"label": n, "sub": " · ".join(x for x in (town, f"since {str(since)[:4]}" if since else "") if x), "url": url} for n, town, since, url in rows[:6]])
         else:
-            item(f"Company register of {where}", "not_found", f"No company called \"{name}\" in {where}'s register. The firm may trade under another name, so look for a website and a phone number.")
+            item(f"Company register of {where}", "not_found", f"No company called \"{name}\" in the register of {where}. The firm may trade under another name, so look for a website and a phone number.")
     return [(f"Company register {country}", one)]
+
+
+def flights(said, item):
+    """Where a flight they named really goes, from the open list ADSBdb."""
+    def one(code, when):
+        status, d, _ = E.look("https://api.adsbdb.com/v0/callsign/" + urllib.parse.quote(code))
+        E.answered(status, 200, 400, 404)
+        route = ((d or {}).get("response") or {}) if status == 200 else {}
+        route = route.get("flightroute") if isinstance(route, dict) else None
+        if route:
+            a, b = (f"{(route.get(k) or {}).get('municipality')} ({(route.get(k) or {}).get('iata_code')})" for k in ("origin", "destination"))
+            item(f"Flight {code}", "found", f"They named this flight ({when}). {(route.get('airline') or {}).get('name')} uses that number for {a} to {b}. Numbers change with the season, so look it up on the airline's page if it matters.",
+                 [{"label": f"{code} on FlightAware", "sub": "Past and coming flights", "url": "https://www.flightaware.com/live/flight/" + str(route.get("callsign_icao") or code)}], badge="Flight")
+        else:
+            item(f"Flight {code}", "not_found", f"They named this flight ({when}), but it isn't in an open list of routes. New and rare flights are missing there, so look it up on the airline's page.",
+                 links=[{"label": "Look it up", "url": "https://www.google.com/search?q=" + urllib.parse.quote_plus(f"flight {code}")}])
+    return [(f"Flight {f['value']}", lambda f=f: one(f["value"], str(f.get("when") or f"message {f.get('n')}"))) for f in said[:3]]
 
 
 PLACES = {"post_office": "a post office", "parcel_locker": "a parcel locker", "storage": "a storage or freight building", "warehouse": "a warehouse", "hotel": "a hotel", "motel": "a motel", "hostel": "a hostel", "prison": "a prison", "vacant": "an empty lot",

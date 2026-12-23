@@ -22,7 +22,9 @@ SITES = {
     "venmo.com": ("Venmo", r"/(?:u/)?([^/]+)"), "paypal.me": ("PayPal", r"/([^/]+)"), "mastodon.social": ("Mastodon", r"/@([^/]+)"), "about.me": ("about.me", r"/([^/]+)"),
     "dev.to": ("dev.to", r"/([^/]+)"), "news.ycombinator.com": ("Hacker News", r"/user\?id=([^&]+)"), "duolingo.com": ("Duolingo", r"/profile/([^/]+)"), "chess.com": ("Chess.com", r"/member/([^/]+)"),
     "lichess.org": ("Lichess", r"/@/([^/]+)"), "gravatar.com": ("Gravatar", r"/([^/]+)"), "vk.com": ("VK", r"/([^/]+)"), "discord.gg": ("Discord", r"/([^/]+)"), "hub.docker.com": ("Docker Hub", r"/u/([^/]+)"),
-    "codeforces.com": ("Codeforces", r"/profile/([^/]+)")}
+    "codeforces.com": ("Codeforces", r"/profile/([^/]+)"), "tinder.com": ("Tinder", r"/@([^/]+)"), "interpals.net": ("InterPals", r"/([^/]+)/?$"), "dateinasia.com": ("DateInAsia", r"/([^/]+)/?$"),
+    "flickr.com": ("Flickr", r"/(?:people|photos)/([^/]+)"), "letterboxd.com": ("Letterboxd", r"/([^/]+)/?$"), "clubhouse.com": ("Clubhouse", r"/@([^/]+)"), "kick.com": ("Kick", r"/([^/]+)/?$"),
+    "open.spotify.com": ("Spotify", r"/user/([^/]+)"), "gitlab.com": ("GitLab", r"/([^/]+)/?$"), "monzo.me": ("Monzo", r"/([^/]+)")}
 NOT_A_NAME = {"share", "sharer", "intent", "home", "p", "reel", "reels", "explore", "watch", "channel", "hashtag", "search", "pages", "groups", "profile.php", "login", "company", "status", "stories", "music", "playlist", "about", "legal", "help"}
 IN_WORDS = re.compile(r"(?<![\w@])(instagram|insta|ig|snapchat|snap|sc|tiktok|tik tok|tt|twitter|telegram|tg|youtube|yt|facebook|fb|threads|twitch|onlyfans|cash ?app|venmo|paypal)(?:\s*[:\-–>|]+\s*[@$]?|\s+is\s+@|\s*[@$])(?!https?:|www\.)([A-Za-z0-9_][\w.]{2,29})", re.I)
 WORD_SITE = {"ig": "Instagram", "insta": "Instagram", "instagram": "Instagram", "snap": "Snapchat", "sc": "Snapchat", "snapchat": "Snapchat", "tt": "TikTok", "tiktok": "TikTok", "tik tok": "TikTok", "twitter": "X",
@@ -93,7 +95,7 @@ def connect(case, enrich, images, same_picture, same_face=(), written=None):
     """Groups of accounts that belong together, new leads, and what stands out. same_picture(a, b) compares two image records.
     same_face holds the pairs of files whose faces look alike, written what was read in each photo."""
     e = enrich or {}
-    people = [p for p in e.get("profiles") or [] if isinstance(p, dict) and p.get("platform") not in ("Well-known people",)]
+    people = [p for p in e.get("profiles") or [] if isinstance(p, dict) and p.get("platform") not in ("Well-known people", "Earlier X names")]
     pics = {im["file"]: im for im in images}
     sent = [im for im in images if im.get("origin") == "provided" and not im.get("url")]
     nodes = []

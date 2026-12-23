@@ -137,6 +137,7 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
         <label class="opt" for="email_probe"><input type="checkbox" id="email_probe"><span>See which sites the email is used on<small>Skips anything that would send them a message.</small></span></label>
         <label class="opt" for="faces"><input type="checkbox" id="faces"><span>Check if their photos show one person<small>Compares the faces on this computer. Nobody is looked up by their face.</small></span></label>
         <label class="opt" for="image_search"><input type="checkbox" id="image_search"><span>Look for their photos on other websites<small>Sends the photos to Google. The first 1,000 a month are free.</small></span></label>
+        <label class="opt" for="records"><input type="checkbox" id="records"><span>Search court and prison records<small>US federal records under their name. Many people share a name, so these are only leads.</small></span></label>
         <label class="opt" for="twilio"><input type="checkbox" id="twilio"><span>Look up who the phone number is registered to<small>Uses your Twilio account, about 2 cents. Free if it was looked up before.</small></span></label>
         <div class="flag bad" id="error" role="alert" hidden style="margin:8px 0"><span></span></div>
         <button class="btn primary" id="go" type="submit" form="form" style="margin-top:8px">Start the check</button>
@@ -227,7 +228,7 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
       [sent, sent ? plural(sent, "thing") + " they sent you" : "Links, crypto, documents"],
     ];
     $("plan").replaceChildren(...rows.map(([on, text]) => el("li", { class: on ? "on" : null }, el("span", null, text, on ? null : el("span", { class: "sr", text: " (not given)" })))));
-    $("thorough").parentNode.hidden = !n; $("email_probe").parentNode.hidden = !$("email").value.trim(); $("image_search").parentNode.hidden = !D.google || !ph; $("faces").parentNode.hidden = !D.faces || !ph; $("twilio").parentNode.hidden = !D.twilio || !$("phone").value.trim();
+    $("thorough").parentNode.hidden = !n; $("email_probe").parentNode.hidden = !$("email").value.trim(); $("image_search").parentNode.hidden = !D.google || !ph; $("faces").parentNode.hidden = !D.faces || !ph; $("twilio").parentNode.hidden = !D.twilio || !$("phone").value.trim(); $("records").parentNode.hidden = $("name").value.trim().split(/\s+/).length < 2;
     $("go").textContent = uploading ? "Adding files…" : "Start the check"; $("go").disabled = uploading > 0;
     const known = D.cases.find((c) => c.title.toLowerCase() === $("title").value.trim().toLowerCase() && $("title").value.trim());
     $("title-note").textContent = known ? "This adds to your check from " + fmtDay(known.updated) + ". Earlier results are kept." : "Use the name of an earlier check to add to it.";
@@ -245,7 +246,7 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
   $("form").addEventListener("submit", async (e) => {
     e.preventDefault(); fail("");
     if (uploading) return;
-    const body = { batch, quick: !$("thorough").checked, email_probe: $("email_probe").checked && !!$("email").value.trim(), faces: !!D.faces && $("faces").checked && files.images.length > 0, image_search: !!D.google && $("image_search").checked && files.images.length > 0, twilio: !!D.twilio && $("twilio").checked && !!$("phone").value.trim(), files: Object.fromEntries(Object.entries(files).map(([k, v]) => [k, v.map((f) => f.saved)])) };
+    const body = { batch, quick: !$("thorough").checked, email_probe: $("email_probe").checked && !!$("email").value.trim(), faces: !!D.faces && $("faces").checked && files.images.length > 0, image_search: !!D.google && $("image_search").checked && files.images.length > 0, records: $("records").checked && $("name").value.trim().split(/\s+/).length > 1, twilio: !!D.twilio && $("twilio").checked && !!$("phone").value.trim(), files: Object.fromEntries(Object.entries(files).map(([k, v]) => [k, v.map((f) => f.saved)])) };
     for (const id of ["title", "name", "platform", "location", "occupation", "phone", "email", "address", "chat_text", "chat_them"]) body[id] = $(id).value.trim();
     if (!!body.chat_text + !!files.chat.length + !!files.screens.length > 1) return fail("Give the chat in one way only: pasted, as a file, or as screenshots. Remove the others.");
     for (const id of ["usernames", "links", "wallets"]) body[id] = words(id);

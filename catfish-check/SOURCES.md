@@ -15,8 +15,12 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | WhatsMyName | The same for about 640 sites, checked by both the status code and the words on the page | Username |
 | Maigret | A slower, deeper scan (skipped with `--quick`) | Username |
 | socialscan | Whether the big platforms have the username or email taken | Username, email |
-| Bluesky, Mastodon, Keybase, Duolingo, Steam, Chess.com, Lichess, Docker Hub, Hacker News, dev.to, Codeforces, Gravatar, Freelancer, Calendly, HackerRank, Mixcloud, Dailymotion, Wattpad, Minds, eToro, Vivino, Speedrun, Trello, Substack, Hugging Face, iNaturalist | Age of the account, name, place, bio, picture and links, as far as each site has them | Username |
-| TikTok, YouTube, SoundCloud, Linktree, about.me, Pinterest | The same, read from the public page | Username |
+| Bluesky, Mastodon, Keybase, Duolingo, Steam, Chess.com, Lichess, Docker Hub, Hacker News, dev.to, Codeforces, Gravatar, Freelancer, Calendly, HackerRank, Mixcloud, Dailymotion, Wattpad, Minds, eToro, Vivino, Speedrun, Trello, Substack, Hugging Face, iNaturalist, GitLab, Kick | Age of the account, name, place, bio, picture and links, as far as each site has them | Username |
+| TikTok, YouTube, SoundCloud, Linktree, about.me, Pinterest, Flickr, Letterboxd, Clubhouse, Spotify | The same, read from the public page | Username |
+| Threads | Name, bio and picture. It uses the Instagram username, so it shows a little of an Instagram account. When it only shows its login page, NASA's account is looked up as a test | Username |
+| Tinder | First name, age, photo, job, school, start date and whether a selfie was checked, for people who chose a public username | Username |
+| InterPals, DateInAsia | Age, place, and for the second also family, education and photo | Username |
+| memory.lol | What an X account was called before, and when | Username |
 | Twitch, through DecAPI | Age of the account and picture | Username |
 | PayPal.Me | The name PayPal shows to anyone about to pay that page | Username |
 | Bluesky, Mastodon, Lichess, Chess.com, GitHub again | The hours at which the account posts or plays, which give its night and so its time zone away | Username |
@@ -36,6 +40,9 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | Proton | When a Proton address was made | Email |
 | Disposable-domain list | Whether it is a throwaway address | Nothing |
 | RDAP and Google DNS | Age of the domain, whether it can receive mail, and who runs it: Google, Microsoft, or the cheap kind that comes with a domain name | Domain |
+| Microsoft sign-in page | Whether an Outlook, Hotmail, Live or MSN address exists. Nobody gets a message | Email |
+| Kickbox | A second opinion on throwaway providers | Domain |
+| University domains list (Hipo) | Which university an address belongs to | Nothing |
 | Microsoft sign-in page | The company name behind a business address that uses Microsoft 365 | Domain |
 | Holehe (`--email-probe`) | Which sites it is registered on. The checks that would send them a message are off | Email |
 
@@ -47,6 +54,8 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | FTC Do Not Call complaints, through USA Caller Lookup | How many people complained, since when and about what (US numbers) | Number |
 | FCC complaints | The same from the other US authority | Number |
 | Local Calling Guide | Which phone company got that block of numbers, and whether it supplies app numbers | First six digits |
+| SpamCalls.net | Reports about numbers from any country | Number |
+| Fragment | Whether a +888 number, the anonymous kind that Telegram sells, was sold, when, and to which wallet | Number |
 | Throwaway number list | Whether it is one of the public numbers anyone can read messages on | Nothing |
 
 ### Links they sent
@@ -55,15 +64,21 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 |---|---|---|
 | RDAP | When the site was registered and through whom | Domain |
 | crt.sh | The first security certificate, for endings that publish no dates | Domain |
-| Cloudflare safety filter | Whether it is blocked as malware or phishing | Site name |
+| Safety filters of Cisco OpenDNS, Control D and Cloudflare | Whether they block it as malware or phishing. One is a caution, two are serious | Site name |
+| Google Safe Browsing, through its public safety page | Whether Chrome shows a red warning | Domain |
+| Tranco | Whether it is one of the million most visited sites | Domain |
+| Brand names, compared on this computer | Whether the address imitates one of 50 brands | Nothing |
+| CoinGecko | Whether a trading site is one of the exchanges people really use | Nothing |
 | urlscan.io | Earlier scans and the page title | Domain |
 | Google DNS, ipinfo.io | Where it is hosted | Site name, IP address |
 | California DFPI, CFTC and SEC | Official warnings | Nothing |
-| CERT Polska, Singapore's MAS, Hong Kong's HKMA | Official warnings. The first is a national list of dangerous sites, the second unlicensed investment firms, the third fake bank sites | Nothing |
+| CERT Polska, Singapore's MAS, Hong Kong's HKMA, Switzerland's FINMA, Malaysia's SC | Official warnings: a national list of dangerous sites, fake bank sites, and unlicensed investment firms. The last two through OpenSanctions | Nothing |
 | Artists Against 419 | Fake banks, couriers and companies, listed by volunteers since 2003 | Site name |
 | FDIC | Whether a site that calls itself a bank is the address of an insured US bank | Nothing |
 | urlscan.io again | Other sites with exactly the same page title, since scam sites are sold as kits, and what others marked it as | Page title |
 | Discord, Telegram, WhatsApp | What an invite link leads to: name, size and age of the group | Invite code |
+| Viber, KakaoTalk, LINE | The name of the group behind an invite link | Invite code |
+| Monzo | Whose name is on the page they want you to pay | Page name |
 | App Store, Google Play | Who made an app, since when, and how many people use it | App ID |
 | PayPal.Me | Whose name is on the page they want you to pay | Page name |
 | MetaMask, ScamSniffer, PhishDestroy, Jarelllama, Global Anti-Scam Org, DurableNapkin, Crypto Scam Feed, Spam404, OpenPhish, Polkadot, CryptoScamDB | Eleven scam lists run by volunteers. One is a caution, two or more are serious | Nothing |
@@ -73,9 +88,12 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | Source | What it gives | Is told |
 |---|---|---|
 | US sanctions list (OFAC) | Bitcoin, Ethereum, Tron, USDT and USDC addresses it is illegal to pay | Nothing |
-| ScamSniffer and MyEtherWallet lists | Known scam wallets | Nothing |
+| ScamSniffer, MyEtherWallet and two public copies of Etherscan's phishing marks | About 10,000 known scam wallets | Nothing |
+| Israel's seizure orders, the FBI's Lazarus list, Ransomwhere | Wallets seized for paying for terrorism, used by North Korea's hackers, or paid by victims of computer blackmail. Through OpenSanctions | Nothing |
 | GoPlus | Links to phishing, theft, laundering and blackmail (Ethereum, Tron) | Address |
 | Blockchair, mempool.space, TronGrid, Blockscout, TON API | Activity, balance, age and public labels | Address |
+| Circle's own contract | The same for USDC | Address |
+| BNB Chain's public node | USDT balance and number of payments there | Address |
 | Tether's own contract | Whether the wallet is frozen, which happens when police or a court ask | Address |
 | TronGrid and Blockscout transfers, Tronscan labels, a public copy of Etherscan's labels | How many people paid in, and where the money went next. When it reached an exchange, that exchange can tell the police who owns the account | Address, and the first few it paid |
 | WalletExplorer | Which exchange a Bitcoin address belongs to, or the one the money went to | Address |
@@ -89,13 +107,19 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | NPI Registry | US doctors, nurses and other health workers | Name, state |
 | FINRA BrokerCheck | US brokers and advisers | Name |
 | Licence registers of Colorado, Connecticut, Delaware, Illinois, Texas (trades) and Washington (health) | Licence, status, town and first year | Name |
+| Texas boards of nursing, medicine, real estate and insurance; New York real estate and hairdressing; Colorado real estate; Washington contractors and accountants; Oregon contractors | Licence, status, town and first year. The gender, race and birth year some of them publish aren't asked for | Name |
 | New York attorney register | Lawyers registered in New York | Name |
 | ORCID, OpenAlex | Published research and where they work | Name |
-| Company registers of New York, Texas, Colorado, Connecticut, Norway, Finland, Czechia and France, and GLEIF | Whether their employer exists, and since when | Company name |
+| Company registers of New York, Texas, Colorado, Connecticut, the UK, Australia, Singapore, Estonia, Norway, Finland, Czechia and France, and GLEIF | Whether their employer exists, and since when | Company name |
 | Census and Social Security name counts | How many Americans share the name, so you know what a record under it is worth | Nothing |
 | Wikipedia | Whether someone well known has the name, which fake profiles borrow | Name |
 | US Census address file, OpenStreetMap | Whether an address they gave exists, and what is there | Address |
 | Reddit archives (Arctic Shift, PullPush) | Posts on r/Scams that mention their number, email, unusual username or wallet | Those |
+| Scamhaters United | Posts since 2016 with fake profiles, stolen photos, numbers and email addresses | Name, number, email, unusual username, wallet |
+| Lyzem | Public Telegram groups and posts that mention them | Number, email, unusual username, wallet |
+| US Bureau of Prisons (`--records`) | Whether someone of that name was in a federal prison since 1982, with age and dates | Name |
+| US Justice Department (`--records`) | Whether the name is in one of 340 announcements about romance scams and money mules | Nothing |
+| ADSBdb | Where a flight they named goes | Flight number |
 | openIBAN, bank codes | Which bank an account is at (Germany, Austria, Switzerland, Belgium, Netherlands, Luxembourg, UK, Ireland) | IBAN |
 | Open-Meteo | What the weather was where they say they live, on the days they described it | Town, dates |
 
@@ -107,6 +131,8 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | StopForumSpam | Whether the internet address an email came from was reported for spam | IP address |
 | ipinfo.io, Tor and VPN lists | Where an email was sent from, and whether that place means anything | IP address (the lists: nothing) |
 | File names, Facebook's hidden mark, camera clocks and serial numbers | Where a photo came from, and whether two cases have the same source | Nothing |
+| Fingerprints of 43,000 love quotes, from the open Quotes-500K collection | Whether a message was copied from one | Nothing |
+| Check digits of UPS, USPS and postal parcel numbers | Whether a parcel number can be real | Nothing |
 | Tesseract, ZBar | Watermarks, @usernames, links and QR codes in pictures, and chats from screenshots | Nothing |
 | dlib (`--faces`) | Whether photos show the same person | Nothing |
 | ExifTool, ffmpeg, AI markers, photo matching, chat patterns | See the README | Nothing |
@@ -120,15 +146,16 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | Twilio Lookup | `twilio-setup` and `--twilio` | Real line type, carrier and caller name, about 2 cents | Number |
 | IPQualityScore | `IPQS_KEY` | Fraud scores for phone and email | Number, email |
 | VirusTotal | `VT_API_KEY` | What security companies say about a link | Domain |
+| CourtListener | `COURTLISTENER_KEY` (free) and `--records` | US federal court cases with someone of that name | Name |
 | Chainabuse | `CHAINABUSE_KEY` | Reports about a wallet | Address |
 | Claude | `ANTHROPIC_API_KEY` and `--llm` | A written review of the chat | The chat |
 
-Google Vision and Brave Search haven't been tried with a real key yet. Among the free ones, Wikipedia, the French register and the Reddit archives
+Google Vision, Brave Search and CourtListener haven't been tried with a real key yet. Among the free ones, Wikipedia, the French register and the Reddit archives
 refused or didn't answer when they were tried, so they were built from their documentation.
 
 ## One click on the page
 
-About 100 links under "Quick searches", for sites that don't allow automatic lookups or need a person to judge: reverse image search (Google Lens, Bing,
+About 105 links under "Quick searches", for sites that don't allow automatic lookups or need a person to judge: reverse image search (Google Lens, Bing,
 Yandex, TinEye, Lenso, Copyseeker, Baidu), face search (PimEyes, FaceCheck.ID, Search4faces), free US people search (TruePeopleSearch, FastPeopleSearch,
 That's Them and others), Truecaller and Sync.me, court and offender records, obituaries, deepfake and AI detectors, romance-scam forums, the warning lists
 of the UK, Australia and IOSCO, and where to report.
@@ -147,13 +174,22 @@ of the UK, Australia and IOSCO, and where to report.
 
 | Source | Why |
 |---|---|
-| Instagram, Facebook, Snapchat, Threads, LinkedIn | Need a login or refuse automatic lookups. Linked instead |
+| Instagram, Facebook, Snapchat, LinkedIn | Need a login or refuse automatic lookups. Linked instead |
 | Reddit's own search, Wayback Machine | Often refuse. Reddit account age and saved profile pages are still tried |
 | Venmo, Cash App, Vimeo | Their public profile pages no longer answer |
 | Roblox, Scratch | Mostly children |
+| Medium, Behance, Patreon, Gab, Ko-fi, Beacons, bio.link, Goodreads, Revolut, Wise, Kik | Turn away programs, or no longer say whether an account exists |
 | Discogs, MyAnimeList, Last.fm, LeetCode, Faceit, Unsplash, Poshmark, eBay | Little about a person, a key needed, or they turn away programs |
 | Hudson Rock, Snusbase and other stolen-computer data | Shows what was taken from victims' computers |
-| Tinder, Hinge and Bumble themselves | No public profiles, and searching them needs fake accounts |
+| Hinge, Bumble, Match, OkCupid, Plenty of Fish, Zoosk, Badoo, Grindr, Facebook Dating | No public profiles, and searching them needs fake accounts |
+| Nextdoor | Nothing is public. Everyone there is checked against a street address, so asking them to write to you on it is a fair test |
+| MeetMe, Tagged, FriendFinder, Mingle2, Couchsurfing, Meetup | Didn't answer, or show nothing without an account. The username scans still cover some of them |
+| Arrest logs, mugshot sites, county jails | No national list the public may search, and mugshot sites live off people who were never convicted. State courts, VINELink and the offender registry are linked |
+| US campaign donations (FEC) | Would show a person's politics |
+| Ahmia (dark web search) | Needs a browser now. Linked instead |
+| Google Books, Goodreads and lyrics sites, for copied love messages | Over their limit, turn away programs, or would have to be sent the chat. The fingerprints do it here |
+| CFPB complaints | Its search no longer looks inside the complaints |
+| Trustpilot, UK FCA, Washington DFI, Tellows, Who Called Me, ScamWarners | Turn away programs. Linked where it helps |
 | 419scam.org, ScamSearch, Scamalytics, routingnumbers.info | Gone, need an account, or sold to companies only |
 | StopForumSpam for usernames | Short names are all "reported" |
 | FBI and Interpol wanted lists | A name on a made-up profile says nothing, and a real person with that name would look guilty |
@@ -173,8 +209,12 @@ of the UK, Australia and IOSCO, and where to report.
 | Australia's investor alert list | Refuses automatic lookups. Linked instead |
 | AlienVault OTX | Flags too many ordinary sites |
 | GoPlus phishing check for sites | Missed a site that the scam lists have |
-| Quad9 | Its answers can't be read from here. Cloudflare's filter does the same job |
+| Quad9, DNS4EU, CIRA | Their answers can't be read from here. Three other filters do the same job |
+| AdGuard, CleanBrowsing | Block adverts too, or time out often and catch little |
 | Cert Spotter | Only shows current certificates, not the first one |
 | ipapi.is | The free answers leave out the VPN part. The lists do that |
+| Block List Project, KADhosts, RPiList | Flag ordinary sites such as Trustpilot, Binance US and Frontiers |
+| Blockscout for Polygon, Base and Arbitrum | Asks for proof of being human after a few questions |
 | Hagezi, Phantom and other block lists | Adverts and trackers, copies of lists already in, or no longer there |
-| OpenCorporates, UK Companies House | Need a key. Linked instead |
+| OpenCorporates | Needs a key. Linked instead |
+| Canada's company register | Didn't answer |
