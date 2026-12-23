@@ -134,6 +134,7 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
         <ul class="plan" id="plan"></ul>
         <label class="opt" for="thorough"><input type="checkbox" id="thorough" checked><span>Search thoroughly<small id="thorough-note">About 8 minutes per username. Turn off for about 2.</small></span></label>
         <label class="opt" for="email_probe"><input type="checkbox" id="email_probe"><span>See which sites the email is used on<small>Skips anything that would send them a message.</small></span></label>
+        <label class="opt" for="twilio"><input type="checkbox" id="twilio"><span>Look up who the phone number is registered to<small>Uses your Twilio account, about 2 cents. Free if it was looked up before.</small></span></label>
         <div class="flag bad" id="error" role="alert" hidden style="margin:8px 0"><span></span></div>
         <button class="btn primary" id="go" type="submit" form="form" style="margin-top:8px">Start the check</button>
         <p class="hint xs" style="margin:10px 0 0">Your photos, chat and documents stay on this computer. Names, usernames, jobs, emails, links and crypto addresses are looked up on public sites. The person isn't told.</p>
@@ -223,7 +224,7 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
       [sent, sent ? plural(sent, "thing") + " they sent you" : "Links, crypto, documents"],
     ];
     $("plan").replaceChildren(...rows.map(([on, text]) => el("li", { class: on ? "on" : null }, el("span", null, text, on ? null : el("span", { class: "sr", text: " (not given)" })))));
-    $("thorough").parentNode.hidden = !n; $("email_probe").parentNode.hidden = !$("email").value.trim();
+    $("thorough").parentNode.hidden = !n; $("email_probe").parentNode.hidden = !$("email").value.trim(); $("twilio").parentNode.hidden = !D.twilio || !$("phone").value.trim();
     $("go").textContent = uploading ? "Adding files…" : "Start the check"; $("go").disabled = uploading > 0;
     const known = D.cases.find((c) => c.title.toLowerCase() === $("title").value.trim().toLowerCase() && $("title").value.trim());
     $("title-note").textContent = known ? "This adds to your check from " + fmtDay(known.updated) + ". Earlier results are kept." : "Use the name of an earlier check to add to it.";
@@ -241,7 +242,7 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
   $("form").addEventListener("submit", async (e) => {
     e.preventDefault(); fail("");
     if (uploading) return;
-    const body = { batch, quick: !$("thorough").checked, email_probe: $("email_probe").checked && !!$("email").value.trim(), files: Object.fromEntries(Object.entries(files).map(([k, v]) => [k, v.map((f) => f.saved)])) };
+    const body = { batch, quick: !$("thorough").checked, email_probe: $("email_probe").checked && !!$("email").value.trim(), twilio: !!D.twilio && $("twilio").checked && !!$("phone").value.trim(), files: Object.fromEntries(Object.entries(files).map(([k, v]) => [k, v.map((f) => f.saved)])) };
     for (const id of ["title", "name", "platform", "location", "occupation", "phone", "email", "chat_text", "chat_them"]) body[id] = $(id).value.trim();
     if (body.chat_text && files.chat.length) return fail("Use the pasted chat or the exported file, not both. Remove one of them.");
     for (const id of ["usernames", "links", "wallets"]) body[id] = words(id);
@@ -253,7 +254,7 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
   // ---------- progress
   const clock = (s) => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
   let from = 0, step = null, tail = false, sentHere = false;
-  const PLAIN = [[/^==> (Sherlock|Maigret \(deep scan\)): checking (\d+) handle\(s\)\. About (\d+) minutes\.$/, (m, t, n, min) => "==> " + (t === "Sherlock" ? "Searching about 450 sites for " : "Searching deeper for ") + plural(+n, "username") + " (about " + min + " min)"],
+  const PLAIN = [[/^==> (Sherlock|Maigret \(deep scan\)): checking (\d+) handle\(s\)\. About (\d+) minutes\.$/, (m, t, n, min) => "==> " + (t === "Sherlock" ? "Searching about 550 sites for " : "Searching deeper for ") + plural(+n, "username") + " (about " + min + " min)"],
     [/^==> New case: .*/, "==> Saving what you gave us"], [/^==> Adding to case: .*/, "==> Adding to your earlier check"], [/^==> Extra checks.*/, "==> Looking up the rest: email, profiles, job, links, money, documents"], [/^==> Building the dashboard/, "==> Putting your results together"],
     [/(\d+) photo\(s\)/, (m, n) => plural(+n, "photo")], [/for (\d+) handle\(s\)/, (m, n) => "for " + plural(+n, "username")], [/^(\s+[✓!] )(Sherlock|Maigret \(deep scan\)) \d+\/\d+ (@\S+)/, "$1$3"], [/Big-platform check \(socialscan\)/, "Big platforms"]];
   function line(raw) {

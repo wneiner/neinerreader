@@ -38,7 +38,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-from common import (MAJOR_SITES, SHARED_SITES, clean_person_name, country_name, country_of, fold, load_case, looks_like_name, names_match, plural,
+from common import (MAJOR_SITES, SHARED_SITES, clean_person_name, country_name, country_of, fold, load_case, looks_like_name, names_match, plural, registry_spelling,
                     us_state, the_country, write_atomic)
 
 UA = "Mozilla/5.0 (compatible; catfish-check/3.0; personal safety research)"
@@ -795,12 +795,16 @@ CLAIMS = [
     ("sea", r"\b(sailor|seaman|seafarer|merchant navy|cargo ship|cruise ship|ship captain|sea captain|marine engineer|"
             r"chief officer|on a (ship|vessel))\b"),
 ]
+# Which entries in the medical registry fit the job they claim, by the start of the registry's own specialty codes.
+MEDICAL_JOBS = (("physician assistant", r"\bphysician'?s?'? (assistant|associate)\b", ("363A",)), ("nurse", r"\bnurse\b", ("163W", "164", "363L", "364S", "3675")), ("dentist", r"\bdentist\b", ("122",)), ("pharmacist", r"\bpharmacist\b", ("1835",)),
+                ("chiropractor", r"\bchiropractor\b", ("111N",)), ("paramedic", r"\b(paramedic|medic)\b", ("146",)), ("doctor", r"", ("20", "1223S")))
 FINRA_CLAIM = r"\b(stock ?broker|financial advis[eo]r|investment advis[eo]r|wealth manager|registered rep)"
 
 
 def story_checks(case):
     occupation = (case.get("occupation") or "").lower()
     first, last = clean_person_name(case.get("name", ""))
+    reg_first, reg_last = registry_spelling(first), registry_spelling(last)   # the US registries only take plain letters
     kinds = [k for k, rx in CLAIMS if re.search(rx, occupation)]
     out = {"occupation": case.get("occupation", ""), "employer": case.get("employer", ""), "kinds": kinds, "items": []}
     if not occupation:
@@ -815,15 +819,27 @@ def story_checks(case):
         out["items"].append({"title": title, "status": status, "detail": detail, "results": results or [],
                              "links": links or [], "level": level})
 
+    def same_name(*names):
+        """The registries also return near names (Marcus for Mark, Garceau for García). Those are other people."""
+        return any(names_match(n, f"{reg_first} {reg_last}") is True for n in names)
+
     def npi():
-        params = {"version": "2.1", "first_name": first, "last_name": last, "limit": 10}
-        if len(state) == 2:
-            params["state"] = state
-        status, d, _ = look("https://npiregistry.cms.hhs.gov/api/?" + urllib.parse.urlencode(params), timeout=20)
-        if status != 200 or not isinstance(d, dict) or d.get("Errors"):
-            raise RuntimeError(str((d or {}).get("Errors") or f"HTTP {status}")[:120])
+        def ask(where):
+            params = {"version": "2.1", "first_name": reg_first, "last_name": reg_last, "limit": 200, **where}
+            status, d, _ = look("https://npiregistry.cms.hhs.gov/api/?" + urllib.parse.urlencode(params), timeout=20)
+            if status != 200 or not isinstance(d, dict) or d.get("Errors"):
+                raise RuntimeError(str((d or {}).get("Errors") or f"HTTP {status}")[:120])
+            found = [r for r in d.get("results") or [] if same_name(*(f"{x.get('first_name', '')} {x.get('last_name', '')}" for x in [r.get("basic") or {}, *(r.get("other_names") or [])]))]
+            return found, len(d.get("results") or []) >= 200
+
+        job, _, codes = next(j for j in MEDICAL_JOBS if re.search(j[1], occupation))
+        fits = lambda r: any(str(t.get("code", "")).startswith(codes) for t in r.get("taxonomies") or [])   # noqa: E731
+        in_state = {"state": state} if state not in ("", "US") else {}
+        hits, more = ask(in_state)
+        hits.sort(key=lambda r: not fits(r))
+        fitting = sum(1 for r in hits if fits(r))
         res = []
-        for r in d.get("results", [])[:8]:
+        for r in hits[:8]:
             b = r.get("basic", {})
             tax = next((t for t in r.get("taxonomies", []) if t.get("primary")), (r.get("taxonomies") or [{}])[0])
             addr = next((a for a in r.get("addresses", []) if a.get("address_purpose") == "LOCATION"), (r.get("addresses") or [{}])[0])
@@ -831,17 +847,24 @@ def story_checks(case):
                         "sub": " · ".join(x for x in (tax.get("desc"), f"{addr.get('city', '').title()}, {addr.get('state', '')}".strip(", "),
                                                       "since " + b.get("enumeration_date", "")[:4] if b.get("enumeration_date") else "") if x),
                         "url": f"https://npiregistry.cms.hhs.gov/provider-view/{r.get('number')}"})
-        where = f" in {state}" if len(state) == 2 else " in the US"
+        where = f" and an address in {state}" if in_state else " in the US"
         if res:
-            item("US medical registry (NPI)", "found", f"{plural(d.get('result_count', len(res)), 'provider')} with this name{where}. "
+            shown = f"The first {len(res)} are listed here. " if len(hits) > len(res) else ""
+            job_note = f"{fitting} of them {'is' if fitting == 1 else 'are'} listed as a {job}. " if fitting and not more else f"None of them is listed as a {job}. " if not more else ""
+            job_note += "Many nurses aren't in this registry, so also try the nurse lookup below. " if job == "nurse" and not fitting else ""
+            item("US medical registry (NPI)", "found", f"{'At least ' if more else ''}{plural(len(hits), 'provider')} with this name{where}. {job_note}{shown}"
                  "A matching name is not confirmation: compare the specialty and city with what they told you. " + THIRD_PARTY + ".", res)
         else:
-            item("US medical registry (NPI)", "not_found", f"No match for \"{first} {last}\"{where} under this exact spelling. "
-                 "Clinicians who are retired, trained abroad, or registered under another name won't appear.")
+            elsewhere = ""
+            if in_state:
+                others, more = ask({})
+                elsewhere = f"There {'is' if len(others) == 1 and not more else 'are'} {'at least ' if more else ''}{len(others) or 'none'} with this name elsewhere in the US. "
+            item("US medical registry (NPI)", "not_found", f"No match for \"{reg_first} {reg_last}\"{where.replace(' and', ' with')}. {elsewhere}"
+                 "Clinicians who are retired, trained abroad, or registered under another name won't appear, and neither do many nurses.")
 
     def orcid():
         status, d, _ = look("https://pub.orcid.org/v3.0/expanded-search/?rows=6&q=" +
-                            urllib.parse.quote(f'given-names:"{first}" AND family-name:"{last}"'), timeout=20)
+                            urllib.parse.quote('given-names:"{}" AND family-name:"{}"'.format(*(re.sub(r'["\\\\]', "", n) for n in (first, last)))), timeout=20)
         if status != 200 or not isinstance(d, dict):
             raise RuntimeError(f"HTTP {status}")
         res = [{"label": f"{r.get('given-names', '')} {r.get('family-names', '')}".strip(),
@@ -853,30 +876,40 @@ def story_checks(case):
 
     def brokercheck():
         status, d, _ = look("https://api.brokercheck.finra.org/search/individual?" + urllib.parse.urlencode(
-            {"query": f"{first} {last}", "hl": "true", "includePrevious": "true", "nrows": 6, "start": 0, "r": 25, "wt": "json"}), timeout=20)
+            {"query": f"{reg_first} {reg_last}", "hl": "true", "includePrevious": "true", "nrows": 100, "start": 0, "r": 25, "wt": "json"}), timeout=20)
         if status != 200 or not isinstance(d, dict):
             raise RuntimeError(f"HTTP {status}")
-        hits = ((d.get("hits") or {}).get("hits")) or []
+        answer = d.get("hits") or {}
+        people = lambda s: [f"{s.get('ind_firstname', '')} {s.get('ind_lastname', '')}", *map(str, s.get("ind_other_names") or [])]   # noqa: E731
+        hits = [h for h in answer.get("hits") or [] if same_name(*people(h.get("_source") or {}))]
+        active = lambda h: "Active" in (h.get("_source", {}).get("ind_bc_scope"), h.get("_source", {}).get("ind_ia_scope"))   # noqa: E731
+        hits.sort(key=lambda h: not active(h))
+        total = answer.get("total") if isinstance(answer.get("total"), int) else 0
+        now = sum(1 for h in hits if active(h))
         res = []
         for h in hits[:6]:
             s = h.get("_source", {})
             emp = (s.get("ind_current_employments") or [{}])[0]
             res.append({"label": f"{s.get('ind_firstname', '')} {s.get('ind_lastname', '')}".strip().title(),
-                        "sub": " · ".join(x for x in (emp.get("firm_name"), emp.get("branch_city"), emp.get("branch_state"), s.get("ind_bc_scope")) if x),
+                        "sub": " · ".join(x for x in (emp.get("firm_name"), emp.get("branch_city"), emp.get("branch_state"), "registered now" if active(h) else "not registered now") if x),
                         "url": f"https://brokercheck.finra.org/individual/summary/{s.get('ind_source_id')}"})
         if res:
-            item("US broker / adviser registry (FINRA)", "found", f"{plural(len(res), 'registered person', 'registered people')} with this name. "
+            item("US broker / adviser registry (FINRA)", "found", f"{'At least ' if total > 100 else ''}{plural(len(hits), 'person', 'people')} with this name {'has' if len(hits) == 1 else 'have'} been registered, "
+                 f"{now or 'none'} of them now. " + (f"The first {len(res)} are listed here. " if len(hits) > len(res) else "") +
                  "A matching name is not confirmation. " + THIRD_PARTY + ".", res)
         else:
-            item("US broker / adviser registry (FINRA)", "not_found", f"No FINRA registration under \"{first} {last}\". This matters only "
+            item("US broker / adviser registry (FINRA)", "not_found", f"No FINRA registration under \"{reg_first} {reg_last}\". This matters only "
                  "if they say they are a US broker or adviser: people who sell investments in the US have to be registered.", level="warn")
 
     jobs = []
-    can_lookup = bool(first and last)
+    can_lookup = bool(reg_first and reg_last)
     if "medical" in kinds:
         if can_lookup and in_us:
             jobs.append(("NPI Registry", npi))
-        elif can_lookup:
+        elif first and last and in_us:
+            item("US medical registry (NPI)", "manual", "It only holds names in Latin letters. Ask how they spell theirs, and add it as their name.", links=[
+                {"label": "Search the registry", "url": "https://npiregistry.cms.hhs.gov/search"}])
+        elif first and last:
             item("Medical registries", "manual", f"The automatic lookup only covers the US. Search the medical council of "
                  f"{the_country(loc_country) or 'their country'} for their name.", links=[
                      {"label": "Find a medical regulator", "url": "https://www.google.com/search?q=" + q(f"{country_name(loc_country)} medical council register search")}])
@@ -905,7 +938,7 @@ def story_checks(case):
         if can_lookup and in_us and re.search(FINRA_CLAIM, occupation):
             jobs.append(("FINRA BrokerCheck", brokercheck))
         item("Investment claims", "manual", "An offer to teach you trading or to share an \"insider\" platform matches the "
-             "pig-butchering pattern. Check any site they send with --link.", links=[
+             "pig-butchering pattern. Add any site they send you to this check.", links=[
                  {"label": "SEC adviser search (IAPD)", "url": "https://adviserinfo.sec.gov/search/genericsearch/grid?query=" + q(full)},
                  {"label": "FINRA BrokerCheck", "url": "https://brokercheck.finra.org/search/genericsearch/grid?query=" + q(full)}], level="warn")
     if "legal" in kinds:
@@ -913,7 +946,7 @@ def story_checks(case):
             {"label": "State bar directories", "url": "https://www.americanbar.org/groups/legal_services/flh-home/flh-lawyer-licensing/"},
             {"label": "Search name + bar", "url": "https://www.google.com/search?q=" + q(f'"{full}" attorney state bar')}])
     if "academic" in kinds:
-        if can_lookup:
+        if first and last:
             jobs.append(("ORCID", orcid))
         item("Academic record", "manual", "Academics usually have publications and a university staff page.", links=[
             {"label": "Google Scholar", "url": "https://scholar.google.com/scholar?q=" + q(f'author:"{full}"')}])

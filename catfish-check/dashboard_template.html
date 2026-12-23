@@ -764,7 +764,7 @@ const DATA = /*__CATFISH_DATA__*/null;
     const head = el("div", { class: "viz-head" }, title);
     if (hours.theirs) {
       const seg = el("div", { class: "seg", role: "group", "aria-label": "Clock used for the chart" });
-      for (const [m, label] of [["theirs", "Their stated time zone"], ["mine", "My time"]]) {
+      for (const [m, label] of [["theirs", { home: "Where they say they live", phone: "Their phone number's zone" }[hours.zone_from] || "Their stated time zone"], ["mine", "My time"]]) {
         const b = el("button", { type: "button", class: "sm", "aria-pressed": String(m === mode), text: label });
         b.addEventListener("click", () => { mode = m; seg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); draw(); });
         seg.append(b);
@@ -848,7 +848,7 @@ const DATA = /*__CATFISH_DATA__*/null;
     const kinds = [["links", "Links"], ["wallets", "Crypto wallets"], ["emails", "Email addresses"], ["phones", "Phone numbers"], ["ibans", "Bank accounts"]].filter(([k]) => (found[k] || []).length);
     if (kinds.length) {
       box.append(el("div", { class: "sub-title", text: "Things they wrote in the chat" }),
-        el("p", { class: "hint no-print", style: "margin:0 0 8px" }, "Links and wallets are checked automatically under ", el("a", { href: "#sent-card", text: "what they sent" }), ". 'Check it' copies the command that looks up an email or number."),
+        el("p", { class: "hint no-print", style: "margin:0 0 8px" }, "Links and wallets are checked automatically under ", el("a", { href: "#sent-card", text: "what they sent" }), IN_APP ? ". Use 'Check it' to look up an email or number." : ". 'Check it' copies the command that looks up an email or number."),
         el("dl", { class: "kv" }, kinds.flatMap(([k, label]) => [el("dt", { text: label }), el("dd", null, found[k].map((x) => el("div", { class: "mono" }, x.value, " ", copyBtn(x.value, label.toLowerCase()), checkBtn(k, x.value), el("span", { class: "hint xs", text: x.at ? "  " + fmtDay(x.at) : "" }))), (chat.found_more || {})[k] ? el("div", { class: "hint", text: "and " + chat.found_more[k] + " more in the chat" }) : null)])));
     }
     if (chat.scripts.length) {

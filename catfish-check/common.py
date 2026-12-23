@@ -7,15 +7,34 @@ import re
 import threading
 import unicodedata
 
-US_STATES = {"AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "DC", "FL", "GA", "HI", "ID", "IL", "IN", "IA", "KS", "KY",
-             "LA", "ME", "MD", "MA", "MI", "MN", "MS", "MO", "MT", "NE", "NV", "NH", "NJ", "NM", "NY", "NC", "ND", "OH",
-             "OK", "OR", "PA", "RI", "SC", "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI", "WY"}
-US_STATE_NAMES = {"alabama", "alaska", "arizona", "arkansas", "california", "colorado", "connecticut", "delaware", "florida",
-                  "georgia", "hawaii", "idaho", "illinois", "indiana", "iowa", "kansas", "kentucky", "louisiana", "maine",
-                  "maryland", "massachusetts", "michigan", "minnesota", "mississippi", "missouri", "montana", "nebraska",
-                  "nevada", "new hampshire", "new jersey", "new mexico", "new york", "north carolina", "north dakota", "ohio",
-                  "oklahoma", "oregon", "pennsylvania", "rhode island", "south carolina", "south dakota", "tennessee", "texas",
-                  "utah", "vermont", "virginia", "washington", "west virginia", "wisconsin", "wyoming"}
+# Every state: its code, its name and the time zone most people there live in.
+_STATES = """AL alabama Chicago, AK alaska Anchorage, AZ arizona Phoenix, AR arkansas Chicago, CA california Los_Angeles, CO colorado Denver, CT connecticut New_York,
+DE delaware New_York, DC district_of_columbia New_York, FL florida New_York, GA georgia New_York, HI hawaii Honolulu, ID idaho Denver, IL illinois Chicago,
+IN indiana New_York, IA iowa Chicago, KS kansas Chicago, KY kentucky New_York, LA louisiana Chicago, ME maine New_York, MD maryland New_York, MA massachusetts New_York,
+MI michigan New_York, MN minnesota Chicago, MS mississippi Chicago, MO missouri Chicago, MT montana Denver, NE nebraska Chicago, NV nevada Los_Angeles,
+NH new_hampshire New_York, NJ new_jersey New_York, NM new_mexico Denver, NY new_york New_York, NC north_carolina New_York, ND north_dakota Chicago, OH ohio New_York,
+OK oklahoma Chicago, OR oregon Los_Angeles, PA pennsylvania New_York, RI rhode_island New_York, SC south_carolina New_York, SD south_dakota Chicago,
+TN tennessee Chicago, TX texas Chicago, UT utah Denver, VT vermont New_York, VA virginia New_York, WA washington Los_Angeles, WV west_virginia New_York,
+WI wisconsin Chicago, WY wyoming Denver"""
+_STATES = [row.split() for row in _STATES.replace("\n", " ").split(",")]
+US_STATES = {code for code, _, _ in _STATES}
+US_STATE_NAMES = {name.replace("_", " "): code for code, name, _ in _STATES}
+STATE_ZONES = {code: "Pacific/Honolulu" if code == "HI" else "America/" + zone for code, _, zone in _STATES}
+
+# The usual clock of countries that keep to one, or nearly. Those as wide as Russia or Australia depend on the city.
+COUNTRY_ZONES = dict(row.split() for row in """AE Asia/Dubai, AT Europe/Vienna, BE Europe/Brussels, BG Europe/Sofia, CH Europe/Zurich, CI Africa/Abidjan, CM Africa/Douala,
+CN Asia/Shanghai, CO America/Bogota, CY Asia/Nicosia, CZ Europe/Prague, DE Europe/Berlin, DK Europe/Copenhagen, EE Europe/Tallinn, EG Africa/Cairo, ES Europe/Madrid,
+FI Europe/Helsinki, FR Europe/Paris, GB Europe/London, GE Asia/Tbilisi, GH Africa/Accra, GR Europe/Athens, HK Asia/Hong_Kong, HR Europe/Zagreb, HU Europe/Budapest,
+ID Asia/Jakarta, IE Europe/Dublin, IL Asia/Jerusalem, IN Asia/Kolkata, IT Europe/Rome, JP Asia/Tokyo, KE Africa/Nairobi, KH Asia/Phnom_Penh, KR Asia/Seoul,
+LT Europe/Vilnius, LU Europe/Luxembourg, LV Europe/Riga, MA Africa/Casablanca, MM Asia/Yangon, MT Europe/Malta, MX America/Mexico_City, MY Asia/Kuala_Lumpur,
+NG Africa/Lagos, NL Europe/Amsterdam, NO Europe/Oslo, NZ Pacific/Auckland, OM Asia/Muscat, PH Asia/Manila, PK Asia/Karachi, PL Europe/Warsaw, PT Europe/Lisbon,
+RO Europe/Bucharest, SA Asia/Riyadh, SC Indian/Mahe, SE Europe/Stockholm, SG Asia/Singapore, TH Asia/Bangkok, TR Europe/Istanbul, UA Europe/Kyiv,
+VN Asia/Ho_Chi_Minh, ZA Africa/Johannesburg""".replace("\n", " ").split(","))
+CITY_ZONES = ((r"toronto|ottawa|montreal|ontario|quebec|\bqc\b|\bon\b", "America/Toronto"), (r"vancouver|british columbia|\bbc\b", "America/Vancouver"),
+              (r"calgary|edmonton|alberta|\bab\b", "America/Edmonton"), (r"winnipeg|manitoba|\bmb\b", "America/Winnipeg"),
+              (r"sydney|melbourne|canberra|new south wales|\bnsw\b|victoria", "Australia/Sydney"), (r"brisbane|queensland", "Australia/Brisbane"),
+              (r"perth|western australia", "Australia/Perth"), (r"adelaide|south australia", "Australia/Adelaide"),
+              (r"moscow|petersburg", "Europe/Moscow"), (r"sao paulo|rio|brasilia", "America/Sao_Paulo"))
 
 COUNTRY = {"AE": "United Arab Emirates", "AT": "Austria", "AU": "Australia", "BE": "Belgium", "BG": "Bulgaria", "BR": "Brazil",
            "CA": "Canada", "CH": "Switzerland", "CI": "Ivory Coast", "CM": "Cameroon", "CN": "China", "CO": "Colombia",
@@ -164,10 +183,23 @@ def _names_match(found, claimed):
     return None
 
 
+PARTICLES = {"de", "la", "las", "los", "del", "della", "di", "da", "dos", "das", "van", "von", "der", "den", "ter", "le", "el", "al", "bin", "ibn", "st", "san", "o"}
+
+
 def clean_person_name(name):
-    """(first, last) with titles and suffixes removed: "Dr. John Smith Jr." -> ("John", "Smith")."""
+    """(first, last) with titles and suffixes removed: "Dr. John Smith Jr." -> ("John", "Smith"), "Maria de la Cruz" -> ("Maria", "de la Cruz")."""
     parts = [p for p in re.split(r"[\s,]+", (name or "").strip()) if p and fold(p).strip(".") not in TITLES]
-    return (parts[0], parts[-1]) if len(parts) >= 2 else (parts[0] if parts else "", "")
+    if len(parts) < 2:
+        return (parts[0] if parts else "", "")
+    at = len(parts) - 1
+    while at > 1 and fold(parts[at - 1]).strip(".") in PARTICLES:
+        at -= 1
+    return parts[0], " ".join(parts[at:])
+
+
+def registry_spelling(name):
+    """A name as US registries write it: José García -> Jose Garcia, Иван -> Ivan. Empty if nothing is left of it."""
+    return re.sub(r"\s+", " ", re.sub(r"[^A-Za-z' -]", "", fold(to_latin(name)).replace("’", "'"))).strip(" '-").title()
 
 
 def _city_abroad(loc):
@@ -177,7 +209,7 @@ def _city_abroad(loc):
 
 
 def us_state(location):
-    """Two-letter state code if the location is clearly in the US, else ''."""
+    """Two-letter state code, "US" if it is in the US but the state isn't clear, or '' if it isn't clearly in the US."""
     loc = location or ""
     low = fold(loc)
     if re.search(r"\b(toronto|vancouver|montreal|calgary|ottawa|edmonton|winnipeg|quebec)\b.*\bca\.?\s*$", low):
@@ -189,10 +221,26 @@ def us_state(location):
         return m.group(1).upper()
     if re.search(r"\bgeorgia\b", low) and not re.search(r"\b(atlanta|savannah|augusta|macon|athens|columbus|usa?|united states)\b", low):
         return ""   # the state or the country: can't tell
-    for name in US_STATE_NAMES:
-        if re.search(rf"\b{name}\b", low):
-            return "US"
-    return ""
+    if re.search(r"\bwashington,?\s*d\.?\s*c\b", low):
+        return "DC"
+    # The last one named counts ("Wyoming, Michigan"), and the longer name where two overlap ("West Virginia").
+    found = [(m.end(), len(name), code) for name, code in US_STATE_NAMES.items() for m in re.finditer(rf"\b{name}\b", low)]
+    if not found:
+        return ""
+    code = max(found)[2]
+    # The capital or the state, and a Kansas City on each side of the border.
+    return "US" if low.strip(" .,") == "washington" or (code == "KS" and re.search(r"kansas city\W*$", low)) else code
+
+
+def home_zone(location):
+    """The time zone name of a place someone says they live, or '' when it can't be told from the text."""
+    state = us_state(location)
+    if state:
+        return STATE_ZONES.get(state, "")
+    code = country_of(location)
+    if code in ("CA", "AU", "RU", "BR"):
+        return next((zone for rx, zone in CITY_ZONES if re.search(rx, fold(location))), "")
+    return COUNTRY_ZONES.get(code, "")
 
 
 def country_of(text):

@@ -2,9 +2,11 @@
 
 import os
 import contextlib
+import importlib.util
 import http.client
 import io
 import json
+import random
 import re
 import shutil
 import signal
@@ -30,6 +32,9 @@ import mock_services  # noqa: E402
 import problem_report  # noqa: E402
 
 PASSPORT = "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<|L898902C36UTO7408122F1204159ZE184226B<<<<<10"  # ICAO 9303 specimen
+
+
+HAS_PHONE = importlib.util.find_spec("phonenumbers") is not None
 
 
 @contextlib.contextmanager
@@ -1337,6 +1342,90 @@ class SecondAudit(unittest.TestCase):
         self.quiet(dashboard.build_case, d)
         with open(os.path.join(d, "dashboard.html"), encoding="utf-8") as f:
             self.assertIn("run --case x", f.read())
+
+
+class RealAnswers(unittest.TestCase):
+    """Things the live registries do that made-up answers didn't show, December 2026."""
+
+    def person(self, first, last, code, city="HOUSTON", other=()):
+        return {"number": "1", "basic": {"first_name": first, "last_name": last}, "taxonomies": [{"code": code, "desc": code, "primary": True}],
+                "addresses": [{"address_purpose": "LOCATION", "city": city, "state": "TX"}], "other_names": [{"first_name": f, "last_name": n} for f, n in other]}
+
+    def story(self, answers=None, **case):
+        with mock_net(answers):
+            return {i["title"]: i for i in enrich.story_checks(case)["items"]}
+
+    NPI = "https://npiregistry.cms.hhs.gov/api/"
+
+    def test_a_state_written_out_asks_for_that_state(self):
+        asked = []
+        with mock_net():
+            plain = enrich.http
+            enrich.http = lambda url, *a, **k: asked.append(url) or plain(url, *a, **k)
+            enrich.story_checks({"name": "José García", "occupation": "Doctor", "location": "Houston, Texas"})
+        self.assertIn("state=TX", asked[0])
+        self.assertIn("first_name=Jose&last_name=Garcia", asked[0])   # the registry refuses accents
+
+    def test_near_names_are_not_counted_and_the_job_is_compared(self):
+        rows = [self.person("MARCUS", "WILLIAMS", "163W00000X"), self.person("MARK", "WILLIAMS", "183500000X"), self.person("MARK", "WILLIAMS", "207L00000X"),
+                self.person("MARK", "HILL", "207L00000X", other=[("MARK", "WILLIAMS")])]
+        item = lambda job: self.story({self.NPI: (200, {"result_count": 4, "results": rows}, {})}, name="Mark Williams", occupation=job, location="Houston, TX")["US medical registry (NPI)"]   # noqa: E731
+        doctor, nurse = item("doctor"), item("registered nurse")
+        self.assertIn("3 providers with this name and an address in TX. 2 of them are listed as a doctor", doctor["detail"])
+        self.assertIn("207L", doctor["results"][0]["sub"])
+        self.assertIn("None of them is listed as a nurse. Many nurses aren't in this registry", nurse["detail"])
+
+    def test_brokers_with_another_name_do_not_hide_a_missing_registration(self):
+        api = "https://api.brokercheck.finra.org/"
+        hit = lambda first, last, scope: {"_source": {"ind_firstname": first, "ind_lastname": last, "ind_bc_scope": scope, "ind_source_id": "1"}}   # noqa: E731
+        ask = lambda total, *hits: self.story({api: (200, {"hits": {"total": total, "hits": list(hits)}}, {})}, name="José García", occupation="stock broker", location="Miami, FL")["US broker / adviser registry (FINRA)"]   # noqa: E731
+        self.assertEqual(ask(2, hit("PAUL", "GARCEAU", "Active"))["status"], "not_found")
+        found = ask(316, hit("JOSE", "GARCIA", "InActive"), hit("Jose", "Garcia", "Active"))
+        self.assertIn("At least 2 people with this name have been registered, 1 of them now", found["detail"])
+        self.assertIn("registered now", found["results"][0]["sub"])
+
+    def test_places_with_the_state_written_out(self):
+        for place, state in (("Houston, Texas", "TX"), ("Charleston, West Virginia", "WV"), ("Wyoming, Michigan", "MI"), ("Washington, D.C.", "DC"), ("Washington", "US"),
+                             ("Seattle, Washington", "WA"), ("Kansas City", "US"), ("New York", "NY"), ("Atlanta, Georgia", "GA"), ("Georgia", ""), ("Paris, France", "")):
+            self.assertEqual(common.us_state(place), state, place)
+
+    @unittest.skipUnless(HAS_PHONE, "needs phonenumbers")
+    def test_same_state_written_out_is_not_a_mismatch(self):
+        for place, seen in (("San Francisco, California", False), ("Houston, Texas", True)):
+            case = {"location": place, "phone": "+14155552671"}
+            out = dashboard.cross_checks(case, {}, None, dashboard.build_phone(case, "/nope"), [])
+            self.assertEqual(any("area code" in x["text"] for x in out), seen, place)
+
+    def test_home_clocks(self):
+        for place, zone in (("Houston, Texas", "America/Chicago"), ("London, England", "Europe/London"), ("Lagos, Nigeria", "Africa/Lagos"), ("Vancouver, Canada", "America/Vancouver"),
+                            ("Kyiv", "Europe/Kyiv"), ("Canada", ""), ("Russia", ""), ("somewhere", ""), ("", "")):
+            self.assertEqual(common.home_zone(place), zone, place)
+        for zone in {*common.STATE_ZONES.values(), *common.COUNTRY_ZONES.values(), *(z for _, z in common.CITY_ZONES)}:
+            self.assertIsNotNone(chat.zone(zone), zone)
+
+    def night_owl(self, phone_zone="", **case):
+        """Awake 8am to 11pm in Lagos, exported by someone in Houston."""
+        rng, rows = random.Random(3), []
+        for day in range(20):
+            for hour in rng.sample(range(8, 23), 6):
+                rows.append({"at": datetime(2026, 6, 1) + timedelta(days=day, hours=hour - 6, minutes=rng.randrange(60)), "sender": "Mark", "text": "hello"})
+        rows.append({"at": datetime(2026, 6, 25), "sender": "Me", "text": "hi"})
+        return chat.analyse(sorted(rows, key=lambda m: m["at"]), dict({"my_timezone": "America/Chicago"}, **case), phone_zone)[0]
+
+    def test_a_foreign_number_does_not_vouch_for_their_hours(self):
+        out = self.night_owl("Africa/Lagos", location="Houston, TX")
+        self.assertIn("warn", levels(out))
+        self.assertEqual((out["hours"]["their_zone"], out["hours"]["claimed_offset"]), ("America/Chicago", -5.0))
+        only_phone = self.night_owl("Africa/Lagos")
+        self.assertIn("fit the time zone of their phone number", text_of(only_phone))
+        self.assertNotIn("claimed_offset", only_phone["hours"])
+        self.assertIn("fit where they say they live", text_of(self.night_owl(location="Lagos, Nigeria")))
+
+    def test_surnames_in_two_parts(self):
+        for name, parts in (("Maria de la Cruz", ("Maria", "de la Cruz")), ("Dr. Ludwig van Beethoven", ("Ludwig", "van Beethoven")), ("Van Morrison", ("Van", "Morrison")),
+                            ("Mary Ann Smith", ("Mary", "Smith"))):
+            self.assertEqual(common.clean_person_name(name), parts)
+        self.assertEqual([common.registry_spelling(n) for n in ("García", "O’Brien", "Иван", "山田")], ["Garcia", "O'Brien", "Ivan", ""])
 
 
 class Script(unittest.TestCase):

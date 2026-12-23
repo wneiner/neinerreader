@@ -180,7 +180,9 @@ class App:
             html = f.read()
         for key, text in _partials().items():
             html = html.replace(key, text)
-        data = {"cases": self.cases(), "running": bool(self.job and self.job.ended is None), "overview": os.path.isfile(os.path.join(self.home, "overview.html"))}
+        config = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "catfish-check", "twilio.env")
+        paid = os.path.isfile(config) or bool(os.environ.get("TWILIO_ACCOUNT_SID") and os.environ.get("TWILIO_AUTH_TOKEN"))
+        data = {"twilio": paid, "cases": self.cases(), "running": bool(self.job and self.job.ended is None), "overview": os.path.isfile(os.path.join(self.home, "overview.html"))}
         return html.replace("/*__CATFISH_DATA__*/null", json.dumps(data).replace("<", "\\u003c")).encode()
 
 

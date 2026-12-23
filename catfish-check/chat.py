@@ -24,7 +24,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote_plus
 
-from common import fold, load_case, name_tokens, write_atomic
+from common import fold, home_zone, load_case, name_tokens, write_atomic
 
 try:
     from zoneinfo import ZoneInfo
@@ -297,7 +297,7 @@ def pick_them(messages, case):
         hits = [s for s in senders if s == case.get("chat_them")] or [s for s in senders if fold(s) == wanted] or [s for s in senders if wanted in fold(s)]
         if len(hits) == 1:
             return hits[0], "you told us"
-        return None, f"--chat-them \"{case.get('chat_them')}\" matches {len(hits)} people in this chat."
+        return None, f"\"{case.get('chat_them')}\" matches {len(hits)} people in this chat."
     if len(senders) < 2:
         return None, "Only one person's messages are in this chat."
     if me:
@@ -388,7 +388,11 @@ def analyse(messages, case, phone_tz=""):
 def read_hours(theirs, case, phone_tz, out):
     # --- activity by hour. Export times are in the exporter's zone.
     my_tz, my_name = (zone(case.get("my_timezone")), case.get("my_timezone")) if zone(case.get("my_timezone")) else system_zone()
-    their_name = case.get("their_timezone") or phone_tz
+    # What to compare with: the zone given, else that of the place they say they live. A phone number's own zone is
+    # not a claim, so it is only used when there is nothing else, and never counted as "where they say they live".
+    their_name, zone_from = next(((z, k) for z, k in ((case.get("their_timezone"), "given"), (home_zone(case.get("location", "")), "home"), (phone_tz, "phone")) if zone(z)), ("", ""))
+    place = f"the time zone they gave ({their_name})" if zone_from == "given" else f"where they say they live ({their_name} time)" if zone_from == "home" \
+        else f"the time zone of their phone number ({their_name})"
     their_tz = zone(their_name)
     hist_me, hist_them, half_utc, offsets = [0] * 24, [0] * 24, [0] * 48, []
     for _, m in theirs:
@@ -401,7 +405,7 @@ def read_hours(theirs, case, phone_tz, out):
             hist_them[local.hour] += 1
             offsets.append(local.utcoffset().total_seconds() / 3600)
     out["hours"] = {"mine": hist_me, "theirs": hist_them if their_tz else None,
-                    "their_zone": their_name if their_tz else "", "my_zone": str(my_name)}
+                    "their_zone": their_name if their_tz else "", "zone_from": zone_from, "my_zone": str(my_name)}
     assume = f"This assumes the chat was exported on a device set to {my_name} time"
     if len(theirs) >= MIN_FOR_HOURS:
         inferred = infer_offset(half_utc)
@@ -411,20 +415,23 @@ def read_hours(theirs, case, phone_tz, out):
             claimed = sorted(offsets)[len(offsets) // 2]  # their offset on the dates of the chat
             share = sum(hist_them[1:5]) / len(theirs)
             gap = abs(((inferred - claimed) + 12) % 24 - 12)
-            out["hours"].update(night_share=round(share, 3), claimed_offset=claimed, gap=gap)
-            if share >= 0.15 and gap >= 4:
+            out["hours"].update(night_share=round(share, 3), gap=gap)
+            if zone_from != "phone":
+                out["hours"]["claimed_offset"] = claimed
+            if share >= 0.15 and gap >= 4 and zone_from != "phone":
                 out["signals"].append({"level": "warn", "tag": "hours", "text":
-                    f"{round(share * 100)}% of their messages were sent between 1am and 5am {their_name} time. Their quiet hours suggest "
+                    f"{round(share * 100)}% of their messages were sent between 1am and 5am {'where they say they live, ' if zone_from == 'home' else ''}{their_name} time. Their quiet hours suggest "
                     f"a clock around {fmt_offset(inferred)} (give or take 2 hours), not {fmt_offset(claimed)}. Night-shift workers "
                     f"and people who are travelling can look like this too. {assume}"})
             elif gap <= 2:
-                out["signals"].append({"level": "info", "text": f"Their active hours fit the time zone they gave ({their_name})"})
+                out["signals"].append({"level": "info", "text": f"Their active hours fit {place}"})
             else:
                 out["signals"].append({"level": "info", "text": f"Their quiet hours suggest a clock around {fmt_offset(inferred)} "
-                                       f"(give or take 2 hours). That is not far enough from {their_name} to mean much"})
+                                       "(give or take 2 hours). " + (f"That isn't {place}, but people keep numbers when they move" if zone_from == "phone" and gap >= 4
+                                                                                     else f"That is not far enough from {their_name} to mean much")})
         else:
             out["signals"].append({"level": "info", "text": f"Their quiet hours suggest a clock around {fmt_offset(inferred)} "
-                                   f"(give or take 2 hours). Add --their-timezone to compare with where they say they live. {assume}"})
+                                   f"(give or take 2 hours). Add the city or state where they say they live to compare. {assume}"})
     else:
         out["signals"].append({"level": "info", "text": f"Only {len(theirs)} messages from them, too few to read a sleep pattern "
                                                         f"(needs {MIN_FOR_HOURS})"})

@@ -142,7 +142,7 @@ cmd_setup() {
   sudo -v || die "setup needs your Linux password to install packages"
   sudo apt-get update -qq >>"$log" 2>&1 || { tail -n 5 "$log" >&2; die "couldn't refresh the package list. Check your internet connection, then run setup again (full log: $log)"; }
   sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 python3-venv python3-pip pipx \
-    libimage-exiftool-perl jq ca-certificates curl ffmpeg >>"$log" 2>&1 || { tail -n 5 "$log" >&2; die "installing packages failed (full log: $log)"; }
+    libimage-exiftool-perl jq ca-certificates curl ffmpeg tzdata >>"$log" 2>&1 || { tail -n 5 "$log" >&2; die "installing packages failed (full log: $log)"; }
   if is_wsl && ! have wslview; then
     sudo apt-get install -y -qq wslu >/dev/null 2>&1 || warn "wslu not installed; will fall back to explorer.exe"
   fi

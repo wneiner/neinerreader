@@ -24,8 +24,9 @@ import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote, quote_plus
+from zoneinfo import ZoneInfo
 
-from common import (MAJOR_SITES, SHARED_SITES, country_name, country_of, km_outside, load_case, looks_like_name, names_match, parse_gps, plural,
+from common import (MAJOR_SITES, SHARED_SITES, country_name, country_of, home_zone, km_outside, load_case, looks_like_name, names_match, parse_gps, plural,
                     the_country, us_state, write_atomic)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -474,7 +475,7 @@ def unchecked(accounts, email, enrich):
     for section, card in ((accounts, "accounts-card"), (email, "contact-card")):
         for tool, c in ((section or {}).get("coverage") or {}).items():
             if combine([c]) != "ok":
-                out.append({"text": f"{TOOL_JOB[tool]}: only {coverage_text(c)}", "card": card})
+                out.append({"text": f"{TOOL_JOB[tool]}{' for the ' + ('email' if card == 'contact-card' else 'usernames') if tool == 'socialscan' else ''}: only {coverage_text(c)}", "card": card})
     old = [c["name"] for c in (enrich or {}).get("checks", []) if c.get("status") == "saved"]
     failed = [c["name"] for c in (enrich or {}).get("checks", []) if c.get("status") == "error"]
     skipped = [c["name"] for c in (enrich or {}).get("checks", []) if c.get("status") == "skipped"]
@@ -711,7 +712,7 @@ def build_phone(case, results):
         out["flags"].append({"level": "warn", "text": out["type"] + " number, not a personal line"})
     if num_region in ("US", "CA") and t == T.FIXED_LINE_OR_MOBILE:
         out["flags"].append({"level": "info", "tag": "needs-twilio", "text": "For US and Canadian numbers, only a paid lookup can tell an app number "
-                             "from a real mobile. Run again with --twilio (about 2 cents)"})
+                             "from a real mobile. Twilio does that for about 2 cents, once you've run twilio-setup"})
     if not out["carrier"]:
         out["flags"].append({"level": "info", "tag": "no-carrier", "text": "Carrier unknown. Numbers move between carriers"})
     claimed = country_of(case.get("location", ""))
@@ -993,10 +994,9 @@ def cross_checks(case, enrich, chat, phone, images):
                         f"{plural(len(members), 'source')} point to {the_country(country)}, not {the_country(claimed_country)} "
                         f"where they say they live: {', '.join(sorted({m['source'] for m in members}))}. VPNs, travel and old profiles can explain one of these; several together are harder to explain"})
     state = us_state(case.get("location", ""))
-    if phone and phone.get("parsed") and phone.get("region") == "US" and len(state) == 2 and phone.get("location"):
-        loc = phone["location"]
-        m = re.search(r",\s*([A-Z]{2})$", loc)
-        if m and m.group(1) != state:
+    if phone and phone.get("parsed") and phone.get("region") == "US" and state not in ("", "US") and phone.get("location"):
+        loc = phone["location"]   # "San Francisco, CA" or just "Texas"
+        if us_state(loc) not in ("", "US", state):
             out.append({"level": "info", "tag": "place", "cards": ["contact-card"], "text":
                         f"The phone number's area code is from {loc}; they say they live in {case.get('location')}. People keep numbers when they move"})
 
@@ -1014,6 +1014,12 @@ def cross_checks(case, enrich, chat, phone, images):
     hours = (chat or {}).get("hours") or {}
     hdr, inferred, claimed_off = h.get("utc_offset"), hours.get("inferred_offset"), hours.get("claimed_offset")
 
+    if claimed_off is None and h.get("date"):   # no chat to take it from, but the place they gave has a clock too
+        try:
+            claimed_off = datetime.fromisoformat(h["date"]).replace(hour=12, tzinfo=ZoneInfo(case.get("their_timezone") or home_zone(case.get("location", "")))).utcoffset().total_seconds() / 3600
+        except (ValueError, KeyError, OSError, AttributeError):
+            pass
+
     def gap(a, b):
         return abs(((a - b) + 12) % 24 - 12)
     if hdr is not None and inferred is not None and gap(hdr, inferred) <= 2 and claimed_off is not None and gap(hdr, claimed_off) >= 4:
@@ -1027,7 +1033,7 @@ def cross_checks(case, enrich, chat, phone, images):
     # 4. Their Reply-To address is a second email worth checking.
     if h.get("reply_to") and h["reply_to"] != (case.get("email") or "").lower():
         out.append({"level": "info", "cards": ["contact-card"], "text":
-                    f"Their email asks for replies at a second address, {h['reply_to']}. Add it with --email in a separate run to check it"})
+                    f"Their email asks for replies at a second address, {h['reply_to']}. Start a separate check with that address to look it up"})
 
     # 5. A photo's own date against the chat.
     first = ((chat or {}).get("first") or "")[:10]
