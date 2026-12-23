@@ -1021,7 +1021,7 @@ def collect_names(case, enrich, phone, chat=None):
     out = []
     e = enrich or {}
     out += [{"source": "What others call them, they say" if x.get("nick") else "What they called themselves in the chat", "name": x["name"], **({"weak": True} if x.get("nick") else {})} for x in (chat or {}).get("called") or [] if x.get("name") and not x.get("else")]
-    shown = (e.get("headers") or {}).get("name")
+    shown = aliases.sender((e.get("headers") or {}).get("name"))
     if shown and not aliases.no_person(shown):   # not "Google Calendar"
         out.append({"source": "Email they sent (sender name)", "name": shown, **({"weak": True} if len(shown.split()) < 2 else {})})
     out += [{"source": f"WhatsApp account of {w['number']}", "name": w["name"], **({} if kind == "sure" else {"weak": True})} for w in e.get("whatsapp") or [] if (kind := aliases.person(w.get("name"))) and not w.get("official")]
@@ -1183,9 +1183,9 @@ def cross_checks(case, enrich, chat, phone, images, tied_accounts=()):
         if len(sources) >= 2:
             married = claimed_name and only_surname_differs(key, claimed_name)
             lone = len(key.split()) < 2   # only a first name: plenty of people go by another one
-            out.append({"level": "warn" if married or lone or len(strong) < 2 else "bad", "tag": "name", "cards": ["contact-card", "accounts-card", "sent-card"], "text":
+            out.append({"level": "info" if not claimed_name else "warn" if married or lone or len(strong) < 2 else "bad", "tag": "name", **({"mild": True} if married or lone else {}), "cards": ["contact-card", "accounts-card", "sent-card"], "text":
                         f"{plural(len(sources), 'separate source')} give the name \"{key}\"" +
-                        (f", not {claimed_name}" if claimed_name else "") + f": {', '.join(sources)}. " + ("The first name is the same, so a marriage or a surname they kept to themselves explains it. Ask them" if married else "That is only a first name, and plenty of people go by a second one, a nickname or an English name. Ask them" if lone else THIRD_PARTY)})
+                        (f", not {claimed_name}" if claimed_name else "") + f": {', '.join(sources)}. " + ("The first name is the same, so a marriage or a surname they kept to themselves explains it. Ask them" if married else "That is only a first name, and plenty of people go by a second one, a nickname or an English name. Ask them" if lone else THIRD_PARTY if claimed_name else "Add the name they gave you to compare it with")})
 
     # 2. Places.
     claimed_country = country_of(case.get("location", ""))
@@ -1201,10 +1201,10 @@ def cross_checks(case, enrich, chat, phone, images, tied_accounts=()):
             out.append({"level": "bad" if len(strong) >= 2 else "warn", "tag": "place", "cards": ["contact-card", "accounts-card"], "text":
                         f"{plural(len(sources), 'source')} point to {the_country(country)}, not {the_country(claimed_country)} "
                         f"where they say they live: {', '.join(sources)}. VPNs, travel and old profiles can explain one of these; several together are harder to explain"})
-    for country, members in claims.small_clues(places, claimed_country).items():
+    for country, members in claims.small_clues(places, claimed_country, (chat or {}).get("lands") or ()).items():
         sources = independent(members)
-        out.append({"level": "warn", "tag": "place", "cards": ["chat-card", "contact-card"], "text": f"{plural(len(sources), 'small clue')} point to {the_country(country)}, not {the_country(claimed_country)}: {', '.join(sources)}. "
-                    "Each means little, and family or a past there explains them all. If they never mentioned any, ask"})
+        out.append({"level": "warn", "tag": "place", "mild": True, "cards": ["chat-card", "contact-card"], "text": f"{plural(len(sources), 'small clue')} point to {the_country(country)}, not {the_country(claimed_country)}: {', '.join(sources)}. "
+                    "Each means little, and family or a past there explains them all" + (", but nothing in the chat mentions that country. Ask them" if (chat or {}).get("count") else ". If they never mentioned any, ask")})
     state = us_state(case.get("location", ""))
     if phone and phone.get("parsed") and phone.get("region") == "US" and state not in ("", "US") and phone.get("location"):
         loc = phone["location"]   # "San Francisco, CA" or just "Texas"
@@ -1284,7 +1284,7 @@ def cross_checks(case, enrich, chat, phone, images, tied_accounts=()):
                         + ("It uses the photos they sent you" if tied else "This matters only if the account is really theirs")})
 
     # The age on a dating profile against what they said in the chat.
-    said = [int(a) for t in (chat or {}).get("told") or [] if t.get("label") == "Age" for q in t.get("quotes") or [] for a in clues.AGE.findall(str(q.get("text")))]
+    said = [a for t in (chat or {}).get("told") or [] if t.get("label") == "Age" for q in t.get("quotes") or [] for a in clues.ages(str(q.get("text")))]
     for p in (enrich or {}).get("profiles") or []:
         if isinstance(p.get("age"), int) and said and min(abs(p["age"] - a) for a in said) >= 3:
             if f"{p['platform']} @{p['handle']}" in (tied_accounts or ()) or rare_handle([p]):   # anyone can be called john there

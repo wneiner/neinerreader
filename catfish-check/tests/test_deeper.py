@@ -155,7 +155,7 @@ class Wallets(unittest.TestCase):
             self.assertEqual(w["signals"], [])
 
     def test_a_list_that_cannot_be_read_is_not_checked(self):
-        with mock_net({"list:ransomwhere": "<html>moved</html>"}), mock.patch.object(enrich, "CACHE", tempfile.mkdtemp()):
+        with mock_net({"list:ransomwhere": "<html>moved</html>"}), tempfile.TemporaryDirectory() as fresh, mock.patch.object(enrich, "CACHE", fresh):
             import sources
             w = {"address": f"0x{0xfb1003:040x}", "signals": [], "facts": []}
             with self.assertRaises(Exception):
@@ -190,7 +190,8 @@ class PhoneAndEmail(unittest.TestCase):
         r = self.phone("+888 0123 4567", {"https://fragment.com/number/88801234567": sold})
         self.assertIn("isn't a country", text_of(r))
         self.assertEqual([f["value"] for f in r["facts"]], ["Sold, bought on 2022-12-13", "EQAZ_x-1"])
-        shown = dashboard.build_phone({"phone": "+888 0123 4567"}, tempfile.mkdtemp())
+        with tempfile.TemporaryDirectory() as nothing:
+            shown = dashboard.build_phone({"phone": "+888 0123 4567"}, nothing)
         self.assertEqual((shown["type"], shown["flags"]), ("Anonymous Telegram number", []))
 
     def test_complaints_from_other_countries(self):

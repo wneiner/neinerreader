@@ -984,7 +984,7 @@ def story_checks(case, flights=(), ships=()):
         item("Military service", "manual", "Service members never need money for leave, satellite phones, or to ship belongings home. "
              "Ask for an email from a .mil address. The SCRA site confirms active duty if you know their date of birth.", links=[
                  {"label": "DMDC SCRA active-duty lookup", "url": "https://scra.dmdc.osd.mil/scra/"},
-                 {"label": "Army CID romance scam warning", "url": "https://www.cid.army.mil/Resources/Romance-Scams/"}], level="warn")
+                 {"label": "Army CID romance scam warning", "url": "https://www.cid.army.mil/Resources/Romance-Scams/"}])   # advice, like for doctors and oil workers. Being a soldier is no evidence
     if "pilot" in kinds:
         item("Pilot license", "manual", "US pilots are in the public FAA airmen database, searchable by name.", links=[
             {"label": "FAA Airmen Inquiry", "url": "https://amsrvs.registry.faa.gov/airmeninquiry/"}])
@@ -1301,6 +1301,9 @@ def link_checks(case, extra=(), pictured=(), case_dir="", mailed=()):
                 r["signals"].append(sig("warn", f"On the warning list of {name}. How well known the site is couldn't be checked, and regulators sometimes list one bad page on a site everyone uses", "reports"))
                 continue
             settled = r.get("rank") or (r["registered"] and days_since(parse_date(r["registered"])) > 3 * 365)
+            if name.startswith("Turkey"):
+                r["signals"].append(sig("warn", f"On the warning list of {name}. Ordinary sites that were hacked for a while are on it too, so this alone isn't proof", "reports"))
+                continue
             abroad = name.startswith("Malaysia") or name.startswith("Russia") and settled   # brokers with a licence in other countries are on those as well
             r["signals"].append(sig("warn", f"On the warning list of {name}. Large companies that are licensed in other countries are on it too", "reports") if abroad else sig("bad", f"On the warning list of {name}", "reports"))
         on = sorted(set(scam.get(host, []) + scam.get(domain, [])))

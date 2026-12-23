@@ -88,6 +88,7 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | Google DNS, ipinfo.io | Where it is hosted | Site name, IP address |
 | California DFPI, CFTC and SEC | Official warnings. The SEC refuses programs, so its list comes from the copy OpenSanctions makes every day | Nothing |
 | CERT Polska, Singapore's MAS, Hong Kong's HKMA, Switzerland's FINMA, France's AMF, Belgium's FSMA, Malaysia's SC and central bank, Lithuania's central bank | Official warnings: a national list of dangerous sites, fake bank sites, and unlicensed investment firms. Those of Switzerland, France, Malaysia and Lithuania through OpenSanctions | Nothing |
+| Turkey's cyber security agency, through a copy made every day | 487,000 sites. Ordinary sites that were hacked are on it too, so it is only ever a caution | Nothing |
 | France's AMF again | 420 email addresses of people who sold loans and investments under false names, compared with every address they used | Nothing |
 | The FBI's list of sites run through Funnull | 332,696 sites of a network that ran investment scams | Nothing |
 | Taiwan's police | 30,000 fake investment and betting sites, and 105,000 scam sites they had blocked | Nothing |
@@ -104,7 +105,7 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | App Store, Google Play | Who made an app, since when, and how many people use it | App ID |
 | PayPal.Me | Whose name is on the page they want you to pay | Page name |
 | Numbers in the address of a post on X, TikTok, Instagram, LinkedIn or Discord | The day it was put online | Nothing |
-| MetaMask, ScamSniffer, PhishDestroy, Jarelllama, Global Anti-Scam Org, DurableNapkin, Crypto Scam Feed, Spam404, OpenPhish, Polkadot, CryptoScamDB, Watchlist Internet | Twelve scam lists run by volunteers. One is a caution, two or more are serious | Nothing |
+| MetaMask, ScamSniffer, PhishDestroy, Jarelllama, Global Anti-Scam Org, DurableNapkin, Crypto Scam Feed, Spam404, OpenPhish, Polkadot, CryptoScamDB, Watchlist Internet, Vietnam's Chống Lừa Đảo | Thirteen scam lists run by volunteers. One is a caution, two or more are serious | Nothing |
 
 ### Crypto wallets
 
@@ -173,6 +174,7 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | Fingerprints of 43,000 love quotes, from the open Quotes-500K collection | Whether a message was copied from one | Nothing |
 | Fingerprints of letters on Scamhaters United, and of 4,174 fraud letters from before 2008 (CLAIR collection, Dragomir Radev, CC BY 3.0) | Whether a message goes word for word like one that a scammer sent to somebody else. Bible verses, poems and quotes were taken out | Nothing |
 | Home country of mail providers such as mail.ru, rediffmail.com and yahoo.co.uk | A weak hint about where an address was opened | Nothing |
+| Word lists for six languages besides English | Scam phrases, names, ages and places in Spanish, Portuguese, French, German, Italian and Dutch | Nothing |
 | Payment apps and banks of 20 countries, by name | Whether money should go through an app or a bank of a country they never mentioned | Nothing |
 | Check digits of UPS, USPS and postal parcel numbers | Whether a parcel number can be real | Nothing |
 | Tesseract, ZBar | Watermarks, @usernames, links and QR codes in pictures, and chats from screenshots | Nothing |
@@ -247,6 +249,7 @@ of the UK, Australia and IOSCO, and where to report.
 | YouMail, Nomorobo, Unknown Phone, Who Called | Turn away programs, or no answer about the number itself |
 | UK doctors and solicitors, Australian health workers, US futures brokers (NFA) | Only a form for people, or refuse programs |
 | Warning list of the Philippines' SEC, dataset of Cameroonian scam reports (Stop Arnaque 237) | No site addresses, or numbers replaced by codes |
+| TweetFeed, scam sites named on X | 671 that no other list has, many of them pages on shared hosts |
 | Neural Scam Artist's 58,000 scam emails | Couldn't be tried yet, they are on Google Drive |
 | Warning lists of Luxembourg, Sweden, Norway and Italy | No addresses in them, gone, or only a search box. The EU's list has most of them |
 | Pages of scam sites as urlscan.io saved them | Only with an account now. The screenshots are open |

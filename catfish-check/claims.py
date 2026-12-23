@@ -44,12 +44,13 @@ def offset_of(zone, on=None):
         return None
 
 
-def small_clues(places, home):
+def small_clues(places, home, named=()):
     """{country: its clues} for a country that at least three different kinds of weak clues point to, like the money they count in, a bank account and a phone number. Each has an
-    innocent explanation, and family there explains them all, so together they are a question and not a verdict."""
+    innocent explanation, and family there explains them all, so together they are a question and not a verdict. named holds the countries they wrote about themselves: who says that they
+    grew up in Ghana hides nothing."""
     found = {}
     for p in places:
-        if home and p.get("country") and p["country"] != home:
+        if home and p.get("country") and p["country"] != home and p["country"] not in named:
             found.setdefault(p["country"], []).append(p)
     return {c: m for c, m in found.items() if all(p.get("weak") for p in m) and len({p["kind"] for p in m if p.get("kind")}) >= 3}
 
@@ -121,7 +122,7 @@ def agreeing(seen):
 
 
 def said_ages(chat):
-    return [n for t in (chat or {}).get("told") or [] if isinstance(t, dict) and t.get("label") == "Age" for q in t.get("quotes") or [] for n in map(int, clues.AGE.findall(str(q.get("text")))) if 18 <= n <= 90]
+    return [n for t in (chat or {}).get("told") or [] if isinstance(t, dict) and t.get("label") == "Age" for q in t.get("quotes") or [] for n in clues.ages(str(q.get("text"))) if 18 <= n <= 90]
 
 
 def passport_age(mrz):
@@ -180,7 +181,7 @@ def build(case, enrich, chat, phone, email, images, identity, linked, names, pla
     name = case.get("name") or ""
     fits, other, note = sort_out([n for n in names if not n.get("weak")], lambda n: names_match(n["name"], name) if name else None, lambda n: n["name"])
     close = [f"{n['name']}, {HOW[how]}: {n['source']}" for n in names if name and counts(n) and not n.get("weak") for verdict, how in [name_relation(n["name"], name)] if verdict is None and how in ("typo", "family", "short?")]
-    hints = [f"{n['name']}: {n['source'][0].lower() + n['source'][1:]}. Only a hint" for n in names if name and n.get("weak") and counts(n) and names_match(n["name"], name) is False]
+    hints = [f"{n['name']}: {n['source'] if n['source'][1:2].isupper() or n['source'].startswith(('WhatsApp', 'Gravatar')) else n['source'][0].lower() + n['source'][1:]}. Only a hint" for n in names if name and n.get("weak") and counts(n) and names_match(n["name"], name) is False]
     merged = {}
     for shown, members in other.items():   # "Peter L." and "Peter Lindqvist" are one name
         key = next((k for k in merged if names_match(shown, k) is True or names_match(k, shown) is True), shown)
@@ -219,7 +220,7 @@ def build(case, enrich, chat, phone, email, images, identity, linked, names, pla
         weather = (e.get("weather") or {}).get("rows") or [] if isinstance(e.get("weather"), dict) else []
         good, wrong = [r for r in weather if r.get("fits")], [r for r in weather if not r.get("fits")]
         doubt = len(wrong) >= 2 and len(wrong) * 3 > len(weather)   # one odd remark among many is a figure of speech
-        strong, small = [m for m in other.values() if len(independent([x for x in m if not x.get("weak")])) >= 2], {country_name(c) for c in small_clues(places, home)}
+        strong, small = [m for m in other.values() if len(independent([x for x in m if not x.get("weak")])) >= 2], {country_name(c) for c in small_clues(places, home, (chat or {}).get("lands") or ())}
         add("Where they live", case.get("location"), ([f"{own}: {', '.join(independent(solid))}"] if solid else []) + ([f"What they wrote about the weather, the sun or holidays, {plural(len(good), 'time')}"] if good else []),
             [(f"{country}: {', '.join(independent(m))}", keys([x for x in m if not x.get("weak")])) for country, m in other.items() if any(not x.get("weak") for x in m)] + [(f"{country}: {', '.join(independent(m))}. Small clues, but of different kinds", {"small clues"}) for country, m in other.items() if country in small] + ([f"What they wrote about the weather, the sun or holidays, {plural(len(wrong), 'time')}"] if doubt else []),
             [f"{country}: {', '.join(independent(m))}. Weak on its own" for country, m in other.items() if all(x.get("weak") for x in m) and country not in small] + ([f"What they wrote about the weather, the sun or holidays didn't fit {plural(len(wrong), 'time')}"] if wrong and not doubt else []) + [note], serious=bool(strong),

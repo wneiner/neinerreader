@@ -90,6 +90,8 @@ _SHORT = (   # the name on papers first
     "giuseppe beppe", "luigi gigi", "johannes hannes", "friedrich fritz", "heinrich heinz", "wilhelm willi", "nikolaos nick nikos", "ioannis yannis yiannis giannis john", "georgios george giorgos yorgos", "konstantinos kostas costas", "dimitrios dimitris jimmy", "eleni lena helen",
     "dmitry dima dmitri dmytro", "mikhail misha mykhailo", "vladimir vova volodya vlad volodymyr", "nikolai kolya nikolay", "ivan vanya", "ekaterina katya katia yekaterina kateryna", "anastasia nastya", "natalia natasha nataliya", "tatiana tanya", "maria masha", "daria dasha", "svetlana sveta", "yuri yura", "evgeny zhenya evgenia yevgeny",
     "wojciech wojtek", "katarzyna kasia", "malgorzata gosia", "tomasz tomek", "krzysztof krzys krzysiek", "agnieszka aga", "olusegun segun", "oluwaseun seun", "babatunde tunde", "oluwadamilola dami damilola", "chidiebere chidi", "chinedu nedu", "mohammed mo", "rajesh raj", "siddharth sid", "harpreet harry")
+_SHORT = (*_SHORT, "jose joey ze zeca chepe", "jose maria chema", "maria jose majo", "jesus chuy chucho", "eduarda duda", "filippo pippo", "giovanni gianni nanni", "josef sepp jupp", "ulrich uli", "jakub kuba", "anna ania anya anka anushka", "jiri jirka", "laszlo laci", "guillermo memo", "mohamed mido",
+          "ibrahim ibo", "beatrix beatrice trixie bea", "margaret peg", "august augustus gus", "alexandra lexi", "maria mia", "moshe moishe", "yitzhak itzik", "abraham avraham avi", "yosef yossi", "fernanda fernando fer nando", "johannes hans hansi", "ikechukwu ik", "sridevi sree devi")
 NICKNAMES = [set(g.split()) for g in _SHORT]
 _SPELLINGS = (   # one name, written in different ways. Names that only sound foreign to each other, like Juan and John, aren't here: they can be two people
     "john jon", "sean shawn shaun", "stephen steven stefan", "brian bryan bryon", "alan allan allen", "aaron aron arron", "anne ann", "katherine catherine kathryn katharine kathrin cathryn", "lewis louis luis", "lawrence laurence",
@@ -268,6 +270,11 @@ def _relation(found, claimed):
             return True, "spelling" if best == 2 else "same" if len(wf) == len(wc) else "part"
         if _nickname(wf[0], wc[0]):   # "Mike" and Michael Brown
             return True, "short"
+        one, many = (wf[0], wc) if len(wf) == 1 else (wc[0], wf)
+        if len(many) > 1 and any(_same_word(one, "".join(many[i:j]), 6) >= 2 for i in range(len(many)) for j in range(i + 2, len(many) + 1)):   # Yejin, Ye-jin Park
+            return True, "part"
+        if len(one) in (2, 3) and "".join(w[0] for w in many).startswith(one) or len(one) >= 4 and any(len(w) > len(one) and w.endswith(one) for w in many):   # JP Dupont, Femi for Oluwafemi
+            return None, "short?"
         if best == 1:
             return None, "typo"
         close = len(wf[0]) >= 3 and len(wc[0]) >= 3 and wf[0][:3] == wc[0][:3] and abs(len(wf[0]) - len(wc[0])) > 1   # Thibs may be short for Thibault
@@ -302,6 +309,10 @@ def _relation(found, claimed):
         if not first_a or not first_b:
             return True, "part"
         return (True, "short") if _nickname(first_a, first_b) or initials(wf, wc) or initials(wc, wf) else (None, "typo") if typo else (None, "family")
+    if len(wf) == len(wc) == 2 and any(_same_word(a, "".join(w), 6) >= 2 for a in wf for w in (wc,)) or any(_same_word("".join(x), b, 6) >= 2 for x, y in ((wf, wc), (wc, wf)) if len(x) == 2 for b in y):   # Raj Kumar, Rajkumar Singh
+        return True, "part"
+    if wf[-1] == wc[0] and wc[0] in FAMILY_FIRST or wf[0] == wc[-1] and wf[0] in FAMILY_FIRST:   # Kevin Li and Li Xiaoming
+        return None, "family"
     first = bool(sure) or _nickname(wf[0], wc[0])
     if first and typo or min(len("".join(wf)), len("".join(wc))) >= 9 and one_letter_off("".join(_words(found)), "".join(_words(claimed))):
         return None, "typo"
@@ -313,6 +324,9 @@ def only_surname_differs(found, claimed):
     return name_relation(found, claimed) == (False, "surname")
 
 
+# Family names that stand in front of the first name where they come from.
+FAMILY_FIRST = set("""li wang zhang liu chen yang huang zhao wu zhou xu sun ma zhu hu guo he lin gao luo zheng liang xie tang deng cheung chan wong lau ng kim lee park choi jung jeong kang cho yoon jang lim han shin seo kwon hwang ahn song yoo
+    nguyen tran le pham hoang phan vu vo dang bui do ho ngo duong ly truong nagy kovacs toth szabo horvath""".split())
 PARTICLES = {"de", "la", "las", "los", "del", "della", "di", "da", "dos", "das", "van", "von", "der", "den", "ter", "le", "el", "al", "bin", "ibn", "st", "san", "o"}
 
 

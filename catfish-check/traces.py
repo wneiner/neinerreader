@@ -14,12 +14,11 @@ import urllib.request
 import zipfile
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
 
 import clues
 import scamlist
 from chat import fmt_offset, infer_offset
-from common import MAJOR_SITES, SHARED_SITES, clean_person_name, country_name, country_of, fold, host_of, names_match, plural, the_country, us_state, US_STATE_NAMES
+from common import MAJOR_SITES, SHARED_SITES, SHORTENERS, country_name, country_of, fold, host_of, names_match, plural, the_country, us_state, US_STATE_NAMES
 from sources import day, e164, got, kept, meta, place_name, plain
 
 E = None   # enrich.py puts itself here
@@ -579,6 +578,7 @@ OFFICIAL = (("CERT Polska, Poland's national computer security team", "official-
             ("Taiwan's police, as a scam site they had blocked", "official-taiwan-blocked.txt", "https://opdadm.moi.gov.tw/api/v1/no-auth/resource/api/dataset/29E8E643-88ED-4952-B21E-BD42A3B7108C/resource/B2C9BCB7-D254-4D91-B169-908B706A9CD2/download"),
             ("Russia's central bank, as a pyramid scheme or a firm without a licence", "official-russia.txt", "https://www.cbr.ru/inside/warning-list/black-list-json"),
             ("Lithuania's central bank, as an illegal financial service", "official-lithuania.txt", "https://data.opensanctions.org/datasets/latest/lt_illegal_websites/entities.ftm.json"),
+            ("Turkey's cyber security agency", "official-turkey.txt", "https://raw.githubusercontent.com/elliotwutingfeng/USOM-Blocklists/main/urls.txt"),   # through a copy made every day
             ("Hong Kong's bank regulator (HKMA), as a fake bank site", "official-hkma.txt", "https://api.hkma.gov.hk/public/bank-svf-info/fraudulent-bank-scams?lang=en&pagesize=1000"))
 FDIC = "https://api.fdic.gov/banks/institutions?filters=ACTIVE:1&fields=NAME,WEBADDR&limit=10000&format=json"
 
@@ -614,7 +614,7 @@ def official_lists(targets):
             rows = [x.get("website_s") for x in (d.get("response") or {}).get("docs") or []] + [x.get("fraud_website_address") for x in (d.get("result") or {}).get("records") or []]
             found = {h for x in rows for h in hosts_in(x)} - MAJOR_SITES - SHARED_SITES
         else:
-            found = {x.strip().lower() for x in text.splitlines() if re.fullmatch(r"[\w-]+(\.[\w-]+)+", x.strip())}
+            found = {x.strip().lower().removeprefix("www.") for x in text.splitlines() if re.fullmatch(r"[\w-]+(\.[\w-]+)+", x.strip())} - MAJOR_SITES - SHARED_SITES - SHORTENERS
         if len(found) < 80:
             raise RuntimeError("the list has a new layout, so it wasn't used")
         return "\n" + "\n".join(sorted(found)) + "\n"
@@ -1387,18 +1387,3 @@ def rhythm(p):
         return
     p["clock"] = infer_offset(half)
     p["facts"].append(E.fact("Hours suggest a clock around", f"{fmt_offset(p['clock'])}, give or take 2 hours ({len(times)} posts)"))
-
-
-def clock_gap(p, home):
-    """How many hours an account's clock is from the place they say they live, or None."""
-    if p.get("clock") is None or not home:
-        return None
-    try:
-        there = datetime.now(ZoneInfo(home)).utcoffset().total_seconds() / 3600
-    except (ValueError, KeyError, OSError):
-        return None
-    return abs((p["clock"] - there + 12) % 24 - 12)
-
-
-def person_name(case):
-    return clean_person_name(case.get("name", ""))

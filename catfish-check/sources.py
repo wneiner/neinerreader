@@ -788,7 +788,7 @@ SCAM_LISTS = (   # run by volunteers. Each has mistakes, so one alone is a cauti
     ("MetaMask", "MetaMask/eth-phishing-detect/main/src/config.json"), ("ScamSniffer", "scamsniffer/scam-database/main/blacklist/domains.json"),
     ("PhishDestroy", "phishdestroy/destroylist/main/list.txt"), ("Jarelllama", "jarelllama/Scam-Blocklist/main/lists/wildcard_domains/scams.txt"),
     ("Global Anti-Scam Org", "elliotwutingfeng/GlobalAntiScamOrg-blocklist/main/global-anti-scam-org-scam-urls.txt"), ("DurableNapkin", "durablenapkin/scamblocklist/master/hosts.txt"),
-    ("Crypto Scam Feed", "spmedia/Crypto-Scam-and-Crypto-Phishing-Threat-Intel-Feed/main/detected_urls.txt"), ("Spam404", "Spam404/lists/master/main-blacklist.txt"),
+    ("Crypto Scam Feed", "spmedia/Crypto-Scam-and-Crypto-Phishing-Threat-Intel-Feed/main/detected_urls.txt"), ("Spam404", "Spam404/lists/master/main-blacklist.txt"), ("Chống Lừa Đảo, Vietnam's anti-scam project", "elliotwutingfeng/ChongLuaDao-Phishing-Blocklist/main/urls.txt"),
     ("OpenPhish", "openphish/public_feed/refs/heads/main/feed.txt"), ("Watchlist Internet, Austria's list of fake shops", "nice42q/watchlist-internet/main/blocklist-domains.txt"), ("Polkadot", "polkadot-js/phishing/master/all.json"), ("CryptoScamDB", "CryptoScamDB/blacklist/master/data/urls.yaml"))
 OFAC = "0xB10C/ofac-sanctioned-digital-currency-addresses/lists/sanctioned_addresses_"
 OTHER_LISTS = {"throwaway-numbers.json": "iP1SMS/disposable-phone-numbers/master/number-list.json", "wallets-scamsniffer.json": "scamsniffer/scam-database/main/blacklist/address.json",

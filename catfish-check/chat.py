@@ -26,7 +26,8 @@ from urllib.parse import quote_plus
 
 import aliases
 import clues
-from common import COUNTRY, fold, home_zone, load_case, name_tokens, true_iban, write_atomic
+import tongues
+from common import COUNTRY, fold, home_zone, load_case, name_relation, name_tokens, true_iban, write_atomic
 
 try:
     from zoneinfo import ZoneInfo
@@ -44,13 +45,18 @@ MONEY = r"(?<!\w)(money|cash|funds|[$€£]\s?\d|\d[\d,.]*\s?(usd|dollars?|euros
 # (key, level, label, regex). Matched against the other person's messages only.
 PATTERNS = [
     ("money", "bad", "Asks for money or payment details",
-     rf"(?<!i will )(?<!i can )(?<!i could )(?<!i would )(?<!i'll )(?<!i ll )(?<!never )(?<!n't )(?<!not )\b(lend|loan)\b(?! (?:your|his|her|their|him|them|any(?:one|body)|some(?:one|body)|people)\b).{{0,40}}{MONEY}|(?<!never )(?<!n't )(?<!not )\b(send|wire|transfer|borrow)\b.{{0,40}}{MONEY}"
-     rf"|\b(help|assist) me (out )?with\b.{{0,25}}{MONEY}|\bi need\b (you to |only |just |about |like |up ?to )?([$€£]\s?\d|\d[\d,.]*\s?(usd|dollars?|euros?|pounds))[\d,.]*(?! more to)"
-     r"|western union|money ?gram|\bbank (details|account number)\b|\brouting number\b|\bsort code\b|\biban\b"
+     rf"(?<!i will )(?<!i can )(?<!i could )(?<!i would )(?<!i'll )(?<!i ll )(?<!never )(?<!n't )(?<!not )(?<!car )(?<!student )(?<!home )(?<!house )(?<!bank )(?<!my )(?<!the )\b(lend|loan)\b(?! (?:your|his|her|their|him|them|any(?:one|body)|some(?:one|body)|people)\b).{{0,40}}{MONEY}|(?<!never )(?<!n't )(?<!not )(?<!\bi )(?<!\bi always )(?<!\bi still )(?<!\bi usually )(?<!used to )\b(send|wire|transfer)\b.{{0,40}}{MONEY}|(?<!never )(?<!n't )(?<!not )\bborrow\b.{{0,40}}{MONEY}"
+     rf"|\b(help|assist) me (out )?with\b.{{0,25}}{MONEY}|\bi need\b (you to |only |just |about |like |up ?to )?([$€£]\s?\d|\d[\d,.]*\s?(usd|dollars?|euros?|pounds)\b)[\d,.]*(?! more to)"
+     rf"|\b(?:please|pls|can you|could you|would you|will you)\b.{{0,15}}\b(?:lend|loan)\b(?! (?:your|their)\b).{{0,40}}{MONEY}|\blend(?:ing)? me\b.{{0,30}}{MONEY}|\byou never (?:send|give|gave|sent) me\b.{{0,15}}{MONEY}|\b(?:cash ?app|venmo|zelle|pay ?pal|wire) me\b.{{0,15}}\d{{2,}}|\bput (?:some |the )?money (?:on|in|into) (?:my|this|the|his|her)\b"
+     rf"|\b(?:lend|loan) your (?:man|husband|wife|king|queen|love|baby|boyfriend|girlfriend|darling)\b.{{0,30}}{MONEY}|\bspot me\b.{{0,15}}\d{{2,}}|\b(?:have(?:n'?t| not)|did(?:n'?t| not)|why) you (?:sent|send|not sent)\b.{{0,15}}{MONEY}|\byou (?:have(?:n'?t| not)|did(?:n'?t| not)) (?:yet )?(?:sent|send)\b.{{0,15}}{MONEY}"
+     r"|\b(?:put|load|deposit|add)\b.{0,6}[$€£]?\d{2,}\S*.{0,12}\b(?:on|to|in|into|onto) (?:my|this|the|his|her) (?:card|account)\b|\b(?:load|top ?up|recharge|fund) (?:my|this|the|his|her) (?:card|account|phone|line)\b|\b(?:send|transfer|deposit|wire)\b (?:it |the money )?(?:in|on)?to my card\b"
+     r"|\bsend (?:me |him |her )?\d{2,5}\b(?=\s*(?:to\b|now|today|first|please|pls|instead|[.,!?]|$))"
+     r"|(?<!never )(?<!n't )(?<!not )(?<!\bi )(?<!\bwe )(?<!\bi'll )(?<!\bi can )(?<!\bi will )\b(?:send|pay|transfer|deposit|wire|put)\b (?:it |that |them |the rest |the balance |the money |everything )?(?:(?:in|on)? ?to|on|in) (?:my|her|his|this|the|our)\b.{0,25}\b(?:account|pay ?pal|cash ?app|zelle|venmo|wallet|(?:debit|credit|bank|prepaid|visa|gift) card|card(?= ?(?:number|no\b|\d)))\b(?! (?:manager|executive|team|department))"
+     r"|western union|money ?gram|\bbank (details|account number)\b|\brouting number\b|\bsort code\b|(?-i:\bIBAN\b)|\b(?:my|your|the|an|his|her|this) iban\b|\biban (?:number|is|code)\b|\biban\W{0,3}[a-z]{2}\d{2}"
      r"|\b(buy|get|send|purchase)\b.{0,15}\b(me|us)\b.{0,15}\b(gift ?cards?|itunes cards?|steam cards?|google play cards?|razer gold|apple cards?)\b"
      r"|\bgift ?cards?\b.{0,40}\b(code|today|now|urgent|send|fee|bill)\b|\b(send|pay|buy)\b.{0,30}\b(by|with|in|via) gift ?cards?\b|\b(scratch|code on the back).{0,30}\bcard\b|\bwallet address\b|\b(send|deposit|transfer)\b.{0,20}\b(btc|bitcoin|usdt|usdc|eth|crypto)\b"
-     r"|\b(clearance|customs|release|processing|activation|transfer|delivery|legal|lawyer'?s?) fees?\b"
-     r"|\b(help|assist|borrow|lend|loan) (me|us)\b.{0,12}\b\d{2,}\b|\bi (really |badly |urgently )?need (some |the |your )?money (from you|urgently|now|today|please|by (tomorrow|tonight|monday|friday)|(for|to pay) (my|the) (rent|flight|ticket|hospital|surgery|visa|bills?|phone|data|food|fees?|customs))\b(?! too\b)|\bplease\b(?!.{0,25}\b(don'?t|do not|never|no)\b).{0,20}\bneed (some )?money\b|\bqr code to pay\b"
+     r"|\b(clearance|customs|release|processing|activation|transfer|delivery|legal|lawyer'?s?) fees?\b(?! (?:was|were|is free|are free|is included|waived))"
+     r"|\b(help|assist|borrow|lend|loan) (me|us)\b.{0,12}\b\d{2,}\b|\bi (really |badly |urgently )?need (some |the |your )?money (from you|urgently|now|today|please|by (tomorrow|tonight|monday|friday)|(for|to pay) (my|the) (rent|flight|ticket|hospital|surgery|visa|bills?|phone|data|food|fees?|customs))\b(?! too\b)|\bplease\b(?!.{0,25}\b(don'?t (?:send|give|ask|think|say|need|want)|do not|never|no)\b).{0,50}\bneed (some )?money\b|\bqr code to pay\b"
      r"|\b(receive|collect|deposit|cash) (some |the )?(money|funds|a che(ck|que)|payment)\b.{0,25}\b(for me|on my behalf|in your account)\b"
      r"|\bopen (a|an) (bank )?account (for me|in your name)\b"),
     ("codes", "bad", "Asks for a login or verification code",
@@ -95,9 +101,31 @@ NEEDY = re.compile(r"\b(please|need|urgent\w*|emergency|help|borrow|lend|loan|vi
 AMOUNT = re.compile(r"[$€£]\s?(\d[\d,]*)|(\d[\d,]*)(?:\.\d+)?\s?(?:usd|dollars?|euros?|pounds|bucks)", re.I)
 
 
+# What makes the same words harmless: "you don't have to send me money", "I have to send money to my family", "my boss put the money in my account".
+REFUSED = re.compile(r"\b(?:don'?t (?:have|need|want|ever)|do not (?:have|need|want)|didn'?t|wouldn'?t|(?:would|will) (?:never|not)|won'?t(?! you)|not (?:going to|gonna|here to) ask|never (?:ask|want|need|take|accept)\w*|not asking|no need|swear i)\b[^,.;!?]*$", re.I)
+MY_OWN = re.compile(r"\b(?:i|we)(?:'m| am|'ve)? (?:have|had|need|got|get|used|always|still|usually|must|should|sometimes|also|just|going|gotta)(?: to| \w+){0,2} ?$|^\W*(?:gotta|just|have to|had to)(?: \w+){0,2} ?$|\b(?:i|we) $|\bmy (?:boss|company|work|employer|job|client|customers?|bank|dad|mom|mum|parents) (?:\w+ )?$", re.I)
+THEY_ASK = re.compile(r"\b(?:my (?:mom|mum|mother|dad|father|parents|brother|sister|son|daughter|kids?|ex|grand\w+|cousin|friends?|niece|nephew)|he|she|they|a scammer|some(?:one|body)|mom|dad) (?:\w+ ){0,2}?(?:asks?|asked|asking|wants?|wanted|told|texted|begged|tried|used|would|sent|gave)\b(?!.*\byou\b)", re.I)
+MY_STORY = re.compile(r"\bwork(?:ed|s|ing)? (?:at|for)\s*$|\bwhat(?: is| are)?\s*(?:an?\s*)?$|\b(?:got|get|took|have|had|paid)(?: off)? (?:a|the|my) (?:\w+ )?$|\bi (?:had to|just|already)? ?(?:pay|paid)\b[^,]*$|\bmy mortgage\s*$", re.I)
+AFTERWARDS = re.compile(r"^\W*(?:got|were|was) (?:stolen|hacked|leaked)|^\w*\s*(?:worth of|of new|for the parking)|^\s*(?:are|is) (?:killing|insane|crazy|high|ridiculous)", re.I)
+TO_FAMILY = re.compile(r"\b(?:(?:to|for) )?my (?:family|mom|mum|mother|dad|father|parents|brother|sister|son|daughter|kids|children|ex|grand\w+|cousin|friends?|landlord|niece|nephew|account)\b|\bhome\b|\bfor the (?:house|rent|mortgage|car)\b", re.I)
+
+
+def harmless(text, hit):
+    """Whether the words in front say that nobody is asked for money."""
+    before = re.split(r"[.!?;\n]|\bbut\b", text[max(0, hit.start() - 90):hit.start()])[-1]
+    if re.search(r"\byou never\s*$", before, re.I):
+        return False
+    if re.search(r"\b(?:please|pls|can you|could you|will you|would you)\b", before, re.I) and not REFUSED.search(before):
+        return False
+    return bool(REFUSED.search(before) or THEY_ASK.search(before) or MY_STORY.search(before) or AFTERWARDS.search(text[hit.end():hit.end() + 40]) or MY_OWN.search(before) and TO_FAMILY.search(text[hit.start():hit.end() + 40]))
+
+
 def splitting_costs(text):
     amounts = [int((a or b).replace(",", "") or 0) for a, b in AMOUNT.findall(text)]
-    return bool(amounts) and max(amounts) <= 60 and bool(SHARED.search(text)) and not NEEDY.search(text)
+    if not amounts:   # "300 pesos" and the like, which the rule for amounts doesn't know
+        return False
+    plain = tongues.bare(text)
+    return max(amounts) <= 60 and bool(SHARED.search(text) or tongues.SHARED.search(plain)) and not (NEEDY.search(text) or tongues.NEEDY.search(plain))
 
 
 # Things written in the chat that the other checks can use.
@@ -320,7 +348,7 @@ def pick_them(messages, case):
         if len(others) == 1:
             return others[0], "everyone except you"
     claimed = name_tokens(case.get("name"))
-    hits = [s for s in senders if claimed & name_tokens(s)]
+    hits = [s for s in senders if claimed & name_tokens(s)] or [s for s in senders if case.get("name") and name_relation(s, case["name"]) in ((True, "spelling"), (True, "same"))]   # Shaun, when the name they gave is Sean O'Brien. Dan for Daniel can be you
     if len(hits) == 1 and len(senders) == 2:
         return hits[0], "matches the name they gave"
     return None, "We can't tell which person in this chat is them."
@@ -396,6 +424,7 @@ def analyse(messages, case, phone_tz=""):
     my_tz = zone(case.get("my_timezone")) or system_zone()[0]
     home = zone(case.get("their_timezone")) or zone(home_zone(case.get("location", "")))
     extra, out["told"], out["weather"] = clues.read_chat(messages, them, case, home, my_tz, stamp)
+    out["lands"] = clues.lands(theirs)
     out["clock_said"] = [{"offset": off, "text": text, "day": day} for off, _, text, day, _ in clues.clock_statements(theirs, home, my_tz)][:20]
     out["sky"] = clues.the_sky(theirs, my_tz)
     out["called"] = aliases.self_names(theirs, stamp)
@@ -461,17 +490,28 @@ def read_hours(theirs, case, phone_tz, out):
 
 
 def read_words(theirs, start, out):
+    # --- which language, because the word lists only know some
+    spoken = tongues.of_chat(m["text"] for _, m in theirs)
+    extra = [code for code, _ in spoken if code in tongues.WORDS]
+    main = spoken[0][0] if spoken else ""
+    if main and main != "en":
+        name, reads = tongues.NAMES[main], main in tongues.WORDS
+        out["language"] = {"code": main, "name": name, "read": reads}
+        out["signals"].append({"level": "info", "tag": "language", "text": f"They write in {name}. " + ("The scam phrases are looked for in that language too, but the finer checks, such as known letters, copied quotes, the weather and what they said about themselves, mostly read English" if reads else
+                               f"The word checks only know {', '.join(tongues.READS[:-1])} and {tongues.READS[-1]}, so nothing in their messages was looked at for scam phrases. Times, links, numbers and accounts in them were")})
+
     # --- keyword matches
     for key, level, label, rx in PATTERNS:
         cre = re.compile(rx, re.I)
-        hits = [(i, m) for i, m in theirs if cre.search(m["text"])]
+        look = lambda text: cre.search(text) or (tongues.find(key, extra, text) if extra else None)   # noqa: B023, E731
+        hits = [(i, m) for i, m in theirs if look(m["text"])]
         if key == "money":
-            hits = [(i, m) for i, m in hits if not splitting_costs(m["text"])]
+            hits = [(i, m) for i, m in hits if not splitting_costs(m["text"]) and not harmless(m["text"], look(m["text"]))]
         if not hits:
             continue
         ex = []
         for i, m in hits[:3]:
-            mt = cre.search(m["text"])
+            mt = look(m["text"])
             lo = max(0, mt.start() - 70)
             snippet = ("…" if lo else "") + m["text"][lo:mt.end() + 90].replace("\n", " ") + ("…" if mt.end() + 90 < len(m["text"]) else "")
             ex.append({"at": stamp(m), "text": snippet, "n": i + 1})

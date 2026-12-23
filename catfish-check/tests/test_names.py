@@ -111,6 +111,13 @@ class SmallClues(unittest.TestCase):
         self.assertEqual(self.look([self.MONEY, self.PAY], ["+234 803 123 4567"], case={"name": "Ade", "location": "Lagos, Nigeria"})[0], [])
         self.assertEqual(self.look([self.MONEY, self.PAY], ["+234 803 123 4567"], case={"name": "Ade"})[0], [])
 
+    def test_who_says_where_they_are_from_hides_nothing(self):
+        rows = [("Anna", "Hi"), ("Kwame", "I grew up in Accra and moved here in 2015"), ("Kwame", "My sister pays 2000 cedis a month for rent"), ("Anna", "wow"), ("Kwame", "cheap, 1500 cedis is normal. She uses my Telecel Cash account"), ("Kwame", "call her on +233 24 123 4567")]
+        case = dict(self.HOME, name="Kwame Mensah", chat_them="Kwame")
+        out, _ = chat.analyse([{"at": datetime(2026, 12, 1, 10, i), "sender": s, "text": t} for i, (s, t) in enumerate(rows)], case)
+        self.assertEqual(out["lands"], ["GH"])
+        self.assertEqual([c for c in dashboard.cross_checks(case, {}, out, None, []) if "small clue" in c["text"]], [])
+
     def test_from_the_chat_itself(self):
         rows = [("Anna", "Hi"), ("Mark", "I need just 50,000 naira for the hospital"), ("Anna", "what?"), ("Mark", "that is not much, 20000 naira is for the drugs"), ("Mark", "please send it to my opay account, call +234 803 123 4567")]
         out, _ = chat.analyse([{"at": datetime(2026, 12, 1, 10, i), "sender": s, "text": t} for i, (s, t) in enumerate(rows)], dict(self.HOME, chat_name="Mark"))
@@ -153,8 +160,28 @@ class SomebodyElse(unittest.TestCase):
         two = dashboard.cross_checks({"name": "Anna Berg", "email": "anna.kowalski@mail.example", "usernames": ["anna_kowalski"]}, kowalski, None, None, [])
         self.assertTrue(any(c["level"] == "warn" and c["text"].startswith("2 separate sources") for c in two))
 
+    def test_short_names_of_honest_people(self):
+        for a, b in (("Yejin", "Ye-jin Park"), ("Minjun", "Kim Min-jun"), ("Femi", "Oluwafemi Ade"), ("JP", "Jean-Pierre Dupont"), ("AJ", "Andrew James Miller"), ("Raj Kumar", "Rajkumar Singh"), ("Kevin Li", "Li Xiaoming"), ("Gianni", "Giovanni Rossi"), ("Mia", "Maria Webb")):
+            self.assertIsNot(common.name_relation(a, b)[0], False, (a, b))
+        self.assertIs(common.name_relation("Kevin", "Mark Webb")[0], False)
+
+    def test_more_ways_to_give_a_name(self):
+        for text, name in (("I'm Dr. Kevin Brown.", "Kevin Brown"), ("My name is Sgt. Kevin Brown", "Kevin Brown"), ("My name is Frank Miller", "Frank Miller"), ("My name is Grace Johnson", "Grace Johnson"), ("The name is Kevin", "Kevin"), ("I go by Kevin", "Kevin"), ("It's Kevin from Tinder", "Kevin"), ("Kevin here", "Kevin"),
+                           ("Hi, I'm Kevin and I live in Ohio", "Kevin"), ("I'm Kevin 😊", "Kevin"), ("Love, Kevin", "Kevin")):
+            self.assertEqual([n["name"] for n in self.called(text)[0]], [name], text)
+        for text in ("At Starbucks my name is Bob", "He goes I'm Steve.", "I'm Homer Simpson."):
+            self.assertEqual(self.called(text)[1], [], text)
+
+    def test_what_programs_put_around_a_sender(self):
+        for shown, name in (("Mark via LinkedIn", "Mark"), ("Mark's iPhone", "Mark"), ("Mark (work)", "Mark"), ("No Reply", ""), ("Outlook User", ""), ("Mark Webb via DocuSign", "Mark Webb"), ("Mark Webb", "Mark Webb")):
+            self.assertEqual(aliases.sender(shown), name)
+
+    def test_nothing_to_compare_with(self):
+        e = {"headers": {"name": "Kevin Brown"}, "whatsapp": [{"number": "+1", "name": "Kevin Brown", "main": True, "official": False}]}
+        self.assertEqual([c["level"] for c in dashboard.cross_checks({}, e, None, None, []) if c["tag"] == "name"], ["info"])
+
     def test_small_changes_of_a_shown_name(self):
-        for a, b in (("Mark | she/her", "Mark"), ("Mark Webb", "Webbie"), ("Mark Webb", "Spooky Mark"), ("Anna Kowalski", "Anna Berg"), ("Mark Webb", "Mark Webb (on holiday)")):
+        for a, b in (("Mark | she/her", "Mark"), ("Mark Webb", "Webbie"), ("Mark Webb", "Spooky Mark"), ("Anna Kowalski", "Anna Berg"), ("Mark Webb", "Mark Webb (on holiday)"), ("Mark Webb", "Happy New Year"), ("Mark Webb", "On vacation"), ("Mark Webb", "Merry Christmas")):
             self.assertFalse(aliases.another(a, b), (a, b))
         self.assertTrue(aliases.another("Mark Webb", "David Cole"))
         self.assertEqual(aliases.renamed("Bluesky", "markwebb.dev", [("www.markwebb.com", ""), ("markwebb.com", ""), ("markw", "")], "")[0], "info")
@@ -352,6 +379,15 @@ class NewPlaces(unittest.TestCase):
             on, _ = traces.official_lists(["funnull-3.example", "tw-fake-3.example", "tw-blocked-3.example", "ru-also-3.example", "fine.example"])
         self.assertEqual([v[0].split(",")[0].split(" (")[0] if v else "" for v in on.values()], ["the FBI", "Taiwan's police", "Taiwan's police", "Russia's central bank", ""])
 
+    def test_the_turkish_list_is_only_a_caution(self):
+        with mock_net({"list:USOM-Blocklists": "\n".join(f"turkish-{i}.example" for i in range(200)), "list:ChongLuaDao": "\n".join(f"viet-{i}.example" for i in range(200)), "https://tranco-list.eu/": page({"ranks": []})}):
+            on, _ = traces.official_lists(["turkish-7.example"])
+            volunteers, _ = sources.scam_lists(["viet-7.example"])
+        self.assertEqual((on["turkish-7.example"], volunteers["viet-7.example"]), (["Turkey's cyber security agency"], ["Chống Lừa Đảo, Vietnam's anti-scam project"]))
+        with mock_net({"list:USOM-Blocklists": "\n".join(f"turkish-{i}.example" for i in range(200)), "https://tranco-list.eu/": page({"ranks": []})}):
+            r = enrich.link_checks({"links": ["https://turkish-7.example/x"]})[0]
+        self.assertEqual([s["level"] for s in r["signals"] if "Turkey" in s["text"]], ["warn"])
+
     def test_a_fundraiser(self):
         state = {"Fundraiser:1": {"title": "Help Ana", "createdAt": "2026-12-01T10:00:00-06:00", "organizer": {"__ref": "User:1"}, "beneficiary": None, "location": {"city": "Leeds", "countryCode": "GB"}, "currentAmount": {"amount": 1200, "currencyCode": "GBP"}}, "User:1": {"firstName": "Ana", "lastName": "Cole"}}
         html = '<script id="__NEXT_DATA__" type="application/json">' + json.dumps({"props": {"pageProps": {"__APOLLO_STATE__": state}}}) + "</script>"
@@ -405,6 +441,31 @@ class NewPlaces(unittest.TestCase):
         for same in ("DE89 3704 0044 0532 0130 00 is my iban", "call me on +1 415 555 0132", "your password is wrong", "https://x.com/a/status/4539148803430007", "the parcel 4539148803430007 is on its way", "I paid 4000 1234 5678 9010 of them"):
             self.assertEqual(clues.hide(same), same)
 
+    def test_other_secrets(self):
+        for text, left in (("My social security number is 123 45 6789 my love", "123 45"), ("send it to my amex card 3714 4963 5398 431", "4963"), ("4539 1488 0343 6467 Mark Webb 04/28 731", "731"), ("user Mark55 and password Hunter2! so you can see", "Hunter2"), ("4539148803436467 5500005555555559", "0055"),
+                           ("card=4539148803436467", "0343"), ("the pin for the card is 4821", "4821"), ("4539_1488_0343_6467", "0343"), ("the 3 digits on the back 731", "731"), ("password for my bank is Hunter2!", "Hunter2"), ("contraseña: Sol2024", "Sol2024"), ("４５３９ １４８８ ０３４３ ６４６７", "０３４３")):
+            self.assertNotIn(left, clues.hide(text), text)
+
+    def test_links_stay_whole(self):
+        for link in ("https://icloud-password-reset1.com/verify", "https://t.me/pw-gold24signals", "https://account-password-verify.com/login?id=55", "https://trade-gold24.com/login"):
+            for text in (f"open {link} now", f"password: {link}", f"the password is on {link}"):
+                self.assertIn(link, clues.hide(text), text)
+        self.assertEqual(clues.hide("https://x.example/login?user=mark&password=Test1234&ref=77"), "https://x.example/login?user=mark&password=•••&ref=77")
+        for same in ("Forgot the password - mark.webb77@gmail.com is my mail", "What is your password? - +14155550132 is mine", "my pin code is 560001", "the password is wrong", "I passed the test 2024", "REACH ME ON 00221-515-1432"):
+            self.assertEqual(clues.hide(same), same)
+
+    def test_a_card_in_a_message_of_its_own(self):
+        self.assertEqual([c["value"] for c in clues.cards(said("Here is my card number, please load $200", "4539 1488 0343 6467"), lambda m: "")], ["4539 14** **** 6467"])
+
+    def test_excuses_dont_hide_a_request(self):
+        level = lambda text: next((s["level"] for s in clues.local_services(said(text), "US")), "")   # noqa: E731
+        for text in ("If your bank don't work, send to my opay account", "I was robbed, please send 200 to my gcash number 09171234567", "Zelle don't work here, use my opay account instead", "Pls gcash 500", "gcash me 50 dollars please", "I will send you my opay account", "Western union refused, use MTN mobile money"):
+            self.assertEqual(level(text), "warn", text)
+        for text in ("I use GCash when I visit my family in Cebu", "I have a Paytm account from my time in Bangalore", "My Capitec account is still open"):
+            self.assertEqual(level(text), "info", text)
+        for text in ("My cousin in Manila got a new GCash account and loves it", "Do you use GCash?", "You can use GCash in the Philippines now", "I still have my Capitec card lol", "I also have an Oxxo near my house in Tijuana", "In Thailand you just pay with promptpay, it's great"):
+            self.assertEqual(level(text), "", text)
+
     def test_letters_reach_the_report(self):
         rows = [("Anna", "Hi"), ("Mark", "Hello dear"), ("Anna", "How are you?"), ("Mark", "Though you may wonder why I am so soon revealing myself to you without knowing you, well, I will say that my mind convinced me that you are the true person"), ("Anna", "ok")]
         out, _ = chat.analyse([{"at": datetime(2026, 12, 1, 10, i), "sender": s, "text": t} for i, (s, t) in enumerate(rows)], {"name": "Mark Webb", "chat_name": "Mark"})
@@ -413,7 +474,7 @@ class NewPlaces(unittest.TestCase):
     def test_shops_are_no_people(self):
         for shop in ("Lily Boutique", "Victoria Flowers", "Austin Plumbing", "Jordan Bakery", "Sofia Events", "Madison Rentals", "Denver Roofing", "Paris Nails", "Mercedes Benz", "Charlotte Taxi", "Google Calendar", "Riverside Dental", "Booking Confirmation", "Dad", "Cole Family", "The Coles"):
             self.assertTrue(aliases.no_person(shop) or not aliases.person(shop), shop)
-        for name in ("Mark Webb", "Tom Baker", "Sam Hill", "Austin Miller", "Grace King", "Anna K.", "Dr Mark Webb"):
+        for name in ("Kevin Wood", "Linda Church", "Kevin Barber", "Kevin Cross", "Courtney Love", "Mark Webb", "Tom Baker", "Sam Hill", "Austin Miller", "Grace King", "Anna K.", "Dr Mark Webb"):
             self.assertEqual((aliases.no_person(name), aliases.person(name)), (False, "sure"), name)
         for name in ("Chukwudi Okafor", "Olena Petrenko", "Nguyễn Văn An"):   # not on the American lists, and still people
             self.assertFalse(aliases.no_person(name), name)

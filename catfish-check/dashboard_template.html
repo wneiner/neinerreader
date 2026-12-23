@@ -434,8 +434,8 @@ const DATA = /*__CATFISH_DATA__*/null;
   const sentAll = [...sentLinks, ...wallets, ...ibans, ...documents, ...(mrz ? [mrz] : [])];
   const aiFlagged = images.filter((im) => im.ai_level === "bad");
   const aiWarn = images.filter((im) => im.ai_level === "warn");
-  const nameIssues = [...cross.filter((c) => c.tag === "name"), ...(hasTag([email, phone, mrz, ...documents], "name", "warn") ? [1] : [])];
-  const placeIssues = cross.filter((c) => c.tag === "place" && c.level !== "info");
+  const nameIssues = [...cross.filter((c) => c.tag === "name" && c.level !== "info" && !c.mild), ...(hasTag([email, phone, mrz, ...documents], "name", "warn") ? [1] : [])];
+  const placeIssues = cross.filter((c) => c.tag === "place" && c.level !== "info" && !c.mild);
   const hoursIssue = cross.find((c) => c.tag === "hours") || (chat && (chat.signals || []).find((x) => x.tag === "hours"));
   const listed = cross.filter((c) => c.tag === "reports" && c.level !== "info");
   const reportHits = listed.length || hasTag([email, phone, ...sentAll], "reports");
@@ -507,16 +507,18 @@ const DATA = /*__CATFISH_DATA__*/null;
   function reasons() {
     const out = [];
     const add = (level, text, card) => out.push({ level, text, card });
+    // The first sentence. A dot after an initial or a title ("Kevin J. Brown", "Dr. Webb") doesn't end one.
+    const first = (t) => t.split(/(?<!\b(?:[A-Z]|Dr|Mr|Mrs|Ms|St|Jr|Sr|Inc|Co|Ltd|No))\. /)[0];
     for (const l of linked) add("bad", "Shares " + l.matches.map((m) => m.kind).filter((v, i, a) => a.indexOf(v) === i).join(", ") + " with your case \"" + l.title + "\"", "linked-card");
-    for (const c of cross) if (c.level !== "info") add(c.level, c.text.split(". ")[0], "cross-card");
-    for (const s of (chat ? chat.signals : [])) if (s.level === "bad") add("bad", s.text.split(". ")[0], "chat-card");
-    for (const o of sentAll) for (const s of o.signals || []) if (s.level === "bad") add("bad", (o.domain || o.file || o.address || o.iban || "Item") + ": " + s.text.split(". ")[0], "sent-card");
+    for (const c of cross) if (c.level !== "info") add(c.level, c.mild ? c.text : first(c.text), "cross-card");
+    for (const s of (chat ? chat.signals : [])) if (s.level === "bad") add("bad", first(s.text), "chat-card");
+    for (const o of sentAll) for (const s of o.signals || []) if (s.level === "bad") add("bad", (o.domain || o.file || o.address || o.iban || "Item") + ": " + first(s.text), "sent-card");
     if (aiFlagged.length) add("bad", plural(aiFlagged.length, "photo") + (aiFlagged.length === 1 ? " carries" : " carry") + " a label saying the image is AI-made", "photos-card");
     for (const im of images) for (const f of im.flags) if (f.tag === "stock" || f.tag === "elsewhere" || f.tag === "stolen") add(f.level, im.file + ": " + f.text.split(/ \(|, which|\. /)[0], "photos-card");
-    for (const s of (D.identity || {}).signals || []) if (s.level !== "info") add(s.level, s.text.split(". ")[0], "identity-card");
+    for (const s of (D.identity || {}).signals || []) if (s.level !== "info") add(s.level, first(s.text), "identity-card");
     if (isVoip) add("warn", "Their phone number is an app (internet) number", "contact-card");
-    for (const s of [...((email || {}).flags || []), ...((phone || {}).flags || [])]) if (s.level === "bad") add("bad", s.text.split(". ")[0], "contact-card");
-    for (const i of storyHits) add(i.level, i.title.replace(": ", ", ") + ": " + (i.detail || "found").split(". ")[0].replace(/\.$/, ""), "story-card");
+    for (const s of [...((email || {}).flags || []), ...((phone || {}).flags || [])]) if (s.level === "bad") add("bad", first(s.text), "contact-card");
+    for (const i of storyHits) add(i.level, i.title.replace(": ", ", ") + ": " + first(i.detail || "found").replace(/\.$/, ""), "story-card");
     for (const i of storyMiss) add("warn", i.title + ": no record found", "story-card");
     return out.sort((a, b) => LEVEL_RANK[b.level] - LEVEL_RANK[a.level]);
   }
@@ -953,7 +955,7 @@ const DATA = /*__CATFISH_DATA__*/null;
           el("summary", null, badge(p.level, p.count + "×"), p.label, el("span", { class: "n", text: p.first_day ? "first on day " + p.first_day : "" })),
           p.examples.map((x) => el("blockquote", null, el("span", { class: "when", text: (x.at ? fmtDateTime(x.at) + " · " : "") + "message " + fmtNum(x.n) + " of " + fmtNum(chat.count) }), x.text))));
       }
-    } else box.append(el("p", { class: "hint", text: "No scam keywords in their messages. That alone doesn't clear them." }));
+    } else box.append(el("p", { class: "hint", text: chat.language && !chat.language.read ? "Their messages weren't searched for scam phrases: they write in " + chat.language.name + ", which the word lists don't know. The review with --llm can read it." : "No scam keywords in their messages. That alone doesn't clear them." }));
     const found = chat.found || {};
     // Adds it to this case if there's room, otherwise to a new case so nothing already entered is replaced.
     const checkBtn = (kind, value) => {

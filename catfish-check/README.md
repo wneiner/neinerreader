@@ -44,7 +44,7 @@ contact the person. Use it on profiles that are talking to you, not to track peo
 | Their employer | Company registers of New York, Texas, Colorado, Connecticut, the UK, Australia, Singapore, Estonia, Norway, Finland, Czechia and France, the international one (GLEIF), and the US registers of charities and of hospitals | Free |
 | Court and prison records | US federal prisons, Texas state prisons, and Justice Department cases about romance scams, under their name, with `--records`. Leads only, never a red flag | Free, opt-in |
 | Flights and ships they named | Where that flight number really goes, and whether a ship of that name exists and what kind it is | Free |
-| Links they send | Short-link expansion, IP-logger detection, domain age, hosting country, urlscan.io, regulator scam lists (DFPI, CFTC, SEC), official lists of the EU, Poland, Singapore, Hong Kong, Switzerland, France, Belgium, Malaysia, Taiwan, Lithuania and Russia, 332,000 sites the FBI tied to investment scams, a picture of the site made by somebody else, fake banks and couriers (Artists Against 419), real US banks (FDIC), twelve volunteer scam lists, copies of the same site, the safety filters of Cisco, Control D, Cloudflare, Norton and SURBL, Google's safety page, how well known the site is, names that imitate a brand, whether a trading site is a known exchange or a licensed crypto firm, first security certificate, the day a linked post was made. The link is never opened | Free |
+| Links they send | Short-link expansion, IP-logger detection, domain age, hosting country, urlscan.io, regulator scam lists (DFPI, CFTC, SEC), official lists of the EU, Poland, Singapore, Hong Kong, Switzerland, France, Belgium, Malaysia, Taiwan, Turkey, Lithuania and Russia, 332,000 sites the FBI tied to investment scams, a picture of the site made by somebody else, fake banks and couriers (Artists Against 419), real US banks (FDIC), thirteen volunteer scam lists, copies of the same site, the safety filters of Cisco, Control D, Cloudflare, Norton and SURBL, Google's safety page, how well known the site is, names that imitate a brand, whether a trading site is a known exchange or a licensed crypto firm, first security certificate, the day a linked post was made. The link is never opened | Free |
 | Invite and app links | What is behind Discord, Telegram, WhatsApp, Viber, KakaoTalk and LINE invites, App Store and Google Play apps, TestFlight, PayPal.Me and Monzo links, who runs a GoFundMe campaign, the place on a map link, and payment pages that only pay out in some countries | Free |
 | Crypto wallets | Where the money went next and which exchange can name the owner, wallets frozen by Tether or Circle, activity on Ethereum, BNB Chain, Tron, Bitcoin and seven others, fake dollars and coins that can be bought but not sold, total received, collection-wallet pattern, US sanctions list, wallets seized by Israel or named by the FBI, ransom wallets, scam-wallet lists, GoPlus, names and accounts tied to it | Free |
 | Bank accounts | The bank behind an IBAN, US routing number, SWIFT code, UK sort code, Indian bank code or card number, also when it is only written in the chat, whether the account is in somebody else's name, and whether it is one that opens accounts online in minutes | Free |
@@ -59,6 +59,7 @@ contact the person. Use it on profiles that are talking to you, not to track peo
 | Chat export or screenshots | Scam patterns, active hours, "good morning"s and "it's 6 pm here" against their claimed time zone, amounts and payment services of another country, messages with template blanks or somebody else's name in them, pasted text, copied love quotes, parcel numbers that can't be real, stories that change, reused-script search | Free, offline |
 | The weather, the sun and holidays | "It's snowing", "watching the sunset" and "it's a public holiday here", compared with what it was where they say they live | Free |
 | Fake firms | Their numbers, email addresses and employer, also the ones in the chat and in documents, against 1,756 fake or unregistered firms on the SEC's warning list, and email addresses against 420 on the French regulator's | Free |
+| Chats in other languages | Spanish, Portuguese, French, German, Italian and Dutch: money, codes, investments, moving to WhatsApp, no video, secrecy, and names, ages and places they give. For twenty other languages the page says that the words couldn't be read | Free, offline |
 | Chat review by Claude | Tactics, contradictions, what counts in their favour, next steps | Opt-in, Anthropic API key |
 
 Without a key, reverse image search can't be automated short of scraping Google, so each photo gets
@@ -287,6 +288,8 @@ storage between local files. Firefox may not, so scores can show "Not scored" th
   different kinds point to one country that they never mentioned, the page says so once, as a question.
 - **Card numbers, their security codes and passwords** in a chat are blanked before anything is saved, shown or sent to `--llm`. Only the digits that name
   the bank and the last four stay. Your export itself isn't changed.
+- **Other languages** were tried on 266,000 everyday sentences, most of them from Mozilla's Common Voice collection: 69 were taken for a scam phrase, more than
+  half of those for some form of "I love you". Of 110 typical lines from scammers, written for this test, all are found, which says less than real ones would. English was recognised for all 37,756 speakers of another collection.
 - **Names** were tried on 20,000 pairs of strangers with common American names: none was taken for the same person.
 - **Ages** on dating profiles are only held against them when the username is unusual or the profile uses their photos.
 - **One username is one source.** Fifteen accounts called @peter that give another name are one finding, not fifteen, and
@@ -374,9 +377,10 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 python3 -m unittest discover -s tests
 ```
 
-437 tests cover the offline logic directly, every online service through canned responses in
+462 tests cover the offline logic directly, every online service through canned responses in
 `tests/mock_services.py`, how accounts are joined, and regression cases for false positives (innocent chat messages,
-accented names, foreign phone numbers, common job titles). They don't prove the live services still answer in that format.
+accented names, foreign phone numbers, common job titles). `tests/test_whole.py` runs the whole program on a made-up scammer
+with 38 planted clues, which all have to reach the page, and on six honest people, who have to come out clean. They don't prove the live services still answer in that format.
 
 ## Files
 
@@ -406,7 +410,7 @@ Set `CATFISH_HOME` to keep cases elsewhere. Case folders are created with `chmod
 
 Sites change their pages without telling anyone. This asks 105 sources something with a known answer, such as an old and
 well-known account, and a name nobody has. It takes about a minute, uses nothing from your cases, and lists the ones
-that are silent or wrong. In December 2026, 103 of 105 were right, 2 gave no answer and none was wrong.
+that are silent or wrong. In December 2026, 102 of 105 were right, 3 gave no answer and none was wrong.
 
 The chat rules were tried on 17,878 ordinary conversations between strangers (the PersonaChat collection). Two of them got
 a red warning.
