@@ -289,7 +289,7 @@ storage between local files. Firefox may not, so scores can show "Not scored" th
 - **Card numbers, their security codes and passwords** in a chat are blanked before anything is saved, shown or sent to `--llm`. Only the digits that name
   the bank and the last four stay. Your export itself isn't changed.
 - **Other languages** were tried on 266,000 everyday sentences, most of them from Mozilla's Common Voice collection: 69 were taken for a scam phrase, more than
-  half of those for some form of "I love you". Of 110 typical lines from scammers, written for this test, all are found, which says less than real ones would. English was recognised for all 37,756 speakers of another collection.
+  half of those for some form of "I love you". Of 109 typical lines from scammers, written for this test, all are found, which says less than real ones would. English was recognised for all 37,756 speakers of another collection.
 - **Names** were tried on 20,000 pairs of strangers with common American names: none was taken for the same person.
 - **Ages** on dating profiles are only held against them when the username is unusual or the profile uses their photos.
 - **One username is one source.** Fifteen accounts called @peter that give another name are one finding, not fifteen, and
