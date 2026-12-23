@@ -103,19 +103,18 @@ def self_names(theirs, stamp, readers=None):
             for hit in rx.finditer(text):
                 if QUOTED.search(text[:hit.start()]) or kind == "is" and re.match(r"(?:.*\b)?(?:this is|it'?s|it is)\b", hit.group(0), re.I | re.S) and SOMEBODY_ELSE.search(text):
                     continue
-                if kind == "sign" and readers is not None and not called:   # nobody knows whether that is the reader
-                    continue
+                whose = kind == "sign" and readers is not None and not called   # nobody knows whether that is the reader
                 name = _name_in(hit.group(1).split(), text[hit.end(1):], "is" if kind == "sign" else kind)
-                if name and kind != "says so" and any(name_relation(name, r)[0] is True or fold(name.split()[0]) == fold(r.split()[0]) for r in called):
+                if name and kind != "says so" and any(name_relation(name, r)[0] is True or fold(name.split()[0]) == fold(r.split()[0]) or kind == "sign" and fold(name)[:3] == fold(r)[:3] for r in called):
                     continue
                 if name and looks_like_name(name) and not FILMS.search(name) and not any(fold(k) == fold(name) for k in found):
-                    found[name] = {"name": name, "text": clues.quote(text, hit, 30), "at": stamp(m), "day": clues.when(m, i) if m.get("at") else "", "n": i + 1, "nick": kind == "nick", "aside": kind in ("is", "sign")}
+                    found[name] = {"name": name, "text": clues.quote(text, hit, 30), "at": stamp(m), "day": clues.when(m, i) if m.get("at") else "", "n": i + 1, "nick": kind == "nick", "aside": kind in ("is", "sign"), **({"whose": True} if whose else {})}
     return list(found.values())[:12]
 
 
 def compare_said(said, claimed):
     """Signals when the names they used for themselves don't fit together, or don't fit the one you were given."""
-    out, said = [], [x for x in said if not x.get("nick")]
+    out, unsure, said = [], [x for x in said if x.get("whose")], [x for x in said if not x.get("nick") and not x.get("whose")]
     shown = lambda x: f"\"{x['name']}\"" + (f" ({x['day']})" if x.get("day") else "")   # noqa: E731
     for x in said:
         verdict, how = name_relation(x["name"], claimed) if claimed else (None, "")
@@ -125,6 +124,9 @@ def compare_said(said, claimed):
             out.append({"level": "info", "text": f"Somebody wrote \"{x['text']}\"" + (f" ({x['day']})" if x.get("day") else "") + ", so perhaps another person had the phone. Ask about it"})
         elif verdict is False:
             out.append({"level": "warn", "tag": "name", "text": f"In the chat they called themselves {shown(x)}, but the name you were given is {claimed}." + (" The first name is the same, so ask about the surname" if how == "surname" else " A nickname, a second first name or an English name explains it, so read the message and ask")})
+    for x in unsure:
+        if claimed and name_relation(x["name"], claimed)[0] is False:
+            out.append({"level": "info", "text": f"A message ends with the name \"{x['name']}\"" + (f" ({x['day']})" if x.get("day") else "") + f". If that isn't you, ask who {x['name']} is. People who write to many others mix up their names"})
     if not out:
         for i, a in enumerate(said):
             b = next((b for b in said[i + 1:] if name_relation(a["name"], b["name"])[0] is False), None)

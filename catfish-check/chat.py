@@ -27,6 +27,7 @@ from urllib.parse import quote_plus
 import aliases
 import clues
 import tongues
+import wording
 from common import COUNTRY, fold, home_zone, load_case, name_relation, name_tokens, plural, true_iban, write_atomic
 
 try:
@@ -41,24 +42,35 @@ MAX_MESSAGE = 20_000       # characters of one message that are analysed
 MAX_FOUND = 20             # links, numbers and so on listed per kind
 MIN_FOR_HOURS = 40         # their messages needed before reading a sleep pattern
 
-MONEY = r"(?<!\w)(money|cash|funds|[$€£]\s?\d|\d[\d,.]*\s?(usd|dollars?|euros?|pounds|bucks|k\b)|usd|dollars|euros|pounds)"
+_COIN = r"(?:(?:usd|dollars?|euros?|pounds|bucks)\b|[$€£]|(?:sek|nok|dkk|chf|aud|cad|sgd|nzd|eur|gbp|aed|zar|php|inr|myr)\b)"
+_SUM = rf"(?:[$€£]\s?\d[\d,.]*|(?<![\d,.])\d[\d,.]{{0,14}}\s?{_COIN})"
+MONEY = rf"(?<!\w)(money|cash|funds|[$€£]\s?\d|\d[\d,.]*\s?({_COIN}|k\b)|usd|dollars|euros|pounds)"
+CARDS = r"(?:i ?tunes?|steam|google ?play|amazon|apple|vanilla|razer|sephora|walmart|ebay|nike|play ?station|xbox|visa gift|gift) ?(?:gift |girt )?cards?"
 # (key, level, label, regex). Matched against the other person's messages only.
 PATTERNS = [
     ("money", "bad", "Asks for money or payment details",
      rf"(?<!i will )(?<!i can )(?<!i could )(?<!i would )(?<!i'll )(?<!i ll )(?<!never )(?<!n't )(?<!not )(?<!car )(?<!student )(?<!home )(?<!house )(?<!bank )(?<!my )(?<!the )\b(lend|loan)\b(?! (?:your|his|her|their|him|them|any(?:one|body)|some(?:one|body)|people)\b).{{0,40}}{MONEY}|(?<!never )(?<!n't )(?<!not )(?<!\bi )(?<!\bi always )(?<!\bi still )(?<!\bi usually )(?<!used to )\b(send|wire|transfer)\b.{{0,40}}{MONEY}|(?<!never )(?<!n't )(?<!not )\bborrow\b.{{0,40}}{MONEY}"
      rf"|\b(help|assist) me (out )?with\b.{{0,25}}{MONEY}|\bi need\b (you to |only |just |about |like |up ?to )?([$€£]\s?\d|\d[\d,.]*\s?(usd|dollars?|euros?|pounds)\b)[\d,.]*(?![\d,.]*\d| more to| (?:coffees?|beers?|drinks?|burgers?|pizzas?|lunch|tacos?)\b)"
-     rf"|\b(?:please|pls|can you|could you|would you|will you)\b.{{0,15}}\b(?:lend|loan)\b(?! (?:your|their)\b).{{0,40}}{MONEY}|\blend(?:ing)? me\b.{{0,30}}{MONEY}|\byou never (?:send|give|gave|sent) me\b.{{0,15}}{MONEY}|\b(?:cash ?app|venmo|zelle|pay ?pal|wire) me\b.{{0,15}}\d{{2,}}|\bput (?:some |the )?money (?:on|in|into) (?:my|this|the|his|her)\b"
-     r"|\b(?:can|could|will|would) (?:you|u) (?:please |also |maybe |help me )?(?:pay|cover|settle) (?:for )?(?:my|the) .{0,20}\b(?:bills?|rent|fees?|flight|ticket|visa|hospital|data|loan|debts?|tuition|fine)\b|\bhelp me (?:to )?(?:pay|cover|settle)\b.{0,30}\b(?:bills?|rent|fees?|flight|ticket|visa|hospital|data|loan|debts?|tuition|fine)\b"
+     rf"|\b(?:please|pls|can you|could you|would you|will you)\b.{{0,15}}\b(?:lend|loan)\b(?! (?:your|their)\b).{{0,40}}{MONEY}|\blend(?:ing)? me\b.{{0,30}}{MONEY}|\byou never (?:send|give|gave|sent) me\b.{{0,15}}{MONEY}|\b(?:cash ?app|venmo|zelle|pay ?pal|wire) me\b.{{0,15}}\d{{2,}}|\bput (?:some |the )?money (?:on|in|into) (?:my|this|the|his|her)\b(?! (?:parking|meter|machine|jar|piggy|collection|savings|envelope))"
+     r"|\b(?:can|could|will|would) (?:you|u) (?:please |also |maybe |help me )?(?:pay|cover|settle) (?:for )?(?:my .{0,20}\b(?:bills?|rent|fees?|flight|ticket|visa|hospital|data|loan|debts?|tuition|fine)|the .{0,20}\b(?:hospital|medical|visa|customs|surgery|lawyer|clearance|courier|agent))\b|\bhelp me (?:to )?(?:pay|cover|settle)\b.{0,30}\b(?:bills?|rent|fees?|flight|ticket|visa|hospital|data|loan|debts?|tuition|fine)\b"
      r"|\b(?:support|help|assist) me financially\b|\bneed (?:some |your |a little )?financial (?:help|support|assistance)\b"
-     rf"|\b(?:lend|loan) your (?:man|husband|wife|king|queen|love|baby|boyfriend|girlfriend|darling)\b.{{0,30}}{MONEY}|\bspot me\b.{{0,15}}\d{{2,}}|\b(?:have(?:n'?t| not)|did(?:n'?t| not)|why) you (?:sent|send|not sent)\b.{{0,15}}{MONEY}|\byou (?:have(?:n'?t| not)|did(?:n'?t| not)) (?:yet )?(?:sent|send)\b.{{0,15}}{MONEY}"
+     rf"|\b(?:lend|loan) your (?:man|husband|wife|king|queen|love|baby|boyfriend|girlfriend|darling)\b.{{0,30}}{MONEY}|\bspot me\b.{{0,15}}\d{{2,}}|\b(?:have(?:n'?t| not)|did(?:n'?t| not)) you (?:sent|send|not sent)\b.{{0,15}}{MONEY}|\bwhy (?:have )?you (?:not |never )(?:sent|send)\b.{{0,15}}{MONEY}|\byou (?:have(?:n'?t| not)|did(?:n'?t| not)) (?:yet )?(?:sent|send)\b.{{0,15}}{MONEY}"
      r"|\b(?:put|load|deposit|add)\b.{0,6}[$€£]?\d{2,}\S*.{0,12}\b(?:on|to|in|into|onto) (?:my|this|the|his|her) (?:card|account)\b|\b(?:load|top ?up|recharge|fund) (?:my|this|the|his|her) (?:card|account|phone|line)\b|\b(?:send|transfer|deposit|wire)\b (?:it |the money )?(?:in|on)?to my card\b"
      r"|\bsend (?:me |him |her )?\d{2,5}\b(?=\s*(?:to\b|now|today|first|please|pls|instead|[.,!?]|$))"
      r"|(?<!never )(?<!n't )(?<!not )(?<!\bi )(?<!\bwe )(?<!\bi'll )(?<!\bi can )(?<!\bi will )\b(?:send|pay|transfer|deposit|wire|put)\b (?:it |that |them |the rest |the balance |the money |everything )?(?:(?:in|on)? ?to|on|in) (?:my|her|his|this|the|our)\b.{0,25}\b(?:account|pay ?pal|cash ?app|zelle|venmo|wallet|(?:debit|credit|bank|prepaid|visa|gift) card|card(?= ?(?:number|no\b|\d)))\b(?! (?:manager|executive|team|department))"
-     r"|western union|money ?gram|\bbank (details|account number)\b|\brouting number\b|\bsort code\b|(?-i:\bIBAN\b)|\b(?:my|your|the|an|his|her|this) iban\b|\biban (?:number|is|code)\b|\biban\W{0,3}[a-z]{2}\d{2}"
+     r"|western union|money ?gram|\b(?:send|give|share|forward|need|text|here(?:'?s| is| are)|provide)\b.{0,30}\b(?:bank (?:account )?(?:details|info\w*|account(?: number)?|number)|routing number|sort code)\b|\b(?:bank (?:details|account number)|routing number|sort code)\b.{0,12}(?:\b(?:is|are)\b|:|\d)|(?-i:\bIBAN\b)|\b(?:my|your|the|an|his|her|this) iban\b|\biban (?:number|is|code)\b|\biban\W{0,3}[a-z]{2}\d{2}"
      r"|\b(buy|get|send|purchase)\b.{0,15}\b(me|us)\b.{0,15}\b(gift ?cards?|itunes cards?|steam cards?|google play cards?|razer gold|apple cards?)\b"
      r"|\bgift ?cards?\b.{0,40}\b(code|today|now|urgent|send|fee|bill)\b|\b(send|pay|buy)\b.{0,30}\b(by|with|in|via) gift ?cards?\b|\b(scratch|code on the back).{0,30}\bcard\b|\bwallet address\b|\b(send|deposit|transfer)\b.{0,20}\b(btc|bitcoin|usdt|usdc|eth|crypto)\b"
      r"|\b(clearance|customs|release|processing|activation|transfer|delivery|legal|lawyer'?s?) fees?\b(?! (?:was|were|is free|are free|is included|waived))"
      r"|\b(help|assist|borrow|lend|loan) (me|us)\b.{0,12}\b\d{2,}\b|\bi (really |badly |urgently )?need (some |the |your )?money (from you|urgently|now|today|please|by (tomorrow|tonight|monday|friday)|(for|to pay) (my|the) (rent|flight|ticket|hospital|surgery|visa|bills?|phone|data|food|fees?|customs))\b(?! too\b)|\bplease\b(?!.{0,25}\b(don'?t (?:send|give|ask|think|say|need|want)|do not|never|no)\b).{0,50}\bneed (some )?money\b|\bqr code to pay\b"
+     rf"|\b(?:be |still |really |badly )?need(?:ing|s)? (?:up ?to |at least |only |just |about |like |another |the )?{_SUM}(?![\d,.]*\d| more to| off\b| of (?!my|the|your|his|her|our)\w| (?:coffees?|beers?|drinks?|burgers?|pizzas?|lunch|tacos?)\b)|\bdo (?:you|u) have (?:up ?to |at least |about |like |any )?{_SUM}|\b(?:going to|gonna|will|would|to) cost (?:you|u)\b.{{0,30}}(?:\b(?:amount|fee|money|cash)\b|{_SUM})|\bdonate {_SUM}|\b(?:bill|fee|charge|payment|deposit|balance) of (?:the sum of )?{_SUM}.{{0,25}}\b(?:paid|pay|needed|required|today|before|please|now)\b|\b(?:make|send|pay)\b.{{0,15}}\b(?:advance|upfront|part|full|first) payment\b|\bthe money (?:that )?i (?:ask|asked|am asking|need from) you\b|\byou must pay\b|\b(?:you|u)(?: will|'ll)? (?:have to|need to|still|must) pay (?:for |the |thr |this |that )?(?:\w+ ){{0,3}}(?:fees?|money|{_SUM}|\d{{3,5}})\b|\bonce (?:you|u) (?:make|made|have made) the payment\b|\bborrow\b.{{0,20}}\b(?:from (?:somewhere|someone|a friend|your (?:friends?|family|bank|sister|brother))|the \d{{3,5}}|{_SUM})|\b(?:get|collect) the money from your\b|\b(?:beg|begging|asking) (?:you|u) to (?:pay|send|get)\b.{{0,20}}\bmoney\b|\bi (?:really |just |only )?need my money\b|\bhelp (?:me|my \w+|us|him|her)\b.{{0,20}}\bwith (?:some |the |a little |little )?(?:money|cash|{_SUM})|\b(?:pay|paying) (?:this|these|the|those) fees?\b|\bi (?:only |just |really )?need \d{{1,3}} ?k\b(?!\s*(?:run|race|steps?|words|followers|a day))|\bin need of (?:the |some )?(?:{_SUM}|money\b)|\bi(?:'?ll| will) (?:pay|refund) (?:you|u|it|the money)\b.{{0,15}}\b(?:back )?(?:real |very )?(?:soon|in \d)|\b(?:you|u) (?:don'?t|do not) have the money\b|\b(?:send|get)\b.{{0,15}}\b(?:the |some |my )?(?:boxes|package|luggage)\b.{{0,60}}\bpa(?:y|id)\b|\bi (?:want|will need) (?:\d{{1,3}},?000|{_SUM}) for (?:my|the|her|his)\b"
+     rf"|\b(?:get|have|borrow)\b {_SUM} (?:from (?:you|u)\b|(?:that )?i (?:can|could) (?:borrow|use))|\basking (?:me )?for {_SUM}.{{0,40}}\b(?:before|to (?:release|deliver)|release)\b|\bshort (?:of|by) {_SUM}|\bhelp with my\b.{{0,20}}\b(?:bills?|rent|fees?|visa|flight|ticket)\b|\bbuy (?:me )?(?:an? |the )?(?:{_SUM} )?{CARDS}\b.{{0,30}}\b(?:scratch|code|send|back)\b|\bif (?:you|u) (?:don'?t|do not|can'?t) (?:send|give) me\b.{{0,15}}{MONEY}"
+     rf"|\b(?:please|pls|plz|help|honey|babe|baby|dear|can you|could you|will you|you will|gonna|need|loan|borrow|lend)\b.{{0,120}}\b(?:pay|give|refund|send) (?:you|u|it|them|your money|you all|you guys)(?: \w+){{0,2}} back\b.{{0,25}}\b(?:as soon|soon as|when i|once|after|in \d|immediately)\b|\b(?:i'?ll|i will|gonna|am gonna) (?:pay|give|refund) (?:you|u|it)(?: \w+){{0,2}} back\b.{{0,15}}\b(?:as soon as (?:i|possible)|soon as i|when i (?:get|come|arrive|return) (?:home|back|there|out|to you)|once i)\b"
+     rf"|\bpay for\b.{{0,40}}\bpay (?:you|u) back\b|\bi (?:want|need) (?:you|u) to help\b.{{0,40}}\bpay (?:you|u) back\b|\bi'?ll give (?:you|u) back your money\b|\bgive (?:you|u) (?:your )?money back\b.{{0,20}}\b(?:when|as soon|once)\b"
+     rf"|\b(?:you|u|please|pls|plz|kindly|can|could|just|go(?: and| to)?|now)\b.{{0,60}}\b(?:get|buy|purchase|find|send|help me with|use|scratch)\b.{{0,20}}\b{CARDS}\b(?! (?:for|to) (?:your|my|her|his|their|our|the)\b)|\bi need (?:an?|the|some|your)? ?{CARDS}\b(?! (?:for|to) (?:my|her|his|their|our) (?:mom|mum|dad|sister|brother|friend|nephew|niece|son|daughter|boss|teacher|cousin))|\b(?:send|show|give|text) me (?:the )?(?:look|picture|pic|photo|code|numbers?|front|back)s? (?:of|on|from) (?:the )?(?:gift |steam |i?tunes? )?(?:card|code|receipt)s?\b"
+     r"|\b(?:send|show|give|forward)\b.{0,15}\b(?:payment|transfer|deposit|transaction|bank) (?:slip|receipt|proof|copy)\b|\bproof of (?:the )?payment\b"
+     r"|\b(?:plead|beg|ask)(?:ing)? (?:you |u )?for (?:a |some |your )?(?:loan|money|financial)\b|\b(?:you|u|please|pls|babe|baby|honey|dear|just)\b.{0,25}\b(?:get|take(?: out)?|apply for) a loan\b|\b(?:look|looking|search|find|way)\b.{0,20}\b(?:for |to )?(?:raise |get |the |some )*money\b.{0,30}\b(?:now|today|for me|for us|plead|pay|from|send)\b"
+     r"|\bhelp me (?:to |out (?:with|by) )?(?:pay|cover|settle|with)\b.{0,25}\b(?:documents?|papers?|certificate|registration|leave form|clearance|shipping|package|operation|doctors?|lawyer|agent|tax(?:es)?|fine|bail|ransom)\b|\bhelp (?:me )?with (?:the |some )?money\b|\b(?:how much|what(?:ever)?|anything) (?:can|could|do) (?:you|u) (?:afford|spare|transfer|raise|send)\b|\bcan you transfer for me\b"
      r"|\b(receive|collect|deposit|cash) (some |the )?(money|funds|a che(ck|que)|payment)\b.{0,25}\b(for me|on my behalf|in your account)\b"
      r"|\bopen (a|an) (bank )?account (for me|in your name)\b"),
     ("codes", "bad", "Asks for a login or verification code",
@@ -66,6 +78,7 @@ PATTERNS = [
      r"|\b(code|pin)\b.{0,20}\b(they|we|i|google|whats ?app) (just )?(sent|texted) (to )?(you|your)\b"),
     ("threat", "bad", "Threatens you or wants to blackmail you",
      r"\b(?:if (?:you|u) (?:don'?t|dont|do not|refuse|block|ignore|won'?t|fail|no)\b.{0,60}\b(?:i|we)|unless (?:you|u)\b.{0,60}\b(?:i|we)|or (?:else )?(?:i|we)|otherwise (?:i|we))(?:'?ll| will|'m| am)?(?: \w+){0,2} (?:(?:share|post|ruin|release|spread|upload|publish|destroy|show|send)\b.{0,40}\b(?:nudes?|naked|(?:your|ur) (?:\w+ )?(?:pics?|pictures?|photos?|videos?|screenshots?|chats?|messages|conversations?|secrets?|family|friends|contacts|wife|husband|boss|followers|parents|mom|mum|kids|job|school|life|marriage|reputation|face|name|number|address|data))\b|(?:leak|expose)\b)"
+     r"|\b(?:block|ignore|try|test) me\b.{0,30}\b(?:i|we)(?:'?ll| will|'m gonna| am going to)\b.{0,12}\b(?:send|post|share|leak|upload)\b.{0,20}\b(?:your|ur) (?:pics?|pictures?|photos?|videos?|chats?|screenshots?)\b"
      r"|\b(?:i|we)(?:'?ll| will| am going to|'m going to| gonna|'m gonna)\b.{0,15}\b(?:send|share|post|leak|expose|show|upload)\b.{0,50}\b(?:your|ur) (?:family|friends|contacts|wife|husband|boss|job|work|school|followers|parents|mom|mum|kids|children|employer)\b.{0,30}\b(?:if|unless|until) (?:you|u) (?:block|don'?t|dont|do not|refuse|ignore|pay|send|no)\b|\b(?:i|we)(?:'?ll| will| am going to|'m going to| gonna|'m gonna) expose (?:you|u)\b"
      r"|\b(?:i|we)(?:'?ll| will| am going to|'m going to| gonna|'m gonna| can| have)\b.{0,15}\b(?:send|sent|share|post|leak|expose|upload|release|forward|spread|show)\b.{0,40}\b(?:nudes?|naked|sex (?:tape|video)|dick|private (?:pics?|pictures?|photos?|videos?)|masturbat\w*)\b.{0,50}\b(?:your|ur|everyone|everybody|online|internet|facebook|instagram)\b"
      r"|\b(?:i|we) (?:have|got|recorded|saved|screenshot\w*|screen ?record\w*)\b.{0,30}\b(?:your|ur|you|of you|all)\b.{0,20}\b(?:nudes?|naked|dick|sex (?:tape|video)|masturbat\w*|private (?:video|pictures|photos)|contacts|followers|friends? list|family members)\b"
@@ -76,20 +89,22 @@ PATTERNS = [
      r"(?<!i )(?<!we )(?<!they )\b(?:install|download|get|open|start|run|launch|connect|accept|allow)\b(?: \w+){0,4} (?:APPS)\b|\b(?:send|give|tell|read|share|what(?:'?s| is))\b.{0,20}\b(?:APPS)(?: (?:id|code|address|number|password))\b|\b(?:APPS) (?:id|code|address)\b"
      r"|\b(?:let|allow|give) me (?:have )?(?:access|control|in(?:to|side)?|connect)\b.{0,15}\b(?:your|ur) (?:phone|computer|laptop|pc|screen|device|bank app)\b|\bshare (?:your|ur) screen\b.{0,60}\b(?:bank|wallet|account|coinbase|binance|crypto|app|login)\b|\b(?:bank|wallet|coinbase|binance)\b.{0,60}\bshare (?:your|ur) screen\b".replace("APPS", r"any ?desk|team ?viewer(?: quick ?support)?|quick ?support|rust ?desk|ultra ?viewer|hop ?to ?desk|air ?droid(?: cast)?|splashtop|aero ?admin|chrome remote desktop")),
     ("identity", "warn", "Asks for your papers, your card or a login",
-     r"\b(?:send|give|show|text|email|forward|tell|whats ?app) (?:me|us)\b.{0,25}\b(?:your|ur) (?:passport|id card|driver'?s? licen[cs]e|licen[cs]e|social security(?: number)?|ssn|bank (?:login|card|statement|app|details|info\w*|account)|online banking|credit card|debit card|atm card|card (?:number|details|info)|(?:account|bank|card|paypal|apple|icloud|facebook|email|login) (?:password|login|pin)|password|routing number|account number)\b"
+     r"\b(?:send|give|show|text|email|forward|tell|whats ?app) (?:me|us)\b.{0,25}\b(?:your|ur) (?:passport|id card|driver'?s? licen[cs]e|licen[cs]e|social security(?: number)?|ssn|bank (?:login|card|statement|app|details|info\w*|account)|online banking|credit card|debit card|atm card|card (?:number|details|info)|(?:account|bank|card|paypal|apple|icloud|facebook|email|login|instagram) (?:password|login|pin|username and pass\w*)|username and pass\w*|password|routing number|account number)\b"
      r"|\b(?:picture|photo|pic|copy|scan|front(?: and (?:the )?back)?|back) of (?:your|ur) (?:id|passport|licen[cs]e|driver'?s? licen[cs]e|(?:debit |credit |bank )?card)\b|\bi need (?:your|ur) (?:passport|id card|driver'?s? licen[cs]e|social security(?: number)?|ssn|bank (?:login|details|info\w*)|card (?:number|details|info)|account number|online banking)\b|\b(?:selfie|photo|picture|pic) (?:of you )?(?:with|holding|and) (?:your|ur) (?:id|passport|licen[cs]e|driver'?s? licen[cs]e)\b"
      r"|\bwhat(?:'?s| is) (?:your|ur) (?:ssn|social security|bank (?:login|password)|(?:account|email|facebook|icloud|apple) password|mother'?s maiden name|routing number|account number)\b"),
     ("mule", "warn", "Wants to pass money or parcels on through you",
      r"\b(?:receive|accept|collect)\b.{0,30}\b(?:packages?|parcels?|iphones?|phones?|laptops?|goods|items|money|funds|payments?|cheques?|checks?|transfers?|deposits?)\b.{0,50}\b(?:and|then)\b.{0,20}\b(?:send|forward|ship|mail|transfer|reship|convert|withdraw)\b|\b(?:receive|accept) (?:some |a |the |my )?(?:packages?|parcels?|money|funds|payments?|cheques?|checks?|transfers?) (?:for me|on my behalf|in(?:to)? your (?:bank )?account)\b"
      r"|\b(?:use|need|borrow|through) (?:your|ur) (?:bank |cash ?app |paypal |zelle )?account to (?:receive|get|move|transfer|deposit|send)\b|\b(?:let me|can i|i want to|i will|i'?ll|my (?:company|client|boss|friend|uncle|agent)(?: \w+)? will|they will)\b.{0,15}\b(?:send|transfer|deposit|pay|wire)\b.{0,40}\b(?:in|into|to) (?:your|ur) (?:bank )?account\b.{0,60}\b(?:send|transfer|withdraw|buy|forward|keep)\b"
-     r"|\b(?:you|u) (?:can |will |get to )?keep \d{1,2} ?%|\b(?:forward|ship|reship|mail)\b.{0,25}\b(?:packages?|parcels?|phones?|laptops?)\b.{0,25}\b(?:to|for) (?:me|my (?:agent|client|friend|office)|nigeria|ghana|benin|malaysia|turkey|russia|dubai)\b|\bdeposit (?:the|this|my) che(?:ck|que)\b.{0,60}\b(?:send|buy|gift|keep|withdraw)\b"),
-    ("tasks", "bad", "Offers easy money for small tasks",
-     r"\b(?:part[- ]?time|online|remote|side) (?:job|work|task)s?\b.{0,80}(?:[$€£]\s?\d|\d[\d,.]* ?(?:usdt?|dollars|euros|pounds|\$|€|£))|\b(?:lik(?:e|ing)|rat(?:e|ing)|review(?:ing)?|optimi[sz](?:e|ing)|boost(?:ing)?|subscrib(?:e|ing))\b.{0,25}\b(?:videos?|products?|apps?|hotels?|movies?|channels?|orders?|restaurants?)\b.{0,60}\b(?:earn|get paid|paid|commission|salary|usdt)\b"
+     r"|\b(?:receiv\w+|collect\w*|making|make|process\w*)\b.{0,20}\bpayments?\b.{0,30}\b(?:through you|on (?:our|my) behalf|(?:from|for) (?:our|my) (?:clients?|customers?|company))\b|\bour (?:clients?|customers?)\b.{0,50}\bpayments? to you\b|\b(?:representatives?|agents?)\b.{0,160}\b(?:payments? of our|our (?:money|funds|payments?) from|payments? through)\b"
+     r"|\b(?:you|u) (?:can |will |get to )?keep \d{1,2} ?%|\b(?:forward|ship|reship|mail)\b.{0,25}\b(?:packages?|parcels?|phones?|laptops?)\b.{0,25}\b(?:to|for) (?:my (?:agent|client|friend|office)|nigeria|ghana|benin|malaysia|turkey|russia|dubai)\b|\bdeposit (?:the|this|my) che(?:ck|que)\b.{0,60}\b(?:send|buy|gift|keep|withdraw)\b"),
+    ("tasks", "warn", "Offers easy money for small tasks",
+     r"\bearn (?:free |up to |over |at least )*[$€£]\s?\d[\d,]* (?:every|per|in|within|daily|weekly)\b|\b(?:part[- ]?time|online|remote|side) (?:job|work|task)s?\b.{0,80}(?:[$€£]\s?\d|\d[\d,.]* ?(?:usdt?|dollars|euros|pounds|\$|€|£))|\b(?:lik(?:e|ing)|rat(?:e|ing)|review(?:ing)?|optimi[sz](?:e|ing)|boost(?:ing)?|subscrib(?:e|ing))\b.{0,25}\b(?:videos?|products?|apps?|hotels?|movies?|channels?|orders?|restaurants?)\b.{0,60}\b(?:earn|get paid|paid|commission|salary|usdt)\b"
      r"|\b(?:earn|make)\b.{0,15}(?:[$€£]\s?\d|\d[\d,.]* ?(?:usdt?|dollars|euros|pounds))[\d,.-]*.{0,20}\b(?:per|a|every|each|/) ?(?:day|hour|week|task)\b.{0,60}\b(?:from (?:home|your phone)|simple|easy|no experience|part[- ]?time|tasks?)\b|\b(?:complete|finish|do) (?:the |your |some )?(?:daily )?(?:tasks?|orders?|missions?|sets?)\b.{0,40}\b(?:commission|withdraw|earn|usdt|recharge|deposit)\b"),
     ("recovery", "bad", "Promises to get lost money back",
-     r"\b(?:recovery|recover) (?:agent|expert|specialist|company|service|hacker|agency|team|firm)s?\b|\b(?:he|she|they|who|agency|expert|hacker|agent|firm|company|i)\b.{0,20}\b(?:can|will|could|helped me|help you)\b.{0,15}\b(?:recover|get back|retrieve|trace)\b.{0,25}\b(?:lost|stolen|scammed|your|my)\b.{0,15}\b(?:money|funds|crypto|bitcoin|investment|usdt|coins)\b|\b(?:contact|write|message|know|recommend)\b[^.!?\n]{0,20}\bhacker\b[^.!?\n]{0,60}\b(?:recover|back|help|money|account|phone)\b"),
+     r"\b(?:recovery|recover) (?:agent|expert|specialist|company|service|hacker|agency|team|firm)s?\b|\b(?:he|she|they|who|agency|expert|hacker|agent|firm|company|i)\b.{0,20}\b(?:can|will|could|helped me|help you)\b.{0,15}\b(?:recover|get back|retrieve|trace)\b.{0,25}\b(?:lost|stolen|scammed|your|my)\b.{0,15}\b(?:money|funds|crypto|bitcoin|investment|usdt|coins)\b|\bwe (?:can|will) (?:recover|get back|retrieve) your (?:lost |stolen )?(?:money|funds|crypto|bitcoin)\b|\b(?:contact|write|message|know|recommend)\b[^.!?\n]{0,20}\bhacker\b[^.!?\n]{0,60}\b(?:recover|back|help|money|account|phone)\b"),
     ("investment", "bad", "Pushes an investment or trading platform",
-     r"\b(trading|investment|mining|staking) (platform|site|app|account|pool)\b|\bforex\b|\bcrypto ?(trading|mining|arbitrage)\b"
+     r"\b(?:minimum|startup|start-up|initial) (?:\w+ )?investment of\b|\binvestment of [$€£]\s?\d[\d,]*.{0,30}\bprofit\b|\b(?:trade|trading|manage) (?:and manage )?(?:your|for your) account\b|\bmake money online\b.{0,60}\b(?:secure|easy|best|start|join)\b|\b(?:best|secure|easy)\b.{0,30}\bways? to make money online\b"
+     r"|\b(trading|investment|mining|staking) (platform|site|app|account|pool)\b|\bforex\b|\bcrypto ?(trading|mining|arbitrage)\b"
      r"|\bguaranteed (profits?|returns?)\b|\b\d{1,3}\s?% (profit|returns?|a (day|week|month)|daily|weekly)\b|\b(you (can|could|will)|help you|start (earning|making|building)|teach you)\b.{0,30}\bpassive income\b|\bpassive income (opportunity|stream|with|from (crypto|trading))\b"
      r"|\bmy (uncle|aunt|mentor|teacher|cousin)\b.{0,40}\b(insider|signals?|tips? on (crypto|trading))\b"
      r"|\bwithdraw(al)?\b.{0,30}\b(fee|tax|deposit)\b|\bliquidity pool\b|\binvest(ing)?\b.{0,30}\b(with me|together|in (crypto|bitcoin|usdt|gold|forex)|on (this|the|my) (platform|site|app))\b"
@@ -98,22 +113,44 @@ PATTERNS = [
      r"|\b(let me|i will|i'?ll|i can) (guide|mentor|coach) you\b.{0,40}\b(trad\w*|invest\w*|crypto|platform|regist\w*|sign ?up|profits?|step|process|market|wallet|deposit|withdraw\w*)\b|\b(buy|send)\b.{0,15}\b(usdt|usdc|btc|bitcoin|eth|crypto)\b.{0,60}\b(platform|site|app|wallet)\b"),
     ("emergency", "warn", "Emergencies, fees and blocked funds",
      r"\b(medical|family|urgent) emergency\b|\b(is|have|having) an emergency\b(?! at work)|\bin (the )?hospital\b.{0,40}\b(can ?not|can'?t|unable to) pay\b|\b(in|at|to) (the )?hospital\b.{0,60}\b(bill|pay|money|surgery|urgent)\b|\bneeds? (urgent )?surgery\b"
-     r"|\bstranded\b|\bdetained\b|\barrested\b|\bcustoms (office|officer|duty|is holding|held|seized)\b|\b(account|funds|card)( has| have)? (is|was|got|are|been) (frozen|blocked)\b"
+     r"|\bstranded\b|\b(?:i|i'm|we|he|she|son|daughter|brother|sister|me)\b.{0,12}\b(?:was|am|been|got|were|is|being|are)\b.{0,10}\b(?:detained|arrested)\b(?! for (?:drunk|shoplift))|\bcustoms (office|officer|duty|is holding|held|seized)\b|\b(account|funds|card)( has| have)? (is|was|got|are|been) (frozen|blocked)\b"
+     r"|\b(?:feeding|upkeep) (?:fee|money|allowance)\b|\bno (?:food|money)\b.{0,30}\b(?:here|please|help|to (?:eat|feed|buy|pay))\b|\bi (?:don'?t|do not|didn'?t) have (?:any |enough )?(?:money|food)\b.{0,40}\b(?:please|pls|help|can you|could you)\b|\b(?:help|assist) me\b.{0,40}\b(?:buy|get)\b.{0,15}\b(?:food|my med\w*|drugs)\b|\b(?:i|he|she|my \w+|mom|mum|dad|son|daughter)\b.{0,15}\bneed(?:s|ed)?\b.{0,15}\b(?:surgery|operation|treatment)\b|\b(?:\w+ )?money for (?:the |her |his |my )?(?:surgery|operation|treatment|hospital)\b"
+     r"|\b(?:(?:don'?t|do not|no|not|without) (?:have )?(?:any )?access to (?:my |any |the )?(?:\w+ )?(?:bank|account|funds?|money|financial|cards?|salary)|(?:can'?t|cannot|can not) access my (?:bank|funds?|money|salary))\b|\b(?:salary|account|bank|payment|money|funds?)\b.{0,60}\bi (?:do not|don'?t|can'?t|cannot) (?:have )?access(?: to)? it\b|\bmy (?:bank )?account (?:was|is|has been) close[d]?\b|\bi need to pay\b.{0,20}\b(?:hospital|medical|doctor'?s?|surgery) bills?\b|\b(?:my )?(?:card|wallet|purse) (?:i lost|was stolen|got stolen|is lost|got lost)\b|\bi lost my (?:card|wallet|purse)\b.{0,60}\b(?:please|help|can'?t|money)\b"
      r"|\b(my|an|the|claim|release)\b.{0,12}\binheritance (money|fund|is|fee|tax|worth|of)\b|\b(parcel|package|consignment|box)\b.{0,40}\b(is (being )?held|holding|pay|fee|release)\b|\bleave (form|request|fee|application)\b"),
+    ("plea", "warn", "Money, trouble and a call for help in one message",   # counts when CRY and TROUBLE are close by
+     rf"\b(?:money|cash|fees?|bills?|loan|funds?|payment|feeding|no food|cards)\b|{_SUM}"),
+    ("fortune", "bad", "Promises a fortune, a prize, a cheap loan or a valuable box",
+     r"\b(?:inherit(?:ance|ed)|abandoned|deposited|donate|donation|sealed|consignment)\b.{0,60}(?:\b(?:sum|funds?|millions?|box|trunk|gold|bullion)\b|[$€£]\s?\d[\d,.]{4,}|\d[\d,.]*\s?million)|\b(?<!lump )(?:sum|amount|total(?: money)?) (?:of|in)\b.{0,30}(?:[$€£]\s?\d[\d,.]{6,}|\d[\d,.]*\s?million)\b|\b(?:safe|trunk|metal|sealed) box(?:es)?\b.{0,50}\b(?:money|cash|gold|dollars|contain\w*)\b|\b\d+ ?kg of (?:\w+ )?gold\b|\b(?:the |my )?(?:money|cash|diamonds?|gold) in (?:the|a|my) (?:box|trunk|package|suitcase|luggage)\b|\b(?:deliver|send|receive|keep|collect|secure)\w*\b.{0,40}\b(?:box(?:es)?|package|luggage|suitcase|consignment|diamonds?|trunk)\b.{0,80}\b(?:safe(?:ly)?|legally|till i|until i|(?:when|before) i come|diplomat\w*|to you)\b|\bdiplomat\w*\b.{0,60}\b(?:deliver|box|luggage|suitcase|package|fund)\w*|\bhelp me (?:to )?(?:secure|receive|keep|move)\b.{0,30}\b(?:money|funds?|box|package|in your country|something)\b|\bsomething (?:that )?i (?:would |will |\'d )?(?:like|want) you to help me (?:to )?(?:secure|keep|receive)\b|\b(?:\d+ ?% )?of the total funds?\b|\b(?:offer(?:ing)? (?:of )?|give|render|provide|grant|got my|get a|need a|need an? \w+)\s?loans?\b.{0,100}\b(?:\d+ ?%|per ?cent|interest|collateral|bad credit|lenders?|trustworthy|urgent\w*|contact|testif\w*)\b|\b(?:testify|testimony)\b.{0,60}\bloan\b|\bgold (?:bullion|bars|dust)\b.{0,60}\b(?:you|your|partner|security|buyer|sell)\b"
+     r"|\b(?:security|courier|diplomatic|delivery|shipping|finance) (?:company|agent|courier|method|firm)\b.{0,60}\b(?:box|trunk|package|funds?|consignment|money|gold)\b|\b(?:my|the) (?:box|package|consignment|trunk)\b.{0,60}\b(?:security|courier|diplomatic|delivery) (?:company|agent|courier)\b|\b(?:stand|act|present you) as (?:my |the |his |a )?(?:trustee|beneficiary|next of kin|foreign partner)\b|\bnext of kin\b.{0,60}\b(?:fund|claim|bank|deceased|transfer)\b|\b(?:foreign|reliable|trustworthy)(?: \w+)? partner\b.{0,60}\b(?:fund|transfer|business|bank|million)\b"
+     r"|\b(?:your|you|u)\b.{0,30}\b(?:profile|name|number|email|account|page|i ?d)?\b.{0,20}(?:\b(?:selected|picked|chosen|emerged)\b.{0,50}\b(?:winners?|prizes?|lottery|jackpot|grant|promo\w*|beneficiar\w+|cash)|\b(?:has|have|'ve) won (?:a |the (?:sum|amount) )?.{0,12}(?:cash|prize|[$€£]\s?\d))|\b(?:winners?|beneficiar(?:y|ies)) list\b|\b(?:claim|receive|get|got|apply for|heard about)\b.{0,30}\b(?:your |the |my |my own )?(?:\w+ ){0,3}(?:grants?|winnings|cash prize|prize money|lottery (?:money|winnings)|compensation fund|financial (?:support|assistance) program\w*)\b(?! (?:from|for) (?:college|school|university|research)| scholarship)|\bi (?:just )?(?:won|got|received|claimed) [$€£]\s?\d[\d,]{4,}.{0,120}\b(?:you|your|apply|link|claim|list)\b|\b(?:ongoing|hig|federal|government|empowerment|relief) (?:\w+ )?(?:money )?grants?\b(?! (?:proposal|application|writing))|\bgrant\b.{0,60}\b(?:confirm your payment|deliver\w*|48 hours|agent)\b|\b(?:tell you|details?) (?:how to|in|on how to) (?:get|getting|claim|claiming) (?:my|the) funds?\b|\bfound your stolen money\b"
+     r"|(?<!\d)\d[\d,.]*\s?(?:m|million|billion)\b.{0,220}\b(?:beneficiary|next of kin|security company|assist(?:ance)? (?:me|us|is needed)|your (?:\w+ )?(?:account|custody|assistance|country)|on my behalf|(?:transfer|move|send|give|deliver)\w* .{0,40}\b(?:you|your))\b|\b(?:assist (?:me|us)|beneficiary|next of kin|your assistance|transfer (?:the |this |of )*(?:sum|funds?|total|amount|money))\b.{0,160}(?<!\d)\d[\d,.]*\s?(?:m|million|billion)\b(?! (?:people|followers|views|users|years|miles))|\b(?:hundred thousand|million) (?:united states?|u\.?s\.?|american) dollars\b"
+     r"|\b(?:risk[- ]free|confidential\w*|strict(?:est)? confidence|successful (?:execution|conclusion|completion) of)\b.{0,80}\b(?:transaction|deal)\b|\b(?:transaction|deal)\b.{0,80}\b(?:risk[- ]free|confidential\w*|strict(?:est)? confidence)\b|\b(?:transfer|move|remit|pay)\w*\b.{0,50}\b(?:funds?|money|sum)\b.{0,50}\binto your (?:\w+ )?account\b|\b(?:private|direct|confidential) (?:telephone|phone)\b.{0,15}\bfax\b|\b(?:telephone|phone) and fax numbers?\b.{0,60}\b(?:reply|contact|send|urgent|transaction|easy)\b"
+     r"|\bas (?:the |his |her |my |a )?next of kin\b|\bfew months to live\b|\b(?:\d+ ?%|per ?cent) (?:of|for|will be|to)\b.{0,40}\b(?:total (?:sum|amount|fund|money)|(?:the|this) funds?|for you|your share|your assistance)\b|\bmy late (?:father|husband|client|uncle|wife|boss)\b.{0,160}\b(?:deposited|sum of|\d[\d,.]*\s?m(?:illion)?|consignment|funds)\b"
+     r"|\b(?:health and human services|dhhs)\b.{0,80}\b(?:grant|program\w*|money|support)\b|\bspoil (?:you|u) with (?:my )?money\b|\b(?:sugar (?:daddy|momma|mummy|mommy))\b.{0,60}\b(?:allowance|weekly|pay|send|money|\$)|\bdo (?:you|u) need money\b.{0,20}\bsend\b"
+     r"|\b(?:send|give)\b.{0,20}\byour (?:full )?(?:name|names|details)\b.{0,60}\b(?:address|phone|number)\b.{0,120}\b(?:gifts?|package|parcel|jewel\w*|surprise|deliver\w*)\b|\b(?:gifts?|package|parcel|jewel\w*|surprise)\b.{0,160}\b(?:send|give|need)\b.{0,20}\byour (?:full )?(?:name|names|details|address)\b"),
+    ("pressure", "warn", "Uses your feelings to get something",
+     r"\bif (?:you|u) (?:really |truly |do |actually )?(?:love|loved|trust|trusted|care|cared)(?: about| for)? me\b.{0,30}\b(?:help|send|pay|get|buy|give|do (?:this|it|that|as)|prove)\b|\b(?:help|send|pay|buy|do (?:this|it))\b.{0,30}\bif (?:you|u) (?:really |truly |do )?(?:love|trust|care)(?: about| for)? me\b|\bprove (?:to me )?(?:that )?(?:you|u|your|ur) (?:really )?(?:love|trust)\b|\b(?:as|being) my (?:wife|woman|queen|husband|man|lover)\b.{0,20}\byou (?:should|are supposed|have to|must|are not supposed|need to)\b"
+     r"|\bif (?:you|u) (?:don'?t|do not) help me\b|\b(?:you|u)(?:'re| are|r)? (?:the )?only (?:one|person|hope) (?:that |who |i )?(?:can |i can |could )?(?:help|save|trust|have)\b.{0,20}\b(?:me|with|for|this)?\b.{0,30}\b(?:money|help|pay|send|life|please)\b|\bmy life (?:depends|is) (?:on|in) (?:you|your hands?)\b|\bi (?:will|would) (?:kill myself|die)\b.{0,30}\b(?:if|without|help)\b.{0,20}\b(?:you|money|help)\b|\bdon'?t (?:you )?want (?:me|us) to (?:come|be together|meet)\b.{0,60}\b(?:pay|money|fee|send|help)\b"),
     ("offplatform", "warn", "Moves the chat off the app",
      r"\b(let'?s|can we|we should|add me|text me|message me|talk|chat|move|continue)\b.{0,30}\b(on|to|via)\b (my )?(whats ?app|tele ?gram|hangouts|google chat|signal|kik|wechat|viber|line)\b"
      r"|\b(add|here is|here'?s|this is|save) my (whats ?app|tele ?gram|hangouts|kik|wechat|viber|signal)\b"
+     r"|\b(?:do (?:you|u) have|are (?:you|u) on|have (?:you|u) got|download|install|open|text me (?:in|on)|write (?:me )?(?:on|in|through|via)|better on|talk (?:better )?on|send me your|give me your|what'?s your|can i have your)\b.{0,15}\b(?:hangouts?|google ?chat|zangi|yahoo messenger|tele ?gram|kik|wechat|viber|whats ?app|signal|skype|gmail)\b(?! (?:notification|update|group|status))|\b(?:write|contact|email|message|reach|text) me (?:back )?(?:through|via|on|at|directly on|directly to) my (?:\w+ )?(?:email|e-?mail|gmail|private|personal|number|contact)\b|\bsend me (?:your )?(?:private )?(?:email|e-?mail|gmail)(?: address)?\b.{0,40}\b(?:so|chat|talk|private|pri?vet|there)\b|\b(?:whats ?app|tele ?gram) (?:me|number)\b.{0,30}(?:\+?\d{6,}|\bif you\b)"
      r"|\bmy (whats ?app|telegram|hangouts|kik|wechat|viber)( number| id| username)? is\b|\b(this|the) app is(n'?t| not) (safe|secure|good)\b"),
     ("novideo", "warn", "Avoids video or calls",
      r"\b(camera|webcam|cam|front camera)\b.{0,12}\b(broken|not working|doesn'?t work|stopped working|damaged|faulty)\b"
      r"|\bcan'?t (do |make |have )?(a )?(video|video ?calls?|video ?chat|facetime)\b|\bcan'?t (ever )?call\b.{0,30}\b(rig|ship|base|camp|network|security|allowed)\b|\bno video ?calls?\b"
-     r"|\bnot allowed\b.{0,20}\b(calls?|video|phones?)\b|\bfor security reasons\b|\b(my|the|our) (location|mission|position|unit|work|job|operation|assignment|whereabouts)\b.{0,15}\bclassified\b|\b(it|that|this)('?s| is) classified\b(?! as)|\b(phones?|internet|calls?) (is|are) restricted\b"),
+     r"|\bnot allowed\b.{0,20}\b(calls?|video|phones?)\b|\bfor security reasons\b|\bnot (?:allowed|permitted) to (?:send|share|make|take|use|be on|do|have) (?:any )?(?:pictures?|photos?|calls?|videos?|video ?calls?|phones?|cam(?:era)?|face ?book)\b|\b(?:can ?not|can'?t|can´t|unable to) (?:go|come|be|get) on (?:cam|camera|webcam|video)\b|\b(?:laptop|computer|phone|desktop)\b.{0,30}\b(?:does(?: not|n'?t)|has no|without)\b.{0,12}\b(?:have )?(?:a )?(?:cam|camera|webcam)\b|\bnot possible (?:for me )?to (?:show|video|call)\b|\b(?:radar|satellite) (?:system|signal)\b.{0,60}\b(?:cam|call|video)\b|\b(my|the|our) (location|mission|position|unit|work|job|operation|assignment|whereabouts)\b.{0,15}\bclassified\b|\b(it|that|this)('?s| is) classified\b(?! as)|\b(phones?|internet|calls?) (is|are) restricted\b"),
     ("secrecy", "warn", "Asks for secrecy",
      r"\bdon'?t tell (anyone|anybody|your (family|friends|kids|children|son|daughter|bank))\b|\bkeep (it|this) (a )?(secret|between us|private)\b"
      r"|\b(is|be|stay|remain) our (little )?secret\b|\bdelete (this|the|our|these) (chat|messages?|conversation)\b|\b(if|when) the bank asks\b"),
     ("persona", "info", "Jobs and stories scammers often use",
-     r"\boil rig\b|\boffshore (rig|platform|engineer|contract)\b|\bdeployed (to|in|overseas)\b|\bpeacekeep|\bmilitary base\b|\bun doctor\b"
+     r"\bpeace ?keeping\b|\b(?:military|army|orthop\w+) (?:doctor|surgeon|nurse)\b|\b(?:work|working|serve|serving|am|i'?m|staff|sergeant|general|captain|major|colonel)\b.{0,30}\b(?:with|in|for|of) (?:the )?(?:u\.?s\.?|united states|us) (?:army|navy|military|marines?|air force)\b|\b(?:war zone|high seas?)\b|\b(?:marine|drilling|petroleum|offshore) engineer\b|\b(?:currently|presently|right now|now|stationed|based|deployed)\b.{0,30}\b(?:in|at) (?:syria|yemen|afghanistan|iraq|libya|kabul|somalia|baghdad|damascus|south sudan)\b|\b(?:lost|loss of) my (?:wife|husband)\b|\bmy (?:wife|husband) (?:died|passed)\b|\bsingle (?:father|mother|dad|mom) of (?:only |one |a )"
+     r"|\boil rig\b|\boffshore (rig|platform|engineer|contract)\b|\bdeployed (to|in|overseas)\b|\bpeacekeep|\bmilitary base\b|\bun doctor\b"
      r"|\bunited nations\b|\bon (a|the) (cargo )?(ship|vessel)\b|\bcontract (abroad|overseas)\b|\bwidow(er|ed)?\b|\bmy late (wife|husband)\b"),
+    ("opener", "info", "Opens the way scammers' first messages often do",
+     r"\b(?:sorry|pardon|forgive me|apologi[sz]e|excuse me)\b.{0,25}(?:\b(?:intrud\w*|infring\w*|invad\w*|barg(?:e|ing)|bump\w*)\b.{0,25}\b(?:privacy|profile|you|request)|\b(?:disturb\w*|bother\w*)\b.{0,25}\b(?:privacy|profile|request|adding you|your contact))\b|\b(?:infring|intrud|invad)\w* (?:on |into |in |upon )?(?:your|ur) (?:privacy|profile)\b|\b(?:face ?book|the app|it) suggested (?:you|u|your)\b|\b(?:suggest(?:ion|ed) (?:list|box)|(?:people|friends) (?:i|you) may know)\b"
+     r"|\b(?:came|come) (?:across|accross|through) (?:your|ur) (?:\w+ ){0,2}(?:profile|name|picture|page)\b|\b(?:your|ur) (?:\w+ )?(?:profile|picture|smile)(?: picture)? (?:caught|got|attracted|drew|is irresistible)\b|\b(?:could(?: not|n'?t)|can'?t) (?:ignore|resist|help|let|take my eyes|go)\b.{0,60}\b(?:profile|without (?:dropping|sending|saying|writing))\b|\b(?:am|i'?m|im) \w+(?: \w+){0,2} by name\b|\bmy names? (?:are|is) \w+(?: \w+){0,3} by name\b|\b(?:accept(?:ing|ed)?) my (?:friend(?:ship)? )?request\b|\bi mean no harm\b|\bi (?:don'?t|dont|do not) mean (?:no|any) harm\b"
+     r"|\b(?:searching|looking) for (?:an? )?(?:old |ex[- ]military )?(?:friend|personnel|classmate)s?\b.{0,50}\b(?:when|and|came|saw)\b|\bhope (?:you|u) (?:don'?t|dont|do not) mind (?:me |my |being |if i )?(?:adding|added|contacting|being|writing|sending)\b"),
     ("lovebomb", "info", "Fast, intense affection",
      r"\bsoul ?mate\b|\bmy (queen|king|angel)\b|\bgod (sent|brought) you\b|\bnever felt this way\b|\bi love you\b(?! (r|re)\b)|\b(will you|please|want to|going to|i will|i'?ll) marry (me|you)\b"
      r"|\bspend (the rest of )?my life with you\b|\bwe (are|were) meant to be\b(?! (a|an|the|funny|joking))|\byou complete me\b|\bfell in love with you\b"),
@@ -121,23 +158,30 @@ PATTERNS = [
 
 # Friends and dates split small bills. Only a small, stated amount for something shared counts, and nothing that
 # sounds like need: "send me $20 for the tickets" yes, "please send $40 for my phone bill" no.
-SHARED = re.compile(r"\b(dinner|lunch|brunch|breakfast|drinks?|pizza|takeaway|takeout|coffees?|tickets?|cinema|movie|concert|gig|cab|taxi|uber|lyft|your (half|share)|split)\b", re.I)
+SHARED = re.compile(r"\b(dinner|lunch|brunch|breakfast|drinks?|pizza|takeaway|takeout|coffees?|tickets?|cinema|movie|concert|gig|cab|taxi|uber|lyft|parking|your (half|share)|split)\b", re.I)
 NEEDY = re.compile(r"\b(please|need|urgent\w*|emergency|help|borrow|lend|loan|visa|flight|plane|airport|bus|train|visit you|see you|come to you|gift ?cards?|crypto|bitcoin|btc|usdt|(?:pay|paying|give) (?:you|u|it) back|asap|right now|immediately|"
                    r"fees?|customs|bills?|rent|phone|data|account|wire|western union|money ?gram)\b", re.I)
-AMOUNT = re.compile(r"[$€£]\s?(\d[\d,]*)|(?<![\d,.])(\d[\d,]{0,14})(?:\.\d{1,4})?\s?(?:usd|dollars?|euros?|pounds|bucks)", re.I)
+AMOUNT = re.compile(r"[$€£]\s?(\d[\d,]*)|(?<![\d,.])(\d[\d,]{0,14})(?:\.\d{1,4})?\s?(?:[$€£]|usd|dollars?|euros?|pounds|bucks)", re.I)
 
 
 # What makes the same words harmless: "you don't have to send me money", "I have to send money to my family", "my boss put the money in my account".
-REFUSED = re.compile(r"\b(?:don'?t (?:have|need|want|ever|feel|think|let|believe|trust|expect|you dare)|do not (?:have|need|want|ever)|didn'?t (?:ask|want|mean|tell|say|expect)|wouldn'?t|(?:would|will) (?:never|not)|won'?t(?! you)|not (?:going to|gonna|here to) ask|never (?:ask|want|need|take|accept)\w*|not asking(?! for (?:much|a lot))|no need)\b[^,.;!?]*$", re.I)
+_SMALL = r"(?:ever|even|really|you|u|me|us|to|have|need|want|wanted|feel|think|like|ask|asking|asked|let|expect|expecting|for|that|i|should|would|just|please|must|be|going|gonna|tell|telling|mean|supposed|obligated|worry|about|it|of|when|people|men|guys|anyone who|someone who)"
+# A refusal only counts when nothing but small words stands between it and the request: "you don't have to send me money" yes, "I don't have food can you send me money" no.
+REFUSED = re.compile(rf"\b(?:don'?t|do not|didn'?t|did not|wouldn'?t|would not|won'?t|will not|can'?t|cannot|never|not|no need|refuse|without|instead of)(?: {_SMALL})*(?: (?:send|sending|give|giving|buy|buying|wire|pay) (?:me |you |him |her |us )?(?:\w+ ){{1,3}}(?:or|nor))?(?: {_SMALL})*\s*$", re.I)
 UNLESS = re.compile(r"^[^.!?]{0,60}\b(?:unless|if (?:it|this|i|things) (?:wasn'?t|weren'?t|was not|were not|didn'?t|had|hadn'?t))\b", re.I)   # "I would never ask you to send money unless it was urgent" does ask
-MY_OWN = re.compile(r"\b(?:i|we)(?:'m| am|'ve)? (?:have|had|need|got|get|used|always|still|usually|must|should|sometimes|also|just|going|gotta)(?: to| \w+){0,2} ?$|^\W*(?:gotta|just|have to|had to)(?: \w+){0,2} ?$|\b(?:i|we) $|\bmy (?:boss|company|work|employer|job|client|customers?|bank|dad|mom|mum|parents) (?:\w+ )?$", re.I)
-THEY_ASK = re.compile(r"\b(?:my (?:mom|mum|mother|dad|father|parents|brother|sister|son|daughter|kids?|ex|grand\w+|cousin|friends?|niece|nephew)|he|she|they|a scammer|some(?:one|body)|every(?:one|body)|mom|dad|guys|men|women|girls|people|strangers|scammers|others|so many) (?:\w+ ){0,2}?(?:asks?|asked|asking|wants?|wanted|told|texted|begged|begging|tried|used|would|sent|gave)\b(?!.*\byou\b)|\bscam(?:mer)?s?\b[^,.;!?]*\b(?:asking|asked|asks|saying|to)\b[^,.;!?]*$", re.I)
+MY_OWN = re.compile(r"\b(?:i|we)(?:'m| am|'ve)? (?:have|had|need|got|get|used|always|still|usually|must|should|sometimes|also|just|going|gotta)(?: to| (?!you\b|u\b)\w+){0,2} ?$|^\W*(?:gotta|just|have to|had to)(?: \w+){0,2} ?$|\b(?:i|we) $|\bmy (?:boss|company|work|employer|job|client|customers?|bank|dad|mom|mum|parents) (?:\w+ )?$", re.I)
+THEY_ASK = re.compile(r"\b(?:my (?:mom|mum|mother|dad|father|parents|brother|sister|son|daughter|kids?|ex|grand\w+|cousin|friends?|niece|nephew)|he|she|they|a scammer|some(?:one|body)|every(?:one|body)|mom|dad|guys|men|women|girls|people|strangers|scammers|others|so many) (?:\w+ ){0,2}?(?:asks?|asked|asking|wants?|wanted|told|texted|begged|begging|tried|used|would|sent|gave)\b(?!.*\byou\b)|(?<!not )(?<!not a )(?<!no )\bscam(?:mer)?s?\b(?! i\b| i'm\b)[^,.;!?]*\b(?:asking|asked|asks|ask|saying|say|write|writes|to)\b[^,.;!?]*$", re.I)
+# "I'll send you the money", "did he ask you to send money?", "my tenant will send me the money": an offer, a friend who warns, somebody else.
+AN_OFFER = re.compile(r"\b(?:(?:you|u)(?:'d| would) like to|(?:you|u) want to|(?:do|did) (?:you|u) (?:want|need|have) to|i'?ll|i will|let me|i (?:want|need|have|wanna|would like|'d like|can|could|may|might|should)(?: to)?|can i|should i|may i|i'?m (?:going to|gonna|happy to|glad to)|i am (?:going to|gonna|happy to|glad to)|happy to|i(?:'d| would) (?:like|love|be happy) to|going to|gonna)\s*(?:\w+ )?$", re.I)
+WARNS = re.compile(r"\b(?:he|she|they|anyone|anybody|someone|somebody|your (?:friend|boyfriend|girlfriend|guy|man|soldier)|a (?:guy|man|woman|stranger|person)|people|who|whoever)(?:'s| is| are| has| have| ever| will| would)*(?: \w+)? (?:ask|asks|asked|asking|want|wants|wanted|tell|tells|told|get|gets|got|begs|begged)(?: \w+)? (?:you|u) (?:\w+ )?to\s*$|\bwhy (?:would|did|do|are|were|should) (?:you|u)(?: \w+)?\s*$|\b(?:did|have|would|do) (?:you|u) ever\s*$|\bif (?:someone|somebody|anyone) (?:writes?|says?|asks?)\b[^.!?]*$", re.I)
+SOMEBODY = re.compile(r"\b(?:my|the|our|his|her|their|an?) (?:(?!agent|lawyer|friend|account)\w+ ){1,2}(?:will|would|can|could|should|has to|have to|is going to|are going to|is gonna|won'?t|didn'?t|always|usually|used to|never) $", re.I)
 MY_STORY = re.compile(r"\bwork(?:ed|s|ing)? (?:at|for)\s*$|\bwhat(?: is| are)?\s*(?:an?\s*)?$|\b(?:got|get|took|have|had|paid)(?: off)? (?:a|the|my) (?:\w+ )?$|\bi (?:had to|just|already)? ?(?:pay|paid)\b[^,]*$|\bmy mortgage\s*$", re.I)
-MY_FEE = re.compile(r"\b(?:i|we)(?:'ve)? (?:had to |just |already |once |always |usually )*(?:pay|paid)\b[^,]*$|\bwhat(?: is| are)?\s*(?:an?\s*)?$|\b(?:he|she|they|my \w+) (?:had to |just |already )?paid\b[^,]*$", re.I)   # a fee is only their own affair once it is paid
-AFTERWARDS = re.compile(r"^\W*(?:got|were|was) (?:stolen|hacked|leaked)|^\w*\s*(?:worth of|of new|for the parking)|^(?: (?:for|of|in) (?-i:[A-Z])\w+| on (?:this|that|the|my) \w+)?\s*(?:are|is|was|were) (?:killing|insane|crazy|high|ridiculous|nuts|wild|a joke)", re.I)
+ASKS_WHY = re.compile(r"\b(?:if|unless|why|when) (?:you|u) (?:don'?t|do not|can'?t|cannot|can not|won'?t|didn'?t)\s*$|\bwhy (?:don'?t|can'?t|won'?t|didn'?t) (?:you|u)(?: just)?\s*$|(?:^|[.!?,;] ?|\b(?:baby|babe|honey|please|dear|love) )(?:don'?t|can'?t|won'?t|couldn'?t) (?:you|u)(?: just| please)?\s*$", re.I)   # "why don't you send me money", "if you can't lend me 500"
+MY_FEE = re.compile(r"\bspent\b[^.!?]{0,30}\bon (?:\w+ )?$|\b(?:i|we)(?:'ve)? (?:had to |just |already |once |always |usually )*(?:pay|paid)\b[^,]*$|\bwhat(?: is| are)?\s*(?:an?\s*)?$|\b(?:he|she|they|my \w+) (?:had to |just |already )?paid\b[^,]*$", re.I)   # a fee is only their own affair once it is paid
+AFTERWARDS = re.compile(r"^\W*(?:got|were|was) (?:stolen|hacked|leaked)|^\w*\s*(?:worth of|of new|for the parking)|^(?: (?:for|of|in) (?-i:[A-Z])\w+| on (?:this|that|the|my) \w+)?\s*(?:are|is|was|were) (?:killing|insane|crazy|high|ridiculous|nuts|wild|a joke|awful|terrible)|^ in my divorce", re.I)
 TO_FAMILY = re.compile(r"\b(?:(?:to|for) )?my (?:family|mom|mum|mother|dad|father|parents|brother|sister|son|daughter|kids|children|ex|grand\w+|cousin|friends?|landlord|niece|nephew|(?:savings |checking |bank |own |other )?account)\b|\bhome\b|\bfor the (?:house|rent|mortgage|car)\b", re.I)
 A_THING = re.compile(r"^(?:send|forward|transfer) (?:me |us |him |her )?(?:the |a |an |that |your |some )?(?:\w+ )?(?:pictures?|pics?|photos?|links?|videos?|screenshots?|addresses|address|recipes?|menus?|names?|details|list|ads?|listing) (?:of|to|for|from|with|about) (?:the|that|those|these|your|my|a|an) .*\d", re.I)   # "send me the link to the 500 dollar laptop"
-PROOF = re.compile(r"^\W*(?:\w+ ){0,2}(?:card|code|receipt|transfer|payment|deposit|che(?:ck|que)|bill)", re.I)   # a picture of those is what a scammer waits for
+PROOF = re.compile(r"\b(?:cards?|code|receipt|transfer|payment|deposit|che(?:ck|que)|bill)\b", re.I)   # a picture of those is what a scammer waits for
 NEW_THOUGHT = re.compile(r"[.!?;\n]|\bbut\b|(?<!not )(?<!n't )(?<!ever )\bso\b(?! (?:much|many|badly|bad|desperate|far|poor|low)\b)|(?<!n't )(?<!not )(?<!to )(?<!never )\bjust\b(?= (?:\w+ )?(?:send|lend|loan|wire|transfer|cash ?app|zelle|venmo|pay|help|spot|buy|put|get)\b)|(?<!not )\b(?:please|pls|plz)\b(?! (?:don'?t|do not|never))|(?<!ask )\bif (?:you|u)\b(?= (?:can |could |just |would |will |please )?(?:send|lend|loan|wire|help|pay|buy)\b)", re.I)
 
 
@@ -149,47 +193,110 @@ def clause(text, at):
 
 def harmless(text, hit):
     """Whether the words around it say that nobody is asked for money here."""
-    before, after = clause(text, hit.start()), text[hit.end():hit.end() + 80]
+    before, after, said = clause(text, hit.start()), text[hit.end():hit.end() + 80], hit.group()
+    sentence = re.split(r"[.!?;\n]|\bbut\b", text[max(0, hit.start() - 120):hit.start()])[-1]
     if re.search(r"\byou never\s*$", before, re.I) or UNLESS.search(after):
         return False
-    refused = REFUSED.search(before)
+    refused = REFUSED.search(sentence) and not ASKS_WHY.search(sentence)
+    if WARNS.search(sentence) or re.match(r"(?:send|lend|loan|wire|transfer|give|pay)\b(?: you\b|ing you\b)", said, re.I) and AN_OFFER.search(sentence) or re.match(r"(?:send|wire|transfer)\b", said, re.I) and not re.match(r"\w+ (?:me|us|him|her)\b", said, re.I) and AN_OFFER.search(sentence):
+        return True
+    if re.search(r"\b(?:bank|routing|sort code|iban)\b", said, re.I) and re.search(r"\bi (?:just )?(?:forgot|lost|gave|know|don'?t (?:know|remember|have)|changed)\b[^.!?]*$", sentence, re.I) or re.search(r"\bcards?\b|\bcode\b", said, re.I) and re.search(r"\b(?:thank(?:s| you)|spent|bought|got)\b[^.!?]*$", sentence, re.I) \
+            or re.search(r"\b(?:feel|felt) \w+ when (?:you|u)\s*$|\b(?:offering|offered) to\s*$", sentence, re.I):
+        return True
+    if re.match(r"(?:load|top|recharge|fund)\b", said, re.I) and re.search(r"\bi (?:just |still |also )?(?:have|need|had|want|forgot|must|should|gotta|tried|can'?t)(?: to)? $", sentence, re.I) or re.search(r"\b(?:sweet|nice|kind|lovely|generous) (?:that|of) you\b[^.!?]*$", sentence, re.I):
+        return True
+    if re.match(r"(?:send|wire|transfer|pay)\b", said, re.I) and SOMEBODY.search(sentence):
+        return True
     if re.search(r"\bfees?$", hit.group(), re.I):
-        return bool(refused or MY_FEE.search(before) or AFTERWARDS.search(after))
+        small = [int((a or b).replace(",", "") or 0) for a, b in AMOUNT.findall(after)]
+        return bool(refused or MY_FEE.search(before) or AFTERWARDS.search(after) or small and max(small) <= 60 and re.match(r"[^.!?]{0,40}\b(?:is|was|costs?|of)\b", after, re.I))
     if re.search(r"\b(?:can you|could you|will you|would you)\b", before, re.I) and not refused:
-        return bool(A_THING.search(hit.group())) and not PROOF.search(after)
+        return bool(A_THING.search(hit.group())) and not PROOF.search(said + after[:25]) and not PROOF.search(" " + " ".join(said.split()[-4:]))
     return bool(refused or THEY_ASK.search(before) or MY_STORY.search(before) or AFTERWARDS.search(after) or MY_OWN.search(before) and TO_FAMILY.search(text[hit.start():hit.end() + 40])
-                or A_THING.search(hit.group()) and not PROOF.search(after))
+                or A_THING.search(hit.group()) and not PROOF.search(said + after[:25]))
 
 
-JOKE = re.compile(r"\b(?:lol|lmao|rofl|haha\w*|hehe\w*|jk|just kidding|kidding|joking|jaja\w*|kkk+|mdr|ptdr|xd)\b|[\U0001F602\U0001F923\U0001F61C\U0001F61D\U0001F609]", re.I)
+CRY = re.compile(r"\b(?:help|assist\w*|beg|begging|need (?:you|your|u|ur)|for god'?s sake)\b", re.I)
+TROUBLE = re.compile(r"\b(?:hospitals?|surgery|operation|sick|dying|bomb\w*|passport|visa|stranded|no (?:food|feeding)|feeding|starving|funeral|orphan\w*|medic(?:ine|ation)|(?:examination|exam|school|hospital|visa) fees?|war zone|shot|bullet|bandits|kidnapp\w*|detained)\b", re.I)
+JOKE = re.compile(r"\b(?:lol|lmao|rofl|(?:ha){2,}\w*|a?ha(?:ha)+|hehe\w*|hihi\w*|(?:rs){2,}|jk|just kidding|(?<!not )(?<!no )(?<!n't )(?:kidding|joking)|jaja\w*|kkk+|mdr|ptdr|xd)\b|[\U0001F602\U0001F923\U0001F61C\U0001F61D\U0001F609]", re.I)
+# A threat needs something that hurts: naked pictures, or a demand. "I have your contacts" and "I will share your photo with my sister" have neither.
+NAKED = re.compile(r"\b(?:nudes?|naked|sex|dick|penis|masturbat\w*|intimate|private (?:pics?|pictures?|photos?|videos?)|recorded (?:you|everything|our)|screen ?record\w*|desnud\w*|intim\w*|pelad\w*|nues?|nackt\w*|naakt\w*|nud[oaie])\b", re.I)
+DEMAND = re.compile(r"\b(?:pay|money|cash|gift ?cards?|bitcoin|usdt|hours?|minutes|block(?:s|ed|ing)?|ignor\w*|refus\w*|delete|unless|fbi|(?:your|ur) (?:wife|husband|family|boss|kids|parents|children)|leak\w*|ruin\w*|destroy\w*|viral|expose|answer|obey|police|jail|arrest\w*|pag\w+|dinero|plata|dinheiro|argent|geld|soldi|bitcoins?|betaal\w*|zahl\w*|bezahl\w*|horas?|heures?|stunden|uur|ore|bloque\w*|blocc\w*|blockier\w*|blokk\w*|arruin\w*|rovin\w*|zerstor\w*|verwoest\w*|destru\w*|detru\w*|publi\w*|familia|famille|familie|famiglia|familia)\b|[$€£]\s?\d|\d\s?[$€£]|\d (?:euros?|dollars|reais|pesos)\b", re.I)
+IN_A_FILM = re.compile(r"\b(?:movies?|films?|series|episode|book|novel|song|story about|news|scammers?|people who|some (?:guys?|people)|pelicula|filme|serie|livre|buch|libro|boek|spoil\w*|ending|the worst|so (?:handsome|beautiful|pretty|cute|funny)|birthday|wedding|don'?t mind|do not mind|boda|hochzeit|invitation|trip)\b", re.I)
+MY_JOB = re.compile(r"\b(?:i|i'm|i've|we|my|he|she|they|trabajo|gano|tengo|trabalho|ganho|lavoro|guadagno|ich|ik|je (?:travaille|gagne)|j'ai|ho)\b(?!.*\b(?:you|your|te|tu|du|dich|dir|ti|jij|je kunt|voce)\b)", re.I)
+MY_COMPUTER = re.compile(r"\b(?:never|don'?t|do not)(?: ever)? $|\b(?:scammers?|be careful|watch out|someone asks|(?:always |often )?asks? me to|(?:my|our) (?:company|boss|job|work|office|mom|mum|dad|father|mother|parents|grand\w+|brother|sister|son|daughter|it department|school)|i (?:had to|have to|installed|use|used|told (?:him|her|them)|need to)|(?:told|asked) (?:him|her|them) to|for my (?:new )?(?:job|work))\b[^.!?;\n]*$", re.I)
+
+
 SERIOUS = {   # what the page says about it: (what it looks like, what to do)
     "threat": ("a threat or blackmail", "Don't pay, and stop answering: the FBI and Britain's National Crime Agency advise both, because the demands go on. Keep the messages. What helps is under \"What to do now\""),
     "remote": ("a request to get into your phone or computer", "Such apps let somebody else use your banking app. If one is on your device already, go offline, remove it and call your bank"),
     "identity": ("a request for your papers, your card or a login", "With those somebody can open accounts in your name. Nobody you met online needs them"),
     "mule": ("a request to pass on money or parcels", "Those are often stolen, and the police find your name first. An ordinary favour can sound the same, so read the quotes"),
     "tasks": ("an offer of easy money for small tasks", "They pay a little at first, and then want a deposit to go on"),
+    "plea": ("a call for help with money because of some trouble", "Ask yourself why it is you, and not their family, bank or embassy"),
+    "fortune": ("the promise of a fortune, a prize, a cheap loan or a valuable box", "Nobody gives those to strangers. What follows is a fee, a tax or a customs bill, and nothing arrives"),
+    "pressure": ("using your feelings to get something", "Read the quotes. Somebody who cares takes a no"),
     "recovery": ("a promise to get lost money back", "People who were cheated once are looked for with such offers. The real authorities don't charge for it")}
 
 
 BY_KEY = {key: re.compile(rx, re.I) for key, _, _, rx in PATTERNS}
 
 
+def innocent(key, text, hit):
+    """Whether words that sound like this kind of request are a joke, a film, a job of their own or a warning."""
+    before = re.split(r"[.!?;\n]|\bbut\b", text[max(0, hit.start() - 120):hit.start()])[-1]
+    near = text[max(0, hit.start() - 160):hit.end() + 160]
+    if key == "threat":
+        naked = NAKED.search(near)
+        return bool(IN_A_FILM.search(near) or not naked and (not DEMAND.search(near) or JOKE.search(near) and not re.search(rf"{_SUM}|\bto (?:all )?(?:your|ur) (?:friends|family|contacts|wife|husband|boss)\b", near, re.I)))
+    if key == "tasks":
+        return bool(MY_JOB.search(before + hit.group()) and not re.search(r"\b(?:you|your|u)\b", hit.group(), re.I) or re.search(r"\bi (?:love|like|wish)\b", before, re.I))
+    if key == "remote":
+        return bool(MY_COMPUTER.search(before) or re.match(r"[^.!?]*\bif (?:someone|somebody|anyone)\b", text[hit.end():hit.end() + 40], re.I))
+    if key in ("identity", "codes"):
+        return bool(NO_SECRET.search(near) or REFUSED.search(before) or key == "codes" and re.match(r"(?:got|get|read|sent)\b", hit.group(), re.I) and re.search(r"\b(?:i|we|just|finally) (?:just |finally )?$", before, re.I))
+    return key in ("mule", "recovery", "fortune") and bool(REFUSED.search(before))
+
+
+# What a hotel, a flight, a parcel locker or a front door ask for.
+NO_SECRET = re.compile(r"\b(?:hotel|flights?|booking|reservation|reserva\w*|buchung|reservering|reservation|airbnb|building|front door|gate|garage|wi-?fi|alarm|parcel locker|packstation|paket|locker|% off|discount|coupon|promo|book (?:the|our|both|your) (?:flights?|tickets?|hotel|trip)|licen[cs]e plate|boarding pass|tarjeta de embarque|transfer (?:you|u) my (?:half|share))\b", re.I)
+APOSTROPHES = {0x2019: "'", 0x2018: "'", 0x02bc: "'", 0x00b4: "'", 0x60: "'", 0xff07: "'"}   # an iPhone types the curly one
+
+
 def wanted(key, text, abroad=()):
     """The first place in a message that counts for this kind, as a match, or None. abroad: the other languages to look in."""
+    text = re.sub(r"\n(?=\s*[$€£]?\d)", " ", text.translate(APOSTROPHES))   # "can you send me" and "$200" on the next line
     if key == "money" and splitting_costs(text):
         return None
-    cre, joking, at = BY_KEY[key], key in ("threat", "remote", "mule", "tasks", "recovery") and JOKE.search(text), 0
+    if key in ("fortune", "plea"):   # long letters, with lines broken anywhere
+        text = text.replace("\n", " ")
+    cre, joking, at = BY_KEY[key], key in ("mule", "fortune", "pressure", "plea") and JOKE.search(text), 0
     for _ in range(0 if joking else 30):   # a refusal at the start says nothing about a request further on
         if not (hit := cre.search(text, at)):
             break
-        if key == "money" and not harmless(text, hit) or key != "money" and not (key in ("threat", "remote", "mule", "tasks", "recovery") and REFUSED.search(clause(text, hit.start()))):
+        if key == "plea":
+            near = text[max(0, hit.start() - 300):hit.end() + 300]
+            if CRY.search(near) and TROUBLE.search(near) and re.search(r"\b(?:i|i'm|im|my|me|we)\b", near, re.I) and re.search(r"\b(?:you|u|your|ur|god)\b", near, re.I) and not REFUSED.search(clause(text, hit.start())):
+                return hit
+        elif key == "money":
+            if not harmless(text, hit):
+                return hit
+        elif not innocent(key, text, hit):
             return hit
         at = hit.start() + 1
-    return tongues.find(key, abroad, text) if abroad and not joking else None
+    hit = tongues.find(key, abroad, text) if abroad and not joking else None
+    return None if hit and key in ("threat", "tasks") and innocent(key, tongues.bare(text), hit) else hit
+
+
+STEPS = {"opener": "a first message like scammers send", "persona": "a job or a loss that keeps them away", "lovebomb": "big feelings", "offplatform": "moving to another app", "novideo": "a reason not to be seen", "secrecy": "keeping it secret", "emergency": "trouble or blocked money",
+         "pressure": "pressure with feelings", "plea": "a call for help", "money": "a request for money", "fortune": "a promise of money", "letter": "a letter about money", "investment": "an investment", "codes": "a request for a code", "identity": "a request for papers", "threat": "threats", "mule": "money or parcels to pass on"}
+ASKING = {"money", "plea", "fortune", "letter", "investment", "codes", "identity", "threat", "mule"}
 
 
 def splitting_costs(text):
     amounts = [int((a or b).replace(",", "") or 0) for a, b in AMOUNT.findall(text)]
+    if not amounts:
+        amounts = [int(n) for n in re.findall(r"\b(?:venmo|zelle|pay|send|cash ?app) me (\d{1,3})\b(?! ?(?:pesos|reais|k\b))", text, re.I)]   # "you can venmo me 25 for the pizza"
     if not amounts:   # "300 pesos" and the like, which the rule for amounts doesn't know
         return False
     text = re.sub(r"\b(?:i )?(?:hope|did|have) (?:you|u)\b[^.!?\n]*[.!?\n]", " ", text, flags=re.I)   # "I hope you had a good coffee. Send me $50"
@@ -300,7 +407,7 @@ def parse_text(text):
     elif any(x > 12 for x in seconds):
         day_first = False
     else:
-        day_first = plausible_order(plain, arabic)
+        day_first = plausible_order(plain, arabic or all(len(r[0]) == 2 == len(r[2]) and len(r[3]) == 4 and not r[7] for r in plain))   # "03/04/2025, 21:05" is how Europe writes the 3rd of April
     out = []
     for a, _sep, b, c, hh, mm, ss, ampm, sender, body, iso in rows:
         try:
@@ -312,24 +419,29 @@ def parse_text(text):
             h = int(hh)
             if ampm:
                 h = h % 12 + (12 if ampm.lower().startswith("p") else 0)
-            out.append({"at": datetime(y, mo, d, h, int(mm), int(ss or 0)), "sender": sender.strip(" ~"), "text": body.strip()})
+            passed = re.match(r"\[Forwarded from ([^\]\n]{1,60})\]", body.strip())   # Telegram writes these lines when messages are copied
+            body = re.sub(r"(?m)^\[(?:Forwarded from|In reply to) [^\]\n]*\]\s*", "", body.strip())
+            out.append({"at": datetime(y, mo, d, h, int(mm), int(ss or 0)), "sender": sender.strip(" ~"), "text": body.strip(), **({"passed": passed.group(1)} if passed else {})})
         except ValueError:
             continue
     return out
 
 
 ME = {"me", "you", "i", "myself", "ich", "du", "yo", "tu", "moi", "toi", "eu", "voce", "io", "ik", "jij", "her", "him", "she", "he", "them"}
-LABELS = {"ps", "p.s", "p.s.", "note", "nb", "n.b.", "re", "edit", "update", "today", "yesterday", "address", "date", "time", "name", "phone", "email", "subject", "from", "to", "link", "warning", "info"}
+LABELS = {"ps", "p.s", "p.s.", "note", "nb", "n.b.", "re", "edit", "update", "today", "yesterday", "address", "date", "time", "name", "phone", "email", "subject", "from", "to", "link", "warning", "info", "bank", "account", "routing", "iban", "swift", "bic", "sort", "amount", "price", "beneficiary", "holder", "reason", "city", "country", "zip", "street", "state", "receiver", "recipient", "total", "fee", "tracking", "number", "id", "username", "password", "whatsapp", "telegram", "instagram", "website",
+          "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"}
 
 
 def parse_undated(text):
     """A chat copied out of an app or typed up by hand: "Name: text" lines with no dates.
     Only names that come back count as people, so "PS: ..." or "Note: ..." stays part of the message above it."""
     line_re = re.compile(r"^\s*([^\W\d_][^:\n/@]{0,39}?)\s*:(?!//)\s*(.*)$")
-    lines = [(line, line_re.match(line)) for line in text.replace("\xa0", " ").splitlines()]
+    clock = r"\[?\d{1,2}[:.]\d{2}(?::\d{2})?(?:\s?[AaPp]\.?[Mm]\b\.?)?\]?"   # only the time of day: "[21:05] Mark: hi", "21:05 - Mark: hi", "Mark 21:05: hi"
+    lines = [re.sub(rf"^([^\W\d_][^:\n]{{0,30}}?),? {clock}:\s", r"\1: ", re.sub(rf"^\s*{clock}\s?(?:-\s)?(?=[^\W\d_])", "", line)) for line in text.replace("\xa0", " ").replace("\u202f", " ").splitlines()]
+    lines = [(line, line_re.match(line)) for line in lines]
     heads = [fold(m.group(1)) for _, m in lines if m and len(m.group(1).split()) <= 4]
-    counts = Counter(h for h in heads if h not in LABELS)
-    people = {h for h, n in counts.items() if n >= 2 or h in ME or h.split()[0] in clues.names()["first"]} if len(counts) > 2 else set(counts)
+    counts = Counter(h for h in heads if h not in LABELS and h.split()[0] not in LABELS)
+    people = {h for h, n in counts.items() if n >= 2 or h in ME or h.split()[0] in clues.names()["first"] and any(m and fold(m.group(1)) == h and re.search(r"[^\W\d_]{2}", m.group(2)) for _, m in lines)} if len(set(heads)) > 2 else set(counts)
     if not people or len(people) > 6:
         return []
     names, out = {}, []
@@ -365,7 +477,7 @@ def parse_telegram(data, case=None):
         try:
             at = datetime.fromisoformat(m["date"])
             at = at.astimezone(system_zone()[0]).replace(tzinfo=None) if at.tzinfo else at   # exports use the device's own clock
-            out.append({"at": at, "sender": str(m.get("from") or "Deleted Account"), "text": str(text or "")})
+            out.append({"at": at, "sender": str(m.get("from") or "Deleted Account"), "text": str(text or ""), **({"passed": str(m["forwarded_from"])} if m.get("forwarded_from") else {})})
         except (KeyError, TypeError, ValueError, OverflowError):
             continue
     return out
@@ -511,6 +623,7 @@ def fmt_offset(h):
 def analyse(messages, case, phone_tz=""):
     them, how = pick_them(messages, case)
     sent_cards = clues.cards([(i, m) for i, m in enumerate(messages) if m["sender"] == them], stamp) if them else []
+    messages = [dict(m, text=m["text"].translate(APOSTROPHES)) for m in messages]
     messages = clues.without_secrets(messages)   # nothing below this line sees a whole card number or a password
     senders = dict(Counter(m["sender"] for m in messages))
     base = {"senders": senders, "count": len(messages),
@@ -605,6 +718,13 @@ def read_words(theirs, start, out):
         out["signals"].append({"level": "info", "tag": "language", "text": f"They write in {name}. " + ("The scam phrases are looked for in that language too, but the finer checks, such as known letters, copied quotes, the weather and what they said about themselves, mostly read English" if reads else
                                f"The word checks only know {', '.join(tongues.READS[:-1])} and {tongues.READS[-1]}, so only the English ones were looked for, and one in their own language would be missed. Times, links, numbers and accounts were read")})
 
+    # --- something they only passed on isn't their own request
+    for i, m in [x for x in theirs if x[1].get("passed")]:
+        if hit := next((h for k in ("investment", "money", "fortune", "tasks") if (h := wanted(k, m["text"]))), None):
+            out["signals"].append({"level": "info", "text": f"They passed on a message from \"{m['passed'][:60]}\" about money or investments (\"{clues.quote(m['text'], hit, 30)}\", {clues.when(m, i)}). See what they wrote about it themselves"})
+            break
+    theirs = [x for x in theirs if not x[1].get("passed")]
+
     # --- keyword matches
     for key, level, label, _ in PATTERNS:
         hits = [(i, m, hit) for i, m in theirs if (hit := wanted(key, m["text"], extra))]
@@ -628,10 +748,28 @@ def read_words(theirs, start, out):
         if key == "investment":
             out["signals"].append({"level": "bad", "tag": "money", "text": f"{n} message{'s' if n != 1 else ''} from them match{'es' if n == 1 else ''} "
                                    f"investment or trading pitches, the first {when}. Read the quotes below to check"})
-        if key in SERIOUS:
+        if key in SERIOUS and key != "opener":
             out["signals"].append({"level": level, "tag": key, "text": f"{n} message{'s' if n != 1 else ''} from them read{'s' if n == 1 else ''} like {SERIOUS[key][0]}, the first {when}. {SERIOUS[key][1]}"})
         if key == "lovebomb" and day and day <= 7:
             out["signals"].append({"level": "warn", "text": f"Declarations of love by day {day} of the chat"})
+
+    # --- wording: letters that promise strangers money sound alike, also where no rule fits. Only English ones were learned
+    letters = [(i, m, level) for i, m in theirs if (level := wording.odd(m["text"])) and tongues.language(m["text"]) in ("en", "")]
+    if letters:
+        n, sure, (i, first, _) = len(letters), sum(level == 2 for _, _, level in letters), letters[0]
+        level = "bad" if n >= 2 and sure else "warn" if n >= 2 or sure else "info"
+        day = (first["at"].date() - start.date()).days + 1 if start else None
+        out["patterns"].append({"key": "letter", "level": level, "label": "Worded like letters that promise strangers money", "count": n, "first_day": day,
+                                "examples": [{"at": stamp(m), "text": " ".join(m["text"].split())[:200] + ("…" if len(m["text"]) > 200 else ""), "n": i + 1} for i, m, _ in sorted(letters, key=lambda x: -x[2])[:3]]})
+        out["signals"].append({"level": level, "tag": "letter", "text": f"{n} message{'s' if n != 1 else ''} from them {'are' if n != 1 else 'is'} worded like the letters scammers send about money: an inheritance, a box, a prize, a fee. "
+                               + ("Read the quotes below" if n > 1 or sure else "One such message can be chance, so read it") + ". Origin, faith and grammar weren't looked at"})
+
+    # --- the steps of the chat, in the order they came
+    steps = sorted((p["first_day"] or 0, p["key"]) for p in out["patterns"] if p["key"] in STEPS)
+    asked = [s for s in steps if s[1] in ASKING]
+    if len({k for _, k in steps}) >= 5 and asked and any(k in ("opener", "lovebomb", "persona") for _, k in steps) and any(k in ("offplatform", "novideo", "secrecy") for _, k in steps):
+        told = ", then ".join(STEPS[k] + (f" (day {d})" if start else "") for d, k in steps[:7])
+        out["signals"].append({"level": "bad", "tag": "steps", "text": f"The chat goes the way romance scams go, step by step: {told}. Each step alone means little. All of them together rarely happen by chance"})
 
     # --- things they wrote that other checks can use
     found, more = {}, {}

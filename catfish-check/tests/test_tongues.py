@@ -180,7 +180,7 @@ class Phrases(unittest.TestCase):
         wrong = []
         for code, text in rows(HONEST):
             wrong += [f"{code} {kind}: {text}" for kind in tongues.WORDS[code] if chat.wanted(kind, text, [code])]
-            wrong += [f"English {key}: {text}" for key, _, _, rx in chat.PATTERNS if re.search(rx, text, re.I)]
+            wrong += [f"English {key}: {text}" for key in chat.BY_KEY if chat.wanted(key, text)]
         self.assertEqual(wrong, [])
 
     def test_the_place_fits_the_text(self):

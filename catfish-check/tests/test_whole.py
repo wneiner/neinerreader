@@ -70,6 +70,9 @@ PLANTED = (
     ("as I said I am 52 years old", "52"),
     ("my name is Peter Cole, nice to meet you", "Peter Cole"),
     ("download our app https://evil-app.example/app.apk", "downloads a program"),
+    ("Sorry for intruding on your privacy that day, I came across your profile by chance", "a first message like scammers send"),
+    ("Do you have hangouts, so that we can talk better there", "goes the way romance scams go, step by step"),
+    ("My late client left the sum of 9.5 million dollars and you can stand as the next of kin", "the promise of a fortune"),
 )
 
 

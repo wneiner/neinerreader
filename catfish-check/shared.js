@@ -46,7 +46,12 @@ const hasLevel = (list, level) => (list || []).some((x) => x && (x.signals || x.
 const hasTag = (list, tag, level) => (list || []).some((x) => x && (x.signals || x.flags || []).some((f) => f.tag === tag && (!level || f.level === level)));
 
 // The same wording and thresholds on the case page and the overview.
-function verdict(score, strong, ticked, pending) {
+function verdict(score, strong, ticked, pending, threat) {
+  const v = judged(score, strong, ticked, pending);
+  if (threat && score > 0) v.sub = "Don't pay and don't answer. What helps is under \"What to do now\".";
+  return v;
+}
+function judged(score, strong, ticked, pending) {
   if (!ticked) return { key: "none", level: "info", label: "Not reviewed yet",
     sub: pending ? "The checks found " + plural(pending, "thing") + " to look at. Tick the ones you agree with." : "Nothing stood out in the automatic checks. That is not proof they are genuine." };
   if (score <= 0) return pending

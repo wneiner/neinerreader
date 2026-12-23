@@ -320,14 +320,13 @@ class InTheChat(unittest.TestCase):
         self.assertEqual(says("Gloria Hensley", ""), [])
 
     def test_innocent_words(self):
-        rx = {p[0]: re.compile(p[3], re.I) for p in chat.PATTERNS}
         for key, texts in {"money": ("I need money to donate to animal groups", "Anything, I need money lol", "I will lend you some money", "Please, I don't need money, I just want to talk", "I could never lend anyone money again", "My brother asked me to lend him some money", "I would never borrow money from a friend", "Could you lend your sister money?", "I need the money for my rent too, everyone does", "Don't send money to anyone"), "investment": ("my passive income lets me go with the flow", "if I make 180 bucks a week I am alright", "I can coach you", "I made 2 friends trading cards at school", "We make 200 pizzas a day", "you make me smile 100 times a day", "You will earn 10 points a day", "Let me guide you through the old town", "start with a book about passive income"),
                            "novideo": ("anything that is classified as country", "I am classified as a genius")}.items():
             for t in texts:
-                self.assertFalse(rx[key].search(t), t)
+                self.assertFalse(chat.wanted(key, t), t)
         for key, texts in {"money": ("i need money urgently", "please I need some money", "can you lend me $200", "I need money for my flight", "why don't you send me $300", "please lend my daughter some money", "can I borrow some money"), "investment": ("you can earn 300 daily", "start earning passive income with me", "I made 5000 trading gold", "we make $500 a day", "I will guide you through the platform"), "novideo": ("my location is classified", "that's classified")}.items():
             for t in texts:
-                self.assertTrue(rx[key].search(t), t)
+                self.assertTrue(chat.wanted(key, t), t)
 
     def test_when_it_is_eight_here(self):
         ny, tx = ZoneInfo("America/New_York"), ZoneInfo("America/Chicago")

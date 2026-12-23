@@ -87,7 +87,7 @@ HOSTED = {"zendesk.com", "freshdesk.com", "intercom.help", "gitbook.io", "notion
 SECOND_LEVEL = {"co", "com", "net", "org", "ac", "gov", "edu", "or", "ne", "go", "gob", "mil", "nom", "sch", "ltd", "plc"}
 MAIL_RELAYS = re.compile(r"google\.com|googlemail\.com|outlook\.com|protection\.outlook|hotmail\.com|yahoo\.com|yahoodns|"
                          r"icloud\.com|apple\.com|amazonses\.com|protonmail|proton\.me|sendgrid|mailgun|mailchimp|zoho\.|"
-                         r"messagingengine|fastmail|secureserver\.net|gmx\.|\bme\.com|\.me\.com|\.apple\b|web\.de|kundenserver|mail\.ru|yandex|qq\.com|163\.com|mimecast|pphosted|"
+                         r"messagingengine|fastmail|secureserver\.net|gmx\.|\bme\.com|\.me\.com|\[17\.\d+\.\d+\.\d+\]|web\.de|kundenserver|mail\.ru|yandex|qq\.com|163\.com|mimecast|pphosted|"
                          r"\b(?:smtp|asmtp|mail|mailout|mout|mx|mta|omta|resqmta|resomta|relay|outbound)[\w-]*\.(?:[\w-]+\.)*(?:t-online\.de|orange\.fr|wanadoo\.fr|free\.fr|laposte\.net|libero\.it|comcast\.net|btinternet\.com|sky\.com|virginmedia\.com|telenet\.be|ziggo\.nl|kpnmail\.nl|bluewin\.ch|seznam\.cz|wp\.pl|onet\.pl|cox\.net|charter\.net|verizon\.net|att\.net|rogers\.com|bigpond\.com)", re.I)
 # Regulator pages listing unregistered or scam "investment" sites.
 WATCHLISTS = [
@@ -619,13 +619,26 @@ def header_checks(case, case_dir):
         return None
     with open(path, "rb") as f:
         raw = re.sub(rb"^(?:\xef\xbb\xbf|\s*\n)+", b"", f.read(4 << 20))   # what copying leaves in front
-    if (edge := re.match(rb"([ \t]+)[\w-]+:", raw)):   # copied with an indent
-        raw = re.sub(rb"(?m)^" + edge.group(1), b"", raw)
+    if (edge := re.match(rb"([ \t]+|(?:> ?)+)[\w-]+:", raw)):   # copied with an indent, or quoted in another email
+        raw = re.sub(rb"(?m)^" + re.escape(edge.group(1)), b"", raw)
+    if (real := re.search(rb"(?m)^(?:Delivered-To|Return-Path|Received|ARC-Seal|DKIM-Signature|X-Received): ", raw[:20000])) and real.start() and not re.search(rb"(?m)^(?:From|Date|Subject|To): ?.*\n(?:[\w-]+: |[ \t])", raw[:real.start()]):
+        raw = raw[real.start():]   # "Show original" at Gmail has a table above the source
     # The modern parser decodes names properly but can fail on deliberately broken headers; the old one never does.
     try:
-        return _read_headers(email.message_from_bytes(raw, policy=email.policy.default))
+        return forwarded(case, _read_headers(email.message_from_bytes(raw, policy=email.policy.default)), raw)
     except Exception:
-        return _read_headers(email.message_from_bytes(raw))
+        return forwarded(case, _read_headers(email.message_from_bytes(raw)), raw)
+
+
+def forwarded(case, out, raw):
+    """An email that somebody passed on carries their name, clock and address, not those of the person who wrote it first. Nothing of that is held against him."""
+    known = str(case.get("email") or "").lower()
+    subject = re.search(rb"(?mi)^Subject: *(?:fwd?|wg|tr|rv|i|enc|doorst|vs) ?: ", raw[:200_000])
+    inside = re.search(rb"(?i)(?:-{3,} ?(?:forwarded|original|weitergeleitete|urspr\w+|mensaje reenviado|message transf\w+) ?(?:message|nachricht)?|begin forwarded message)", raw[:400_000])
+    if not (subject or inside) or known and known == out.get("from"):
+        return out
+    kept = [f for f in out["facts"] if f["label"] in ("From",)]
+    return {"facts": kept, "hops": [], "name": "", "forwarded": True, "signals": [sig("warn", "This email was passed on by somebody, probably by you, so its headers are about whoever did that and not about the person who wrote it first. Open the first email itself and copy the headers of that one")]}
 
 
 def _read_headers(msg):
@@ -639,7 +652,10 @@ def _read_headers(msg):
         return out
     if frm[1]:
         out["facts"].append(fact("From", f"{frm[0]} <{frm[1]}>".strip()))
-    alike = lambda a: re.sub(r"\+[^@]*(?=@)", "", a.lower()).replace("@googlemail.com", "@gmail.com")   # noqa: E731
+        out["from"] = frm[1].lower()
+    def alike(a):
+        user, _, host = re.sub(r"\+[^@]*(?=@)", "", a.lower()).replace("@googlemail.com", "@gmail.com").rpartition("@")
+        return (user.replace(".", "") if host == "gmail.com" else user) + "@" + host
     if reply[1] and alike(reply[1]) != alike(frm[1]):
         out["facts"].append(fact("Reply-To", reply[1]))
         out["reply_to"] = reply[1].lower()
@@ -651,9 +667,10 @@ def _read_headers(msg):
     auth = [str(v) for v in msg.get_all("Authentication-Results", [])]   # the first is from the server closest to you
     res = {}
     for mech in ("spf", "dkim", "dmarc"):
-        found = next((f for f in (re.findall(rf"\b{mech}=(\w+)", a, re.I) for a in auth) if f), [])
-        if found:   # a mailing list adds a signature of its own, and one that is right is enough
-            res[mech] = "pass" if "pass" in map(str.lower, found) else found[0].lower()
+        found = re.findall(rf"\b{mech}=(\w+)([^;]*)", auth[0] if auth else "", re.I)   # lines further down can be written by the sender
+        if found:   # a mailing list adds a signature of its own, so the one of the sender's own domain counts
+            own = [r for r, rest in found if frm[1] and registrable(frm[1].split("@")[-1]) in rest.lower()] if mech == "dkim" else []
+            res[mech] = ("pass" if "pass" in map(str.lower, own) else own[0].lower()) if own else "pass" if "pass" in map(str.lower, (r for r, _ in found)) and mech != "dkim" else found[0][0].lower()
             out["facts"].append(fact(mech.upper(), res[mech]))
     if res.get("dmarc") == "fail":
         out["signals"].append(sig("bad", "DMARC failed: the From address may be forged", "spoof"))
@@ -1569,7 +1586,8 @@ def read_document(d, text, claimed="", own=""):
     d["urls"] = [u for u in clean("links", re.I) if re.match(r"https?://|www\.", u, re.I)][:5]
     d["facts"] += [fact(label, ", ".join(found)) for label, found in (("Email addresses in it", mails), ("Phone numbers in it", phones), ("Links in it", d["urls"])) if found]
     parts = [fold(p) for p in claimed.split() if len(p) > 2]
-    theirs = lambda m: m.lower() == own.lower() or parts and parts[-1] in m.lower().split("@")[0]   # noqa: E731
+    plain = lambda m: re.sub(r"[^a-z]", "", fold(m.split("@")[0]))   # noqa: E731
+    theirs = lambda m: m.lower() == own.lower() or len(parts) > 1 and plain(m) in ("".join(parts), "".join(parts[::-1]), parts[0] + parts[-1], parts[-1] + parts[0], parts[0][:1] + parts[-1])   # noqa: E731
     free = next((m for m in mails if m.rsplit("@", 1)[1].lower() in FREE_MAIL and not theirs(m)), "")
     if free and (office := clues.sender_of(text)):
         d["signals"].append(sig("bad", f"It says it is from {office}, but the address in it is {free}. Real ones write from their own address, never from a free one", "edited"))

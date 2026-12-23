@@ -182,7 +182,7 @@ class Requests(unittest.TestCase):
 
     def test_in_other_languages(self):
         self.assertEqual([line for line in ABROAD.split("\n") if not tongues.find(line.split("|")[1], [line.split("|")[0]], line.split("|", 2)[2])], [])
-        self.assertTrue(all(set(chat.SERIOUS) <= set(kinds) for kinds in tongues.WORDS.values()))
+        self.assertTrue(all(set(chat.SERIOUS) - {"plea"} <= set(kinds) for kinds in tongues.WORDS.values()))
 
     def test_what_the_page_is_told(self):
         out = read("If you don't pay me I will send your nudes to all your friends", "I will send this video to your family if you block me")

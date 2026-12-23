@@ -1084,7 +1084,7 @@ class PastedChat(unittest.TestCase):
 
 class MorePhrases(unittest.TestCase):
     def hits(self, text):
-        return [k for k, _, _, rx in chat.PATTERNS if re.search(rx, text, re.I)]
+        return [k for k in chat.BY_KEY if chat.wanted(k, text)]
 
     def test_requests_that_used_to_be_missed(self):
         for text in ("send me $500 now", "can you lend me $50", "I need you to send €300", "can u help me wit 200",

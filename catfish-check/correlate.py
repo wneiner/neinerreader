@@ -30,8 +30,8 @@ SITES = {
     "bandlab.com": ("BandLab", r"/([^/]+)/?$"), "fansly.com": ("Fansly", r"/([^/]+)"), "audiomack.com": ("Audiomack", r"/([^/]+)/?$"), "myspace.com": ("Myspace", r"/([^/]+)/?$"), "openstreetmap.org": ("OpenStreetMap", r"/user/([^/]+)"),
     "lemmy.world": ("Lemmy", r"/u/([^/]+)"), "instructables.com": ("Instructables", r"/member/([^/]+)"), "strava.com": ("Strava", r"/athletes/([^/]+)"), "allmylinks.com": ("AllMyLinks", r"/([^/]+)/?$"), "bio.site": ("Bio Site", r"/([^/]+)/?$")}
 NOT_A_NAME = {"share", "sharer", "intent", "home", "p", "reel", "reels", "explore", "watch", "channel", "hashtag", "search", "pages", "groups", "profile.php", "login", "company", "status", "stories", "music", "playlist", "about", "legal", "help", "people", "public", "photo", "photo.php", "story.php", "permalink.php", "events", "marketplace", "media", "embed", "gaming", "policies", "settings"}
-NO_HANDLE = {"same", "none", "no", "never", "me", "below", "link", "in", "see", "dm", "soon", "here", "above", "banned", "deleted", "off", "not", "private", "ask", "inbox", "yes", "add", "follow", "and", "the", "same as", "same_as"}
-IN_WORDS = re.compile(r"(?<![\w@])(instagram|insta|ig|snapchat|snap|sc|tiktok|tik tok|tt|twitter|telegram|tg|youtube|yt|facebook|fb|threads|twitch|onlyfans|cash ?app|venmo|paypal)(?:\s*:\s*[@$]?|\s*[\-–>|]+\s*[@$]|(?<!\bsc)\s*[\-–>]\s*(?=\w*[\d._]\w)|\s+is\s+@|\s*[@$])(?!https?:|www\.)([A-Za-z0-9_][\w.]{2,29})", re.I)   # "Greenville, SC | Nurse" names no account
+NO_HANDLE = {"same", "none", "no", "never", "me", "below", "link", "in", "see", "dm", "soon", "here", "above", "banned", "deleted", "off", "not", "private", "ask", "inbox", "yes", "add", "born", "raised", "based", "native", "living", "made", "follow", "and", "the", "coming", "free", "live", "only", "videos", "donations", "nurse", "mom", "dad", "realtor", "teacher", "new", "my", "your", "find", "check", "official", "subscribe", "message", "username", "handle", "available", "business", "personal", "family", "friends", "music", "photos", "same as", "same_as"}
+IN_WORDS = re.compile(r"(?<![\w@])(instagram|insta|ig|snapchat|snap|sc|tiktok|tik tok|tt|twitter|telegram|tg|youtube|yt|facebook|fb|threads|twitch|onlyfans|cash ?app|venmo|paypal)(?:\s*:\s*[@$]?|\s*[\-–>|]+\s*[@$]|(?<!\bsc)\s*[\-–>]\s*(?=\w*[\d._]\w)|\s+is\s+@|\s*[@$])(?!https?:|www\.|(?:[\w-]+\.)+(?:com|me|net|tv|ee|gg|be)\b)([A-Za-z0-9_][\w.]{2,29})", re.I)   # "Greenville, SC | Nurse" names no account
 WORD_SITE = {"ig": "Instagram", "insta": "Instagram", "instagram": "Instagram", "snap": "Snapchat", "sc": "Snapchat", "snapchat": "Snapchat", "tt": "TikTok", "tiktok": "TikTok", "tik tok": "TikTok", "twitter": "X",
              "tg": "Telegram", "telegram": "Telegram", "yt": "YouTube", "youtube": "YouTube", "fb": "Facebook", "facebook": "Facebook", "threads": "Threads", "twitch": "Twitch", "onlyfans": "OnlyFans",
              "cashapp": "Cash App", "cash app": "Cash App", "venmo": "Venmo", "paypal": "PayPal"}
@@ -65,7 +65,7 @@ def account(url):
     return "web", host
 
 
-NOT_THEIRS = re.compile(r"\b(?:fan(?:s|page)? (?:of|for)|i love|love|stan(?:ning)?|ft\.?|feat\.?|with|via|by|repost(?:ed)? from|credits?|shot by|photos? by|partner(?:ed)? (?:of|with)|sponsored by|ambassador (?:of|for)|works? (?:at|for)|employee (?:at|of)|wife of|husband of|married to|follow my (?:friend|wife|husband|brother|sister|son|daughter)(?: at)?)\W{0,4}$", re.I)
+NOT_THEIRS = re.compile(r"\b(?:fan(?:s|page)? (?:of|for)|i love|we love|stan(?:ning)?|ft\.?|feat\.?|repost(?:ed)? from|credits?|shot by|photos? by|partner(?:ed)? (?:of|with)|sponsored by|ambassador (?:of|for)|works? (?:at|for)|employee (?:at|of)|wife of|husband of|married to|follow my (?:friend|wife|husband|brother|sister|son|daughter)(?: at)?|(?:pictures?|pics?|photos?|art|video|edit|made|collab|in love|married) (?:by|with|via))[ :@]{0,3}$", re.I)
 ADMIRED = re.compile(r"^\W{0,3}(?:is (?:life|bae|love|the best|my (?:idol|hero|queen|king))|rocks|rules|fan\b|forever)", re.I)
 
 
@@ -78,9 +78,9 @@ def mentions(p):
             a = account(str(link).rstrip(".,;:!?"))
             if a:
                 out.setdefault(a, how)
-    for word, name in (m.groups() for m in IN_WORDS.finditer(bio) if own(m)):
+    for word, name, end in ((*m.groups(), m.end()) for m in IN_WORDS.finditer(bio) if own(m)):
         site = WORD_SITE.get(re.sub(r"\s+", " ", word.lower()))
-        if site and name.lower() not in WORD_SITE and name.lower().rstrip(".") not in NO_HANDLE and not name.isdigit():
+        if site and name.lower() not in WORD_SITE and name.lower().rstrip(".") not in NO_HANDLE and not re.fullmatch(r"\d+[km]?", name.lower()) and not (re.fullmatch(r"[A-Z][a-z]+", name) and re.match(r" [A-Z][a-z]+", bio[end:end + 20])):   # "Facebook: Mark Webb" is a name
             out.setdefault((site, name.lower().rstrip(".")), "bio")
     return out
 
