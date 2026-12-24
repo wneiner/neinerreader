@@ -210,6 +210,27 @@ WORDS = {
         "persona": r"\b(?:olie|boor)(?:platform|eiland)\b|\b(?:vredes|militaire) ?missie\b|\bvn-?arts\b|\bik ben weduwnaar\b|\bik ben weduwe\b|\bmijn overleden (?:vrouw|man|echtgeno\w+)\b|\bmilitaire basis\b|\bop volle zee\b",
         "lovebomb": r"\bzielsverwant\w*\b|\bsoulmate\b|\bmijn (?:koningin|prinses|engel)\b|\bgod heeft (?:je|jou)\b|\bik hou van (?:je|jou)\b|\b(?:met je trouwen|trouw met me|met mij trouwen|met jou trouwen)\b|\b(?:de rest van )?mijn leven met (?:je|jou)\b|\bnog nooit zo (?:gevoeld|iets gevoeld)\b"},
 }
+
+# Told in one or two sentences, whatever the rest of the chat says: a payment request to "accept" so that you get money, a code that arrives and has to be read out, a "safe account" that no bank has, a friend's account that needs you, a small payment to prove that you are real.
+_NARROW = {
+    "es": {"money": r"\b(?:acept|aprueb|confirm|autoriz|pulsa|dale)\w*\b[^.!?\n]{0,40}\bpara (?:recibir\w*|cobrar\w*|que te llegue)\b[^.!?\n]{0,20}\b(?:dinero|bizum|pago|plata|importe)\b|\b(?:mover|pasar?|transferir|traspasar|poner)\w*\b[^.!?\n]{0,50}\bcuenta (?:segura|de seguridad|protegida)\b",
+           "codes": r"\b(?:lleg|recib)\w*\b[^\n]{0,30}\b(?:codigo|sms|clave)\b[^\n]{0,45}\b(?:me l[oa]s? (?:lee|dice|dices|pasas?|mandas?|envias?|dictas?)|dime\w*|digame\w*|leeme\w*|pasame\w*|mandame\w*|enviame\w*|dictame\w*)\b"},
+    "pt": {"money": r"\b(?:aceit|aprov|confirm|autoriz|escane|le o)\w*\b[^.!?\n]{0,40}\b(?:pra|para) (?:receber|cair|entrar)\b[^.!?\n]{0,20}\b(?:dinheiro|pix|valor|pagamento)\b|\b(?:mover|passar?|transfer\w*|colocar|mandar)\b[^.!?\n]{0,50}\bconta (?:segura|de seguranca|protegida|cofre)\b",
+           "codes": r"\b(?:cheg|receb|cai)\w*\b[^\n]{0,30}\b(?:codigo|sms|token)\b[^\n]{0,45}\b(?:me (?:fala|diz|passa|manda|envia|informa|le)|(?:diga|leia|envie|mande|manda|envia|diz)-me)\b"},
+    "fr": {"money": r"\b(?:accept|valid|confirm|approuv)\w*\b[^.!?\n]{0,40}\bpour (?:recevoir|encaisser|toucher)\b[^.!?\n]{0,20}\b(?:argent|paiement|virement|fonds|somme)\b|\b(?:vir|transfer|mett|deplac|place)\w*\b[^.!?\n]{0,50}\bcompte (?:securise|de securite|sur|protege|sequestre)\b",
+           "codes": r"\b(?:recev|recoi|arriv)\w*\b[^\n]{0,30}\b(?:codes?|sms|chiffres)\b[^\n]{0,45}\b(?:(?:donn|lis|dict|communiqu|envo|dit|di)\w*[- ]?(?:le |les )?[- ]?moi|me (?:le |les )?(?:donn|lir|dict|communiqu|envo|dir|dis|lis)\w*)\b"},
+    "de": {"money": r"\b(?:bestatig|akzeptier|freigeb|freigib|klick|annehm|nimm)\w*\b[^.!?\n]{0,40}\b(?:um|damit|dann)\b[^.!?\n]{0,30}\b(?:geld|zahlung|betrag)\b[^.!?\n]{0,20}\b(?:erhalten|bekommen|bekommst|empfangen|ankommt|kommt)\b|\b(?:sicheres?|geschutztes?|sicherheits) ?-?konto\b[^.!?\n]{0,40}\b(?:uberweis|transfer|verschieb|bring|buch)\w*|\b(?:uberweis|transfer|verschieb|umbuch)\w*\b[^.!?\n]{0,50}\b(?:sicheres?|geschutztes?|sicherheits) ?-?konto\b",
+           "codes": r"\b(?:bekomm|krieg|erhalt|kommt)\w*\b[^\n]{0,30}\b(?:code|sms|tan|nummer)\b[^\n]{0,45}\b(?:(?:lesen|sagen|nennen|geben|schicken) sie (?:mir|uns)|(?:schick|sag|gib|nenn|les|lies)\w* (?:mir|uns|ihn mir|den mir))\b"},
+    "it": {"money": r"\b(?:accett|conferm|autorizz|approv)\w*\b[^.!?\n]{0,40}\bper (?:ricever|incassar)\w*\b[^.!?\n]{0,20}\b(?:soldi|denaro|pagamento|bonifico|somma)\b|\b(?:spost|trasfer|vers|mett|bonific)\w*\b[^.!?\n]{0,50}\bconto (?:sicuro|di sicurezza|protetto)\b",
+           "codes": r"\b(?:arriv|ricev)\w*\b[^\n]{0,30}\b(?:codice|sms|pin)\b[^\n]{0,45}\b(?:me l[oi] (?:legg|dic|dett|mand|invi|gir|comunic)\w*|mi (?:legg|dica|dici|dett|mand|invi|comunic)\w*|(?:dimm|leggim|mandam|inviam|dettam)\w*)\b"},
+    "nl": {"money": r"\b(?:accepte|bevestig|goedkeur|keur|klik)\w*\b[^.!?\n]{0,40}\bom\b[^.!?\n]{0,30}\b(?:geld|betaling|bedrag)\b[^.!?\n]{0,12}\b(?:ontvangen|krijgen|binnen)\b|\b(?:veilige? (?:bank)?rekening|kluisrekening|veiligheidsrekening)\b[^.!?\n]{0,40}\b(?:overmak|overboek|zet|stort|overgemaakt|overschrijv)\w*|\b(?:maak|boek|zet|stort)\w*\b[^.!?\n]{0,50}\b(?:veilige? (?:bank)?rekening|kluisrekening|veiligheidsrekening)\b"
+                    r"|\b(?:0[.,]01|1 cent|een cent)\b[^.!?\n]{0,60}\b(?:verif\w*|echt|controle|zeker|bewijs)\b",
+           "codes": r"\b(?:krijg|ontvang|komt)\w*\b[^\n]{0,30}\b(?:code|sms\w*|cijfers)\b[^\n]{0,45}\b(?:(?:lees|geef|stuur|zeg|noem|app)\w* (?:u |je |hem |die |m |maar |even |ff )*(?:me|mij|aan mij|door|voor)|(?:mij|me) (?:\w+ )?(?:geven|sturen|doorgeven|voorlezen))\b"},
+}
+for _code, _kinds in _NARROW.items():
+    for _kind, _rx in _kinds.items():
+        WORDS[_code][_kind] += "|" + _rx
+
 _OTHERS = r"(?:madre|mama|padre|papa|hermano|hermana|hijo|hija|jefe|ex|prim[oa]|abuel[oa]|mae|pai|irmao|irma|filho|filha|chefe|mere|pere|frere|soeur|fils|fille|patron|cousine?|mutter|vater|bruder|schwester|sohn|tochter|chef|mamma|padre|fratello|sorella|figli[oa]|capo|moeder|vader|broer|zus|zoon|dochter|baas|parents|padres|pais|eltern|ouders|genitori|miei)"
 _AIDS = r"(?:me|m'a|m'|va a|tiene que|debe|quiere|siempre|ya|vai|tem que|deve|quer|sempre|ja|doit|va|peut|veut|devrait|toujours|muss|will|hat|wird|immer|mi|vuole|puo|moet|gaat|wil|zal|altijd|elke maand|cada mes|todo mes|chaque mois|jeden monat|ogni mese)"
 # "You don't have to send me money", "my mother sends me money": in the words before, or inside the phrase itself.
@@ -270,6 +291,8 @@ def refused(kind, code, plain, hit):
             return True
         if re.search(r"\b(?:paquete|pacote|encomenda|colis|paket|pacco|pakje|portaria)\b", group + plain[hit.end():hit.end() + 40]) and (sums := re.findall(r"\d+", group)) and max(map(int, sums)) < 30:   # what a real courier takes
             return True
+    if kind == "secrecy" and re.search(r"\bje (?:ne |n'|le |l'|en )*$", before):   # it is they who tell nobody
+        return True
     if kind == "codes" and _DOOR.search(plain[max(0, hit.start() - 60):hit.end() + 40]):
         return True
     if kind not in ("money", "codes", "remote", "identity", "mule"):
@@ -292,9 +315,27 @@ def pattern(kind, code):
     return re.compile(rx) if rx else None
 
 
+_WAGES = re.compile(r"\biban\b[^\n]{0,30}\b(?:gehalt|lohn|salaire|paie|stipendio|busta paga|nomina|sueldo|salario|ordenado|loon|salaris)\b")
+_EMPLOYER = re.compile(r"\b(?:steuer-?id|steuerklasse|sozialversicherung\w*|krankenkasse|securite sociale|numero de secu|codice fiscale|seguridad social|bsn|loonheffing\w*|niss|pis)\b")
+_TOGETHER = re.compile(r"\b(?:cada (?:um|uno|una)|\d+ (?:pessoas|personas|personnes|persone|leute|personen|mensen|colegas)|a testa|chacun|pro (?:person|kopf|nase)|per persoon|p\.?p\.?|vaquinha|colletta|cagnotte|colecta|zusammenlegen|sammeln|inzameling)\b")
+_VOUCHER = re.compile(r"\b(?:vale|tarjeta|carte|buono|gutschein|bon|cadeau\w*|geschenk\w*)\b")
+_ESTATE = re.compile(r"\b(?:a ton nom|a votre nom|garantie locative|erfrecht|nalatenschap|erbschein|nachlass|succession|successione|notari\w*|notaire|notaio|uitvaart|begrafenis|obseques|funerale|beerdigung|funeral)\b")
+
+
+def ordinary(kind, plain):
+    """Whether the message as a whole shows an ordinary reason: an employer who needs an account for the wages, a present from everybody, a guarantee or an estate."""
+    if kind == "money":
+        return bool(_WAGES.search(plain) and _EMPLOYER.search(plain) or _VOUCHER.search(plain) and _TOGETHER.search(plain))
+    if kind == "emergency":
+        return bool(_ESTATE.search(plain) and not re.search(r"\b(?:millon\w*|milh\w+|million\w*|milion\w*|miljoen\w*|frais|gebuhr\w*|taxas?|tasas?|tasse|kosten)\b", plain))
+    return False
+
+
 def find(kind, codes, text):
     """The first scam phrase of this kind in one of these languages that isn't refused, as a match that fits the text itself."""
     plain = bare(text.replace("\u2019", "'"))
+    if ordinary(kind, plain):
+        return None
     for code in codes:
         rx, at = pattern(kind, code), 0
         if kind == "money" and code in _ASKS and (hit := _ASKS[code].search(plain)):

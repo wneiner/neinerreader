@@ -7,6 +7,7 @@ import unittest
 from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import abroad   # noqa: E402
 import chat   # noqa: E402
 import clues   # noqa: E402
 import correlate   # noqa: E402
@@ -197,6 +198,9 @@ class Together(unittest.TestCase):
         """Countries, faith and names must not count, whatever the learning found."""
         for name, (_, _, _, _, rx) in signs.SIGNS.items():
             self.assertIsNone(re.search(r"nigeria|ghana|africa|syria|yemen|iraq|afghan|ukrain|russia|india|philippin|turk|cameroon|benin|ivory|malaysia|jamaica|muslim|christian|islam|mosque|\bpastor|\bpray|\bgod\b|bless|allah|insha", rx), name)
+        for code in abroad.LANGUAGES:
+            for name, rx in abroad.signs(code).items():
+                self.assertIsNone(re.search(r"nigeria|ghana|afri[ck]|syri|siria|irak|iraq|afghan|ukrain|russ[ial]|indien|filipin|philippin|t.r(?:k|qu)[iey]|turchia|benin|mar(?:okk|oc|rue)|alger|ivoir|musulm|muslim|christ|crist[io]|islam|mos(?:que|chee|chea|kee)|mezquita|kirche|iglesia|igreja|eglise|chiesa|\\bpastor|pfarrer|\\bdi[oe][su]|\\bdeus|\\bgott\\b|allah|\\bprier|pregar|\\bbeten|bidden", rx.pattern), f"{code} {name}")
         for person in ("My name is {}, I am from Lagos, I pray for you every day and God is good", "I am {}, a nurse from Manila. My family is catholic", "{} here. I am a refugee from Syria, my mother is in Turkey"):
             for who in ("Emeka", "Svetlana", "Kevin"):
                 self.assertEqual(self.look(("Sam", person.format(who)), ("Me", "Nice to meet you"), ("Sam", "How was your day?")), [])
