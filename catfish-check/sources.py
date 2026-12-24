@@ -7,6 +7,8 @@ The rules are the same as in enrich.py: a lookup that isn't answered raises, so 
 never what it proves.
 """
 
+import functools
+import gzip
 import hashlib
 import html as html_lib
 import ipaddress
@@ -149,11 +151,19 @@ LANGUAGES = {"en": "English", "es": "Spanish", "fr": "French", "de": "German", "
 
 
 def x_twitter(u):
-    d = (got("https://api.fxtwitter.com/" + urllib.parse.quote(u)) or {}).get("user")
-    if not d:
-        # When this service is over its limit it says "not found" about everybody. An account that surely exists shows which it is.
+    if not re.fullmatch(r"\w{1,15}", u, re.A):   # X has no such names
+        return None
+    d = (got("https://api.fxtwitter.com/" + u) or {}).get("user")
+    for again in (True, False):
+        # When this service is over its limit it says "not found" about everybody, for some seconds at a time. An account that surely exists shows
+        # which it is, and both are asked twice, so that a bad moment for one and a good one for the other doesn't hide a real account.
+        if d:
+            break
         if not (E.http("https://api.fxtwitter.com/nasa")[1] or {}).get("user"):
             raise RuntimeError("the service isn't answering properly right now")
+        if again:
+            d = (E.http("https://api.fxtwitter.com/" + u)[1] or {}).get("user")
+    if not d:
         return None
     site = d.get("website") if isinstance(d.get("website"), dict) else {}
     return dict(url="https://x.com/" + u, name=d.get("name"), created=written_day(d.get("joined"), "%a %b %d %H:%M:%S %z %Y"), place=d.get("location"), bio=d.get("description"),
@@ -875,6 +885,13 @@ def tidy_domains(body):
     return "\n" + "\n".join(sorted(found)) + "\n"
 
 
+@functools.lru_cache(None)
+def checked_sites():
+    """Sites that researchers looked at one by one and judged to be scams. The list comes with the program."""
+    with gzip.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "scamsites.gz"), "rt", encoding="utf-8") as f:
+        return frozenset(line.strip() for line in f if line[0] != "#")
+
+
 def scam_lists(targets):
     """{host: [names of the lists it is on]}. Reads each list once and looks for all hosts, without loading a million of them."""
     wanted = {t: f"\n{t}\n".encode() for t in targets if t}
@@ -889,6 +906,11 @@ def scam_lists(targets):
             if needle in data:
                 on[t].append(name)
     E.run_parallel([(f"Scam list: {n}", lambda n=n, p=p: one(n, p)) for n, p in SCAM_LISTS], workers=5)
+    known = checked_sites()
+    checked.append("ScamWeb")
+    for t in wanted:
+        if t in known:
+            on[t].append("ScamWeb")
     return {t: sorted(names) for t, names in on.items()}, len(checked)
 
 
@@ -896,6 +918,8 @@ def scam_list_signal(names):
     shown = " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
     if len(names) >= 2:
         return E.sig("bad", f"On {len(names)} separate scam lists ({shown})", "reports")
+    if names == ["ScamWeb"]:
+        return E.sig("warn", "Researchers who study scam sites have it in their collection (ScamWeb). One list alone can be wrong", "reports")
     return E.sig("warn", f"On a scam list run by volunteers ({shown}). One list alone can be wrong", "reports")
 
 

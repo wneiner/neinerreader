@@ -8,6 +8,7 @@ Three invented cases go through the real analysis code. The online services are 
 """
 
 import csv
+import hashlib
 import json
 import os
 import random
@@ -46,6 +47,7 @@ STORY = [
     (7, 11, "M", "I love you not because of who you are, but because of who I am when I am with you"),
     (7, 14, "M", "I sent you a parcel with a gift, the tracking number is 1Z999AA10123456785. My flight home is BA 283"),
     (8, 11, "M", "My dear I have an emergency, the customs office is holding my equipment and I need to pay a clearance fee"),
+    (8, 12, "M", "PTT-0001.opus (file attached)"),
     (8, 16, "J", "Oh no. Can't your company sort that out?"),
     (8, 17, "M", "My bank account is frozen while I am offshore. I need you to send $2,000 by gift cards today, I will pay you back double when I land"),
     (9, 10, "M", "Good morning Susan, I dreamed of you all night"),
@@ -128,6 +130,8 @@ def build_mark(home):
                  mrz="P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<|L898902C36UTO7408122F1204159ZE184226B<<<<<10")
     r = os.path.join(d, "results")
     write(os.path.join(d, "input", "chat.txt"), conversation())
+    put_json(os.path.join(r, "voices.json"), {"files": {"PTT-0001.opus": {"sha256": hashlib.sha256(b"made up").hexdigest(), "bytes": 9000, "language": "en", "seconds": 11.4,
+             "text": "My love, the captain says they only let my tools go when the customs fee is paid. Please can you send me the money this week? I will pay you back."}}, "found": 1, "model": "small", "installed": True})
     sent = NOW - timedelta(days=9)
     utc = sent.replace(hour=16)
     write(os.path.join(d, "input", "headers.eml"),
@@ -239,6 +243,12 @@ def services(case_id):
         "https://doh.opendns.com/": (200, mock_services.dns_reply(0, "146.112.61.108"), {}), "https://freedns.controld.com/": (200, mock_services.dns_reply(0, "0.0.0.0"), {}),
         "https://transparencyreport.google.com/": (200, ')]}\'\n\n[["sb.ssr",2,false,"quantum-fx-pro.com"]]', {}),
         "https://spamcalls.net/": (410, "", {}),
+        "https://rdap.verisign.com/com/v1/domain/quantum-fx-pro.com": (200, {"events": [{"eventAction": "registration", "eventDate": ago(40)}], "entities": [{"roles": ["registrar"], "vcardArray": ["vcard", [["fn", {}, "text", "Example Registrar Ltd"]]],
+            "entities": [{"roles": ["abuse"], "vcardArray": ["vcard", [["email", {}, "text", "abuse@registrar.example"], ["tel", {}, "uri", "tel:+1.5555550100"]]]}]}]}, {}),
+        "https://web.archive.org/cdx/search/cdx?output=json&limit=-1&fl=timestamp,original&filter=statuscode:200&filter=mimetype:text/html&url=quantum-fx-pro.com": (200, [["timestamp", "original"], [ago(6)[:10].replace("-", "") + "101500", "https://www.quantum-fx-pro.com/"]], {}),
+        "https://web.archive.org/cdx/search/cdx?output=json&limit=1&fl=timestamp&url=quantum-fx-pro.com": (200, [["timestamp"], [ago(31)[:10].replace("-", "") + "080000"]], {}),
+        "https://web.archive.org/web/": (200, "<h1>Quantum FX Pro</h1><p>Smart trading since 2012</p><p>Silver plan: 2.5% daily profit for 30 days, minimum deposit $250</p><p>Regulated by the Financial Conduct Authority (FCA)</p>"
+            '<p>Write to <a href="mailto:support.quantumfx@gmail.com">our team</a></p>', {}),
         "https://lyzem.com/": (200, '<p class="search-result-title"> <a href="https://t.me/example_scam_alerts">Example scam alerts</a> </p> <p class="search-result-descr"> <a href="x">Reported three times this month: markw_rig99, claims to work on a rig</a> </p>', {}),
         "https://api.adsbdb.com/": (200, {"response": {"flightroute": {"callsign_icao": "BAW283", "airline": {"name": "British Airways"}, "origin": {"municipality": "London", "iata_code": "LHR"}, "destination": {"municipality": "Los Angeles", "iata_code": "LAX"}}}}, {}),
         "https://archive-api.open-meteo.com/": (200, {"daily": weather}, {}),

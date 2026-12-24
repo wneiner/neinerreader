@@ -48,6 +48,7 @@ is_wsl() { grep -qi microsoft /proc/version 2>/dev/null; }
 # Tool versions whose output format the parsers were checked against.
 PINNED_TOOLS="sherlock-project==0.16.2 maigret==0.6.7 holehe==1.61 socialscan==2.0.1"
 PINNED_ANTHROPIC="anthropic==2.24.0"
+PINNED_VOICE="faster-whisper==1.2.1 numpy>=2.2,<3"
 PINNED_FACES="dlib-bin==20.0.1.post1 face_recognition_models==0.3.0 numpy>=2.2,<3"
 
 RUN_FLAGS="--case --username --variants --email --phone --region --name --location --platform --profile-url --images
@@ -97,7 +98,7 @@ What they sent you
   --images PATH        photo or folder of photos (repeatable; Windows paths work)
   --image-url URL      public image URL (repeatable)
   --video FILE         video; frames are extracted and treated as photos (repeatable)
-  --chat FILE          exported chat (WhatsApp .txt or .zip, Telegram result.json,
+  --chat FILE          exported chat (WhatsApp .txt or .zip, Telegram result.json or its folder,
                        Instagram or Facebook message_1.json), or a text file you typed or
                        pasted, with each message starting with "Me:" or their name and a colon
   --chat-image PATH    screenshot of the chat, or a folder of them, for apps with no export
@@ -134,6 +135,7 @@ Speed and control
 Environment: CATFISH_HOME (cases folder), CATFISH_TOOLS (tool install folder),
              CATFISH_AI_MODEL, TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN,
              IPQS_KEY, VT_API_KEY, CHAINABUSE_KEY, ANTHROPIC_API_KEY, GOOGLE_VISION_KEY,
+             URLSCAN_KEY (reads the saved page of a site they sent),
              BRAVE_KEY (web searches for their number, email and usernames),
              COURTLISTENER_KEY (federal court cases, with --records). All optional
 EOF
@@ -142,12 +144,13 @@ EOF
 # ---------------------------------------------------------------- setup
 
 cmd_setup() {
-  local with_ai=0 with_faces=0 opt
+  local with_ai=0 with_faces=0 with_voice=0 opt
   for opt in "$@"; do
     case "$opt" in
-      -h|--help|help) echo "$SELF setup [--with-ai] [--with-faces]   installs the tools (needs sudo). --with-ai adds the AI image detector (about 1 GB), --with-faces the face comparison (about 150 MB)."; return ;;
+      -h|--help|help) echo "$SELF setup [--with-ai] [--with-faces] [--with-voice]   installs the tools (needs sudo). --with-ai adds the AI image detector (about 1 GB), --with-faces the face comparison (about 150 MB), --with-voice writes down voice messages (about 850 MB)."; return ;;
       --with-ai) with_ai=1 ;;
       --with-faces) with_faces=1 ;;
+      --with-voice) with_voice=1 ;;
       "") ;;
       *) die "unknown option for setup: $opt (try: $SELF setup --help)" ;;
     esac
@@ -205,6 +208,12 @@ cmd_setup() {
     "$VENV/bin/pip" install -q $PINNED_FACES && ok "face comparison" || warn "face comparison install failed; --faces will be skipped"
   fi
 
+  if (( with_voice )); then
+    info "Installing what listens to voice messages (about 850 MB with its model)"
+    # shellcheck disable=SC2086
+    if "$VENV/bin/pip" install -q $PINNED_VOICE && "$VENV/bin/python" "$SCRIPT_DIR/voices.py" --get-model 2>>"$log"; then ok "voice messages"; else warn "voice messages: install failed; they will only be counted (details in $log)"; fi
+  fi
+
   echo
   cmd_doctor
   echo
@@ -234,11 +243,12 @@ cmd_doctor() {
     warn "AI detector model not installed (optional: setup --with-ai)"
   fi
   if has_faces; then ok "face comparison"; else warn "Face comparison not installed (optional: setup --with-faces)"; fi
+  if [[ -x "$VENV/bin/python" ]] && "$VENV/bin/python" -c "import faster_whisper" 2>/dev/null; then ok "voice messages"; else warn "Voice messages are only counted (optional: setup --with-voice writes them down)"; fi
   local reader_state
   if reader_state="$(python3 "$SCRIPT_DIR/reader.py" 2>/dev/null)"; then ok "language model for the chat ($reader_state)"; else warn "No language model to read the chat (optional: $SELF reader). ${reader_state%%. *}"; fi
   if load_twilio 2>/dev/null; then ok "Twilio credentials"; else warn "Twilio not configured (optional: twilio-setup)"; fi
   local k
-  for k in ANTHROPIC_API_KEY GOOGLE_VISION_KEY BRAVE_KEY IPQS_KEY VT_API_KEY CHAINABUSE_KEY; do
+  for k in ANTHROPIC_API_KEY GOOGLE_VISION_KEY BRAVE_KEY URLSCAN_KEY IPQS_KEY VT_API_KEY CHAINABUSE_KEY; do
     [[ -n "${!k:-}" ]] && ok "$k set"
   done
   if is_wsl; then ok "WSL detected"; fi
@@ -928,6 +938,13 @@ cmd_run() {
       else
         rm -f "$CASE_DIR/input/.new-chat"; skipped+=("chat file couldn't be copied, so the earlier one was kept: $chat_file")
       fi
+    elif [[ -d "$p" ]]; then   # a folder made by Telegram for the computer, or an unpacked export
+      if "$PY" "$SCRIPT_DIR/voices.py" --pack "$p" "$CASE_DIR/input/.new-chat"; then
+        rm -f "$CASE_DIR"/input/chat.*
+        mv "$CASE_DIR/input/.new-chat" "$CASE_DIR/input/chat.zip"
+      else
+        rm -f "$CASE_DIR/input/.new-chat"; skipped+=("no exported chat in that folder: $chat_file")
+      fi
     else
       skipped+=("chat file not found: $chat_file")
     fi
@@ -1075,6 +1092,13 @@ cmd_run() {
 
   # Chat first: links and wallets written in the chat are passed on to the checks below.
   if compgen -G "$CASE_DIR/input/chat.*" >/dev/null; then
+    # Voice messages in the export are written down first, on this PC, so what is said counts like what is written.
+    if [[ -f "$CASE_DIR/input/chat.zip" ]]; then
+      if "$PY" -c "import faster_whisper" 2>/dev/null; then info "Listening to the voice messages (this can take some minutes)"; fi
+      "$PY" "$SCRIPT_DIR/voices.py" "$CASE_DIR" 2>"$R/voices.log" || skipped+=("the voice messages couldn't be read; see results/voices.log")
+    else
+      rm -f "$R/voices.json"
+    fi
     info "Reading the chat"
     "$PY" "$SCRIPT_DIR/chat.py" "$CASE_DIR" || skipped+=("chat analysis failed")
     done_steps+=("chat")

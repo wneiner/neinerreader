@@ -193,7 +193,7 @@ class Sites(unittest.TestCase):
         self.assertIn("Britain's financial regulator (FCA)", text_of(r))
         with mock_net({"list:scamaNet/": "! Title: x\n" + "".join(f"||bad-{i}.example^\n" for i in range(150)), "list:Discord-AntiScam/": "".join(f"nitro-{i}.example\n" for i in range(150))}):
             on, read = sources.scam_lists(["bad-3.example", "nitro-3.example", "good.example"])
-        self.assertEqual((on, read), ({"bad-3.example": ["SCAMA.NET"], "nitro-3.example": ["The DSP Project, sites found by Discord communities"], "good.example": []}, len(sources.SCAM_LISTS)))
+        self.assertEqual((on, read), ({"bad-3.example": ["SCAMA.NET"], "nitro-3.example": ["The DSP Project, sites found by Discord communities"], "good.example": []}, len(sources.SCAM_LISTS) + 1))   # and the one that comes with the program
 
     def test_more_short_links_are_opened(self):
         r, _ = self.link(url="https://wa.link/abc123", **{"https://wa.link/": (302, b"", {"Location": "https://api.whatsapp.com/send?phone=447700900123"})})

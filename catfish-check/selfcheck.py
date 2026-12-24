@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import enrich
 import money
+import onpage
 import profiles
 import scamlist
 import sites
@@ -86,6 +87,8 @@ def others():
         ("WhatsApp business names", lambda: answered(traces.whatsapp({}, {"phones": ["+41798931892"]}, "")), "World Health"), ("British number register", lambda: entry(lambda o: sources.uk_block("7400012345", o), {}), "Hutchison"),
         ("Bank codes of 45 countries", lambda: str(len(traces.bank_codes()["where"])) + entry(traces.bank, {"iban": "PL61 1090 1014 0000 0712 1981 2874"}), "Bank"), ("ZIP codes", lambda: str(traces.zip_codes().get("90210")), "Beverly Hills"),
         ("Sucuri SiteCheck", lambda: entry(lambda r: sites.sitecheck("malware.wicar.org", r), {}), "blacklist"), ("DexScreener", lambda: entry(money.market, {"address": "0x6982508145454Ce325dDbE47a25d4ec3d2311933"}), "2023-04-14"),
+        ("Who takes complaints at a registrar", lambda: str((enrich.rdap_domain("google.com").get("abuse") or {}).get("email")), "abuse"), ("Posts of a Telegram channel", lambda: entry(lambda r: onpage.channel("telegram", r, {}), {}), "Channel started"),
+        ("Words of a page in a web archive", lambda: str(onpage.from_archive("example.com")), "Example Domain"), ("British company by its number", lambda: str(onpage.uk_company("00445790")), "TESCO"),
         ("Earthquakes", quake, "Magnitude 7.1"), ("Arquivo.pt", lambda: str(enrich.look("https://arquivo.pt/wayback/cdx?output=json&limit=1&fl=timestamp&url=houston.com")[1]), "2008"),
         ("Throwaway numbers in use now", lambda: str(len(sources.kept_list("throwaway-now.txt")) > 500), "True"),
         ("New York notaries", lambda: work("John Smith", "Buffalo, NY", "notary"), "Smith"), ("Texas notaries", lambda: work("John Smith", "Houston, TX", "notary"), "Smith"), ("Colorado notaries", lambda: work("John Allen", "Denver, CO", "notary"), "Allen"),

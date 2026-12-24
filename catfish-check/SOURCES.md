@@ -78,6 +78,12 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | Source | What it gives | Is told |
 |---|---|---|
 | Verisign and RDAP | When the site was registered and through whom | Domain |
+| Verisign and RDAP again | Where the company that registered the site takes complaints, for the report you can send | Domain |
+| Wayback Machine, or Portugal's Arquivo.pt | The words of the site from the newest saved copy: promises of a fixed profit, a fee before you can withdraw, the wording of ready-made investment sites, "since 2009" on an address from last month, a licence it claims, and any email, number, wallet or Telegram name on it that is also theirs. A copy from before the address was registered isn't used | Domain |
+| Tesseract | The same words from the screenshot urlscan.io has, when no copy was saved | Nothing |
+| Companies House, by number | Whose British company number stands on the site, and whether that company still exists | Company number |
+| Posts of a public Telegram channel | When it began, its newest posts, and the same promises and contacts as on a site | Channel name |
+| ScamWeb, a collection made by researchers (CC BY 4.0) | 1,429 investment, job, loan, romance and bank scam sites they looked at one by one. The list comes with the program. Shops were left out, because honest ones were among them | Nothing |
 | urlscan.io screenshots | What the site looked like when somebody else had it scanned, so nobody has to open it | Nothing about you or the site |
 | ESMA, the EU's market authority | 690 crypto firms without a licence, and the 440 that have one | Nothing |
 | crt.sh | The first security certificate, for endings that publish no dates | Domain |
@@ -183,6 +189,9 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | Fingerprints of 66,898 pictures on Scamhaters United | Whether a photo is one that scammers use. Copies differ by up to 38 of 256 points; the nearest of 5,657 unrelated portraits was 42 away, and up to 36 counts | Nothing |
 | pdftotext, Tesseract | Words, addresses, numbers and links in documents | Nothing |
 | File names, Facebook's hidden mark, camera clocks and serial numbers | Where a photo came from, with a link to the original when the name holds its number, and whether two cases have the same source | Nothing |
+| faster-whisper with OpenAI's Whisper model (`setup --with-voice`) | What is said in voice messages, written down on this computer. It is then read like the rest of the chat | Nothing |
+| Marks inside voice files | Whether the file names a voice generator such as ElevenLabs, whether it was sent as a file and not recorded in the app, and whether two cases have the same recording | Nothing |
+| Times in the chat | Long answers that came quicker than anyone can type, and whole days without a pause for sleep. A shift of several people, or a program, writes like that | Nothing |
 | Fingerprints of 43,000 love quotes, from the open Quotes-500K collection | Whether a message was copied from one | Nothing |
 | Fingerprints of letters on Scamhaters United, and of 4,174 fraud letters from before 2008 (CLAIR collection, Dragomir Radev, CC BY 3.0) | Whether a message goes word for word like one that a scammer sent to somebody else. Bible verses, poems and quotes were taken out | Nothing |
 | Word weights from the same letters, against ordinary messages from public collections (Taskmaster, Topical-Chat and Schema-Guided Dialogue of Google and Amazon, ABCD, Banking77, CLINC150, PersonaChat, the NUS and UCI collections of text messages) and office emails (the Enron collection) | Whether a message is worded like the letters scammers send about money. The messages aren't in the program, only the weights | Nothing |
@@ -205,10 +214,12 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | IPQualityScore | `IPQS_KEY` | Fraud scores for phone and email | Number, email |
 | VirusTotal | `VT_API_KEY` | What security companies say about a link | Domain |
 | CourtListener | `COURTLISTENER_KEY` (free) and `--records` | US federal court cases with someone of that name | Name |
+| urlscan.io | `URLSCAN_KEY` (free account) | The words of the site from its newest scan, when no web archive has it | Domain |
 | Chainabuse | `CHAINABUSE_KEY` | Reports about a wallet | Address |
 | Claude | `ANTHROPIC_API_KEY` and `--llm` | A written review of the chat | The chat |
 
-Google Vision, Brave Search and CourtListener haven't been tried with a real key yet. Among the free ones, Wikipedia, the French register and the Reddit archives
+Google Vision, Brave Search, CourtListener and urlscan.io with a key haven't been tried with a real key yet. The Wayback Machine couldn't be reached from
+where this was built, so it is made from its documentation; the second archive, Arquivo.pt, was tried. Among the free ones, Wikipedia, the French register and the Reddit archives
 refused or didn't answer when they were tried, so they were built from their documentation.
 
 ## One click on the page
@@ -234,6 +245,10 @@ of the UK, Australia and IOSCO, and where to report.
 
 | Source | Why |
 |---|---|
+| Lists of Telegram channels, and more pages with throwaway numbers | Nothing in them that would tell a scammer from anybody else |
+| A copy of the FTC's call complaints as one file | The page already asks for the same complaints number by number |
+| Tests that say whether a voice is made by a computer | A wrong answer would hurt an honest person, and it couldn't be measured here on real recordings |
+| Face search of strangers, stolen-computer data, leaked passwords | Some paid services sell these. They harm people who did nothing |
 | Bing's search feed | Ignores the quotes, so an exact number or address brings up pages that don't have it |
 | Google News | The feed is only for reading news, and nobody's number or address is in the news |
 | Snapchat, VSCO, Picsart, Last.fm, LibraryThing, solo.to, Weibo | Turn away programs |

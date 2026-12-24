@@ -64,6 +64,10 @@ contact the person. Use it on profiles that are talking to you, not to track peo
 | How the chat went | One picture with the messages per day from both sides and a numbered mark wherever something began: moving to another app, no video, a second age, the first request for money. Below it the same list in order, with the quotes and what to do | Free, offline |
 | Well-known tricks by name | "New number, and soon a bill to pay", "the safe account", "a bank card to give a parcel to", "vouchers for the boss" and 40 more, in seven languages, each with what to do now. Some take one sentence, others two to four parts over several days | Free, offline |
 | A second reader | A small language model on your own PC reads the whole chat and says who they claim to be, what they want, and whether it takes it for a scam. Nothing leaves the PC | Free, offline, opt-in (2.5 GB) |
+| Voice messages | Written down on your own PC and read like the rest of the chat, with `setup --with-voice`. The same recording in two cases, voice files made by a generator that names itself, and recordings that were passed on are pointed out | Free, offline, opt-in (850 MB) |
+| Too quick to be one person | Long answers that came quicker than anyone can type, and days without a pause for sleep. It names dictation as the ordinary explanation | Free, offline |
+| What their site and Telegram channel say | Read from a saved copy, so you never open the site: a fixed daily profit, a fee before you can withdraw, the wording of ready-made investment sites, "since 2009" on an address from last month, somebody else's company number, and contacts on it that are also theirs | Free |
+| Reports, already written | Texts for your bank, the FBI, the police, the app, the exchange, their email company, Telegram and the company behind the site, filled in with dates, sums, wallets and quotes, and cut to what each form takes. You read them, change them and send them yourself | Free, offline |
 | If you already paid | What to do in the first hours, at the top of the page. It opens by itself when you wrote that you sent money | Free, offline |
 | Chat review by Claude | Tactics, contradictions, what counts in their favour, next steps | Opt-in, Anthropic API key |
 
@@ -93,6 +97,7 @@ chmod +x catfish-check.sh
 ./catfish-check.sh setup              # core tools
 ./catfish-check.sh setup --with-ai    # optional: also the local AI detector (~1 GB)
 ./catfish-check.sh setup --with-faces # optional: also the face comparison (~150 MB)
+./catfish-check.sh setup --with-voice # optional: also listening to voice messages (~850 MB)
 ./catfish-check.sh twilio-setup       # optional: Twilio Lookup credentials
 ./catfish-check.sh doctor             # shows what's installed
 ```
@@ -195,6 +200,9 @@ Things they told you or sent you:
   chat into a text file with each message starting with `Me:` or their name and a colon, or use `--chat-image`. Without
   dates it can still check the wording, but not their active hours. If it can't tell which person in the chat is them, it asks
   rather than guesses: answer with `--chat-them NAME` (or `--chat-me NAME`).
+- Voice messages come along when you export a WhatsApp chat with "Include media" (a .zip) or give `--chat` the folder that Telegram for the computer
+  makes. After `setup --with-voice` they're written down on this PC and quoted as "voice message". It gets names, numbers and strong accents wrong, so listen
+  yourself before you rely on one. Without it they are counted, and the page says they weren't listened to.
 - `--chat-image` takes screenshots of the chat, or a folder of them, oldest first. They're read on your computer: what
   starts at the left edge is theirs, what is set in is yours, and messages shown on two screenshots are counted once. Look through
   the text it made (the path is printed) and correct it, because it does misread words. Screenshots have no usable dates, so
@@ -218,7 +226,7 @@ Things they told you or sent you:
 - `--offline` looks nothing up in these extra checks. Answers from earlier runs are used, with their date.
 
 Optional keys, set as environment variables: `GOOGLE_VISION_KEY` and `BRAVE_KEY` (above), `IPQS_KEY` (phone and email fraud scores),
-`VT_API_KEY` (VirusTotal verdict on links), `CHAINABUSE_KEY` (crypto scam reports), `COURTLISTENER_KEY` (federal court cases).
+`VT_API_KEY` (VirusTotal verdict on links), `URLSCAN_KEY` (words of a site no web archive has; free account), `CHAINABUSE_KEY` (crypto scam reports), `COURTLISTENER_KEY` (federal court cases).
 
 Everything except the name is optional. `./catfish-check.sh run --help` lists every flag by
 group. Mistyped flags get a suggestion, missing files are listed at the end, and long scans show
@@ -249,6 +257,8 @@ one stays), so adding one photo takes seconds. Each run also cross-checks the ca
 
 ![How the accounts connect](screenshots/connections.png)
 
+![Reports, already written](screenshots/report.png)
+
 - **What we found / What to do now**: at the top. The verdict stays "Not reviewed yet" until you
   tick the checklist. It never shows a green all-clear on its own.
 - **Matches with your other cases**: shown when any evidence is shared.
@@ -273,6 +283,8 @@ one stays), so adding one photo takes seconds. Each run also cross-checks the ca
 - **Conversation**: pattern hits with quotes, a chart of the hours they're active (in their
   claimed time zone and yours), sentences to search for, and the Claude review if you asked for one.
 - **Links, money & documents they sent**: one card per item with the findings.
+- **Report it**: shown when there is something to report. Each text can be changed on the page, counts its letters against what the form takes,
+  and has a copy button. Your changes stay in your browser. Nothing is sent for you, and what you have to add yourself stands in [brackets].
 - **Quick searches**: about 100 ready-made links, including free people-search sites, court and
   offender records, face search, deepfake and AI detectors, regulator lists and where to report.
 - **Tooltips**: hover, focus or tap any dotted-underlined term for a plain explanation. Copy
@@ -401,6 +413,10 @@ storage between local files. Firefox may not, so scores can show "Not scored" th
 - **Registry lookups are mostly US-only** and match by name. The licence registers cover Colorado, Connecticut, Delaware,
   Illinois, Texas (trades) and Washington (health workers). A common name will always find someone,
   and a missing record is only meaningful for jobs that require a license.
+- **The words of a site** were tried on 176 ordinary sites and 46 real brokers, banks and exchanges without a false alarm, and on pictures of 140 investment scam
+  sites, where they caught about one in four. So a site without a remark isn't cleared.
+- **A licence or a company number on a site** can be copied from a real firm. The page says whose it is and where to look it up.
+- **Voice messages** were tried with computer voices in English and German, not with real recordings of people.
 - **Court and prison records** go by name alone, so they are leads and never count as a red flag. State and county records aren't in them,
   and there is no national police record that the public can search. The page links to the state courts, VINELink and the sex offender registry.
 - **Dating apps**: Tinder has a public page only for people who chose a username there. Hinge, Bumble, Match, OkCupid, Plenty of Fish,
@@ -464,7 +480,7 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 python3 -m unittest discover -s tests
 ```
 
-681 tests cover the offline logic directly, every online service through canned responses in
+728 tests cover the offline logic directly, every online service through canned responses in
 `tests/mock_services.py`, how accounts are joined, and regression cases for false positives (innocent chat messages,
 accented names, foreign phone numbers, common job titles). `tests/test_whole.py` runs the whole program on a made-up scammer
 with 44 planted clues, which all have to reach the page, and on six honest people, who have to come out clean. They don't prove the live services still answer in that format.
@@ -495,9 +511,9 @@ Set `CATFISH_HOME` to keep cases elsewhere. Case folders are created with `chmod
 ./catfish-check.sh check-sources
 ```
 
-Sites change their pages without telling anyone. This asks 123 sources something with a known answer, such as an old and
+Sites change their pages without telling anyone. This asks 127 sources something with a known answer, such as an old and
 well-known account, and a name nobody has. It takes about a minute, uses nothing from your cases, and lists the ones
-that are silent or wrong. In December 2026, 102 of 105 were right, 3 gave no answer and none was wrong.
+that are silent or wrong. In December 2026, 121 of 127 were right, 6 gave no answer and none was wrong.
 
 The chat rules were tried on 17,878 ordinary conversations between strangers (the PersonaChat collection). Two of them got
 a red warning.
@@ -544,7 +560,7 @@ What leaves your computer: names, usernames, jobs, employers, emails, phone numb
 in [SOURCES.md](SOURCES.md). For a photo with a location in it, the position goes to OpenStreetMap, rounded to
 about a kilometre. For weather they described, the town they gave and the dates go to Open-Meteo, and to the US Geological Survey when they wrote about an earthquake. Sites they sent are opened by Sucuri's scanner, not by you. Flight numbers go to ADSBdb. An address they gave goes to the US Census
 Bureau and OpenStreetMap. The second reader runs on this PC and sends nothing out. The photos, chat and documents themselves stay here unless you use `--image-search` (photos to
-Google) or `--llm` (chat to Anthropic).
+Google) or `--llm` (chat to Anthropic). Voice messages are written down on this PC.
 
 Ticks and notes live in your browser, not in the case. Use "Erase my ticks and notes" on the
 page before deleting.
@@ -561,7 +577,7 @@ page before deleting.
   empty for prepaid and VoIP numbers.
 - Username matches are only leads. Many people share handles.
 - Most apps strip EXIF and AI markers, so missing metadata is normal.
-- A live video call is still the best single test, though nothing here can tell a faked one.
+- A live video call is still the best single test, though nothing here can tell a faked one. The page lists what to ask for during the call.
 
 ## Known gaps
 

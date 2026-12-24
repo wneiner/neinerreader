@@ -856,7 +856,7 @@ def read_chat(messages, them, case, their_tz, my_tz, stamp):
         for hit in BORN.finditer(m["text"]):
             if year:
                 given.setdefault(year - int(hit.group(1)), (when(m, i), i + 1))
-    if spread(given) >= 2 + (messages[-1]["at"].year - messages[0]["at"].year if messages[0]["at"] else 0):
+    if spread(given) >= 2 + (abs(messages[-1]["at"].year - messages[0]["at"].year) if messages[0]["at"] else 0):
         place, now = max((n, a) for a, (_, n) in given.items())
         signals.append({"level": "warn", "tag": "story", "n": place, "short": f"Says they are {now}, and gave another age before", "text": f"They gave different ages: {', '.join(f'{a} ({day})' for a, (day, _) in sorted(given.items()))}. Check the quotes below"})
     for one, rx1, other, rx2 in OPPOSITES:

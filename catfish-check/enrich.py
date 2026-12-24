@@ -44,6 +44,7 @@ import aliases
 import chat
 import clues
 import money
+import onpage
 import records
 import sites
 import sources
@@ -456,6 +457,13 @@ def rdap_domain(domain):
             for item in (ent.get("vcardArray") or [None, []])[1]:
                 if item and item[0] == "fn":
                     out["registrar"] = item[3]
+            for who in ent.get("entities") or []:   # who takes complaints there
+                if isinstance(who, dict) and "abuse" in (who.get("roles") or []):
+                    for item in (who.get("vcardArray") or [None, []])[1]:
+                        if isinstance(item, list) and len(item) > 3 and item[0] in ("email", "tel"):
+                            value = str(item[3]).removeprefix("tel:").strip()
+                            if re.fullmatch(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+" if item[0] == "email" else r"\+?[\d ().-]{6,24}", value):
+                                out.setdefault("abuse", {}).setdefault("email" if item[0] == "email" else "phone", value)
     return out
 
 
@@ -1262,6 +1270,8 @@ def link_checks(case, extra=(), pictured=(), case_dir="", mailed=()):
             r["facts"] += f
             r["signals"] += s
             r["registered"] = iso_day(info.get("registered")) if info.get("registered") else ""
+            if info.get("abuse"):
+                r["abuse"] = dict(info["abuse"], name=info.get("registrar") or "")
             if not r["registered"]:   # this address ending keeps no public dates, so the oldest security certificate has to do
                 old = sources.first_certificate(domain)
                 if old:
@@ -1333,6 +1343,8 @@ def link_checks(case, extra=(), pictured=(), case_dir="", mailed=()):
         if fake:
             r["signals"].append(fake)
         check(f"Known exchanges {domain}", sites.exchange, host, domain, r.pop("title", ""), r)
+        if not (r.get("rank") or 10**9) <= 200_000:   # a newspaper writes about guaranteed profit too
+            check(f"Words on {domain}", onpage.site, r, scans, case_dir, case, onpage.known_about(case))
         checked = [n for n, _ in WATCHLISTS if watch.get(n)]
         label = re.sub(r"[^a-z0-9]", "", domain.split(".")[0])
         for name in checked:
@@ -1976,7 +1988,7 @@ def main():
           + (f", {saved} using an earlier answer" if saved else "") + note)
 
 
-sources.E = traces.E = sites.E = records.E = money.E = sys.modules[__name__]   # they share one connection check, one cache and one run list
+sources.E = traces.E = sites.E = onpage.E = records.E = money.E = sys.modules[__name__]   # they share one connection check, one cache and one run list
 fetch_list = sources.fetch_list
 
 if __name__ == "__main__":

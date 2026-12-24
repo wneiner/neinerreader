@@ -34,7 +34,7 @@ SERVICES = ("GitHub", "Reddit", "Telegram", "Gravatar", "Email MX records", "Sto
             "AllMyLinks", "Bio Site", "Matrix", "US charity register", "US health register", "WhatsApp", "UK number register", "Bank card", "GoFundMe page", "Map link", "Offline list of what scammers used", "Earlier names of Bluesky", "Earlier names of Steam",
             "BandLab", "Fansly", "Audiomack", "Myspace", "OpenStreetMap", "Lemmy", "Fandom", "Instructables", "Strava", "RoboKiller", "Should I Answer", "Indian bank code", "Screenshot", "Site behind their email address", "Licensed crypto firms", "SEC list", "Public holidays", "Weather archive",
             "Dogecoin wallet", "Cardano wallet", "Stellar wallet", "Ship", "Texas engineers", "Texas prison records",
-            "crates.io", "RubyGems", "npm", "Sucuri SiteCheck", "Market of the coin", "Firms in their name", "New York model agencies", "ZIP code", "Earthquakes",
+            "crates.io", "RubyGems", "npm", "Sucuri SiteCheck", "Market of the coin", "Firms in their name", "New York model agencies", "ZIP code", "Earthquakes", "Words on", "Company number on", "Posts of t.me",
             "Links", "Story", "Wallets", "IBAN", "Documents", "MRZ")
 SAFE_DETAIL = re.compile(r"\d+ handle\(s\), \d+ failed(, \d+ blocked)?|exit \d+|HTTP (\d{3}|none)|\d+ file\(s\)|not installed( \(setup --with-ai\))?|not requested \(--email-probe\)"
                          r"|--quick|no local images|no phone number|unparseable number")

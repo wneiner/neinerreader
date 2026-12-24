@@ -121,14 +121,15 @@ def sitecheck(domain, r):
     elif any(isinstance(x, dict) and x.get("type") for x in ((d.get("warnings") or {}).get("security") or {}).get("malware") or []):
         r["signals"].append(E.sig("warn", "The security company Sucuri found harmful code on this site", "reports"))
     failed = bool((d.get("warnings") or {}).get("scan_failed"))
-    r["facts"].append(E.fact("Sucuri SiteCheck", ", ".join(lists) if lists else "Couldn't be opened" if failed else "No warning"))
+    pages = {m for u in (d.get("links") or {}).get("urls") or [] for m in HYIP.findall(str(u))}
+    kit = len(pages) >= 2 and bool(pages & {"signup", "cust"})
+    r["facts"].append(E.fact("Sucuri SiteCheck", ", ".join(lists) if lists else "Couldn't be opened" if failed else "Not on their blacklists" if kit else "No warning"))
     final = str(d["site"].get("final_url") or "")
     if "suspendedpage" in final:
         r["signals"].append(E.sig("info", "The company that hosts this site has switched it off. That happens after complaints, and also when a bill isn't paid"))
     elif host_of(final) and E.registrable(host_of(final)) != E.registrable(domain):
         r["signals"].append(E.sig("info", f"Whoever opens this site is sent on to {host_of(final)}. Check that one too"))
-    pages = {m for u in (d.get("links") or {}).get("urls") or [] for m in HYIP.findall(str(u))}
-    if len(pages) >= 2 and pages & {"signup", "cust"}:
+    if kit:
         r["signals"].append(E.sig("bad", "This site is built with a ready-made kit for \"high yield investment\" sites. Those promise daily profit and pay the first people with the money of the next ones, until they close"))
 
 

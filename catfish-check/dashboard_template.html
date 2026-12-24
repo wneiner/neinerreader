@@ -137,6 +137,7 @@ details.pattern > summary .n { margin-left: auto; flex: none; white-space: nowra
 .legend { display: flex; flex-wrap: wrap; gap: var(--s4); font-size: var(--fs-sm); color: var(--muted); } .legend span { display: inline-flex; align-items: center; gap: var(--s2); }
 .legend i { width: 10px; height: 10px; border-radius: 3px; background: var(--series-1); } .legend i.you { background: var(--series-2); }
 details.pattern:target > summary, details.pattern.lit > summary { background: var(--accent-soft); border-radius: var(--r-sm); }
+#kit .over { color: var(--bad); font-weight: 600; } #kit textarea { font-size: var(--fs-md); line-height: 1.5; }
 details.pattern .know { font-size: var(--fs-md); margin: var(--s2) 0 var(--s3); }
 .story-list > details { border-top: 1px solid var(--border); } .story-list > details:last-child { border-bottom: 1px solid var(--border); }
 
@@ -271,7 +272,16 @@ ul.why { margin: 0 0 var(--s3); padding-left: 18px; font-size: var(--fs-md); }
       <div id="threat-help" hidden></div>
       <ol>
         <li>Don't send money, gift cards, crypto or verification codes.</li>
-        <li id="ask-video">Ask for a live video call. Repeated excuses are an answer.</li>
+        <li id="ask-video">Ask for a live video call. Repeated excuses are an answer.
+          <details class="more no-print" id="call-help" style="margin-top:4px"><summary>How to make that call tell you something</summary>
+            <ul class="plain" style="margin:6px 0 0">
+              <li>You choose the time and you start the call. Say what you will ask only once they are on screen.</li>
+              <li>Ask them to turn their head fully to the side, move a hand slowly in front of their face and stand up. Programs that swap a face often blur or slip there.</li>
+              <li>Ask about something they told you last week. A recorded video can't answer.</li>
+              <li>If this goes wrong, it counts. If it goes well, it is a good sign and no proof: the programs get better, and some gangs have somebody whose job is to take the calls.</li>
+              <li>Do nothing on camera that you wouldn't want recorded. That is what blackmailers wait for.</li>
+              <li>A verified badge on their profile says that a selfie once fitted the photos. It says nothing about their name, job or plans, and people have got one with edited pictures.</li>
+            </ul></details></li>
         <li>Don't confront or accuse them, and don't contact anyone whose name these checks turned up. If you're worried, stop replying and report the profile to the app.</li>
       </ol>
       <details class="more" id="paid-help" style="margin-top:10px"><summary>Already sent money, card numbers or codes?</summary></details>
@@ -372,6 +382,16 @@ ul.why { margin: 0 0 var(--s3); padding-left: 18px; font-size: var(--fs-md); }
         </details>
       </section>
 
+      <section class="card no-print" id="kit-card" hidden>
+        <header>
+          <h2>Report it</h2>
+          <span class="hint" id="kit-why"></span>
+        </header>
+        <p class="hint" style="margin:0 0 10px">Texts made from what is in this case, ready to paste. Nothing is sent from here. Check every line, fill in what is in [brackets], and take out what you aren't sure of. Never give a password, a code or your full card number.</p>
+        <div id="kit"></div>
+        <div class="actions" style="margin-top:12px"><button type="button" class="sm" id="kit-save">Save all texts as one file</button></div>
+      </section>
+
       <section class="card" id="evidence-card">
         <details>
           <summary>Evidence fingerprints &amp; run log</summary>
@@ -427,7 +447,7 @@ const DATA = /*__CATFISH_DATA__*/null;
 
   // ---------- per-viewer state. Keyed by case id and creation time, so a new case that reuses a name starts clean.
   const KEY = (C.id || "case");
-  let state = { checks: {}, photos: {}, starred: {}, notes: "" };
+  let state = { checks: {}, photos: {}, starred: {}, notes: "", kit: {} };
   const saved = store.get(KEY);
   // Stored data can be from an older version or damaged, so every part is checked before use.
   const plain = (o) => o && typeof o === "object" && !Array.isArray(o) ? o : {};
@@ -435,7 +455,8 @@ const DATA = /*__CATFISH_DATA__*/null;
     s = plain(s);
     if (s.created && s.created !== C.created) s = {};
     state = { checks: Object.fromEntries(Object.entries(plain(s.checks)).map(([k, v]) => [k, v === true])), photos: { ...plain(s.photos) },
-      starred: { ...plain(s.starred) }, notes: typeof s.notes === "string" ? s.notes : "" };
+      starred: { ...plain(s.starred) }, notes: typeof s.notes === "string" ? s.notes : "",
+      kit: Object.fromEntries(Object.entries(plain(s.kit)).filter(([, v]) => v && typeof v.text === "string" && typeof v.from === "string")) };
   }
   restore(saved);
   state.created = C.created || "";
@@ -554,8 +575,46 @@ const DATA = /*__CATFISH_DATA__*/null;
       el("li", null, "In the US, report it at ", extLink("https://reportfraud.ftc.gov/", "ReportFraud.ftc.gov"), ", and bank transfers also at ", extLink("https://www.ic3.gov/", "ic3.gov"), ", which can ask the other bank to freeze the money."),
       el("li", null, "In the UK, banks have to pay most people back who were tricked into a bank transfer, up to \u00a385,000, if they report it within 13 months: ", extLink("https://www.takefive-stopfraud.org.uk/protect-yourself/app-guide/", "Take Five"), "."),
       el("li", { text: "If you gave a login or a code, change that password from another device. If you installed an app for them, go offline and remove it before you open your bank." }),
-      el("li", { text: "Whoever offers to get the money back for a fee is the next scam." })));
+      el("li", { text: "Whoever offers to get the money back for a fee is the next scam." }),
+      (D.kit && D.kit.reports || []).length ? el("li", null, "What to write to the bank and the police is ready for you under ", el("a", { href: "#kit-card", text: "Report it", onclick: () => { kitAsked = true; update(); } }), ".") : null));
     box.open = Boolean(pat("paid"));
+  }
+
+  // ---------- the report kit: texts for the police, the bank and the companies behind it. Only when something calls for a report.
+  let kitAsked = false;
+  const kitReason = () => (D.kit && D.kit.why) || kitAsked && "You asked for it" || (["money", "threat", "access"].some((k) => state.checks[k]) && "You ticked that they asked for money or access, or threatened you") || "";
+  const kitText = (r) => state.kit[r.id] ? state.kit[r.id].text : r.text;
+  function renderKit() {
+    const reports = (D.kit && D.kit.reports) || [];
+    for (const r of reports) {
+      const id = "kit-" + r.id.replace(/[^a-z0-9]+/gi, "-");
+      const area = el("textarea", { id, "aria-label": "Text for: " + r.title, spellcheck: "true" }), count = el("span", { class: "hint xs" }), undo = el("button", { type: "button", class: "sm" }, "Undo my changes");
+      const mail = r.mail ? el("a", { class: "btn sm" }, "Open in my mail program") : null, old = el("p", { class: "hint", hidden: true, text: "The case has changed since you edited this text. \"Undo my changes\" brings the newest version." });
+      const show = () => {
+        const open = (area.value.match(/\[[^\]\n]+\]/g) || []).length;
+        count.textContent = (r.most ? area.value.length.toLocaleString("en-US") + " of " + r.most.toLocaleString("en-US") + " characters" : plural(area.value.length, "character")) + (open ? ". " + plural(open, "place") + " in [brackets] to fill in" : "");
+        count.classList.toggle("over", Boolean(r.most && area.value.length > r.most));
+        undo.hidden = !state.kit[r.id];
+        old.hidden = !state.kit[r.id] || state.kit[r.id].from === r.text;
+        // A long text doesn't fit in such a link, so it is pasted by hand then.
+        if (mail) mail.href = "mailto:" + r.mail + "?subject=" + encodeURIComponent(r.subject || "") + (encodeURIComponent(area.value).length < 1800 ? "&body=" + encodeURIComponent(area.value) : "");
+      };
+      let timer;
+      area.value = kitText(r);
+      area.rows = Math.min(22, Math.max(6, Math.round(r.text.split("\n").reduce((a, l) => a + 1 + Math.floor(l.length / 95), 1))));
+      area.addEventListener("input", () => { if (area.value === r.text) delete state.kit[r.id]; else state.kit[r.id] = { from: r.text, text: area.value }; show(); clearTimeout(timer); timer = setTimeout(save, 400); });
+      undo.addEventListener("click", () => { if (!confirm("Put the original text back? What you typed in it is lost.")) return; delete state.kit[r.id]; area.value = r.text; save(); show(); });
+      show();
+      $("kit").append(el("details", { class: "pattern" }, el("summary", null, r.title), r.who ? el("p", { class: "know", text: r.who + "." }) : null, r.hint ? el("p", { class: "know", text: r.hint + "." }) : null, old,
+        el("p", { style: "margin:0 0 6px" }, count), area,
+        el("div", { class: "actions", style: "margin:8px 0 14px" }, el("button", { type: "button", class: "sm", onclick: () => copy(area.value, "text") }, "Copy the text"), mail,
+          r.mail ? el("span", { class: "mono xs" }, r.mail, " ", copyBtn(r.mail, "address")) : null, (r.links || []).map((l) => extLink(l.url, l.label)), undo)));
+    }
+    $("kit-save").addEventListener("click", () => {
+      const text = reports.map((r) => "===== " + r.title + " =====\n" + [r.who, r.mail, ...(r.links || []).map((l) => l.label + ": " + l.url)].filter(Boolean).join("\n") + "\n\n" + kitText(r)).join("\n\n\n");
+      const a = el("a", { href: URL.createObjectURL(new Blob([text + "\n"], { type: "text/plain" })), download: (C.id || "case") + "-reports.txt" });
+      document.body.append(a); a.click(); a.remove(); toast("Saved. Keep it with the case folder");
+    });
   }
 
   // ---------- summary: verdict, reasons, next step
@@ -592,6 +651,8 @@ const DATA = /*__CATFISH_DATA__*/null;
     const v = verdict(s, ticked.some((c) => c.w >= 2), ticked.length, pending.length, Boolean(state.checks.threat || (asks("threat") || {}).level === "bad"));
     $("threat-help").hidden = !threatened();
     $("ask-video").hidden = threatened();   // nobody should talk to a blackmailer
+    $("kit-card").hidden = !kitReason(); $("kit-why").textContent = kitReason() ? kitReason() + "." : "";
+    { const jump = document.querySelector('#jump a[href="#kit-card"]'); if (jump) jump.hidden = !kitReason(); }
     if (POSING) $("ask-video").textContent = "Stop answering, and call the bank, the police or the person yourself, on a number you already had. Not on one from this chat.";
     const why = reasons();
     if (v.key === "none" && !pending.length && why.some((x) => x.level !== "info")) v.sub = "Nothing to tick, but the checks have something to say. Look at it before you trust them.";
@@ -1058,7 +1119,7 @@ const DATA = /*__CATFISH_DATA__*/null;
     return x.row = el("details", { class: "pattern", open: Boolean(x.no) && (x.level === "bad" || x.key === "paid" || !x.examples.length) },
       el("summary", null, x.no ? el("span", { class: "no " + x.level, text: String(x.no) }) : null, el("span", null, x.label, el("span", { class: "sr", text: " (" + rankOf(x) + ")" })),
         el("span", { class: "n", text: (x.count > 1 ? x.count + " messages, from " : "") + (!day ? "message " + fmtNum(x.n) : chat.days === 1 ? x.at.slice(11, 16) : "day " + day) })),
-      x.examples.map((q) => el("blockquote", null, el("span", { class: "when", text: (q.at ? fmtDateTime(q.at) + " · " : "") + "message " + fmtNum(q.n) + " of " + fmtNum(chat.count) }), q.text)),
+      x.examples.map((q) => el("blockquote", null, el("span", { class: "when", text: (q.at ? fmtDateTime(q.at) + " · " : "") + (q.spoken ? "voice " : "") + "message " + fmtNum(q.n) + " of " + fmtNum(chat.count) }), q.text)),
       x.know ? el("p", { class: "know" }, x.know, x.url ? [" ", extLink(x.url, x.link || "Open")] : null) : null);
   }
   function renderChat() {
@@ -1129,6 +1190,13 @@ const DATA = /*__CATFISH_DATA__*/null;
       box.append(el("div", { class: "sub-title", text: "Things they wrote in the chat" }),
         el("p", { class: "hint no-print", style: "margin:0 0 8px" }, "Links and wallets are checked automatically under ", el("a", { href: "#sent-card", text: "what they sent" }), IN_APP ? ". Use 'Check it' to look up an email or number." : ". 'Check it' copies the command that looks up an email or number."),
         el("dl", { class: "kv" }, kinds.flatMap(([k, label]) => [el("dt", { text: label }), el("dd", null, found[k].map((x) => el("div", { class: "mono" }, x.value, " ", copyBtn(x.value, label.toLowerCase()), checkBtn(k, x.value), el("span", { class: "hint xs", text: x.at ? "  " + fmtDay(x.at) : "" }))), (chat.found_more || {})[k] ? el("div", { class: "hint", text: "and " + chat.found_more[k] + " more in the chat" }) : null)])));
+    }
+    const voices = chat.voices;
+    if (voices) {
+      const names = voices.languages.map((c) => { try { return new Intl.DisplayNames(["en"], { type: "language" }).of(c); } catch (e) { return c; } });
+      box.append(el("div", { class: "sub-title", text: "Voice messages" }), el("p", { class: "hint", style: "margin:0 0 8px" }, plural(voices.all, "voice message") + ", " + fmtNum(voices.theirs) + " from them. " +
+        (voices.heard ? fmtNum(voices.heard) + " written down on this PC and read like the rest of the chat" + (names.length ? " (spoken in " + names.join(", ") + ")" : "") + ". The program that listens mishears names, numbers and noise" + (voices.unsure ? ", and was unsure about " + fmtNum(voices.unsure) : "") + ", so listen yourself before you rely on a line."
+          : "What is said in them wasn't checked.")));
     }
     const told = chat.told || [];
     if (told.length) {
@@ -1261,10 +1329,10 @@ const DATA = /*__CATFISH_DATA__*/null;
     const defs = [["linked-card", "Linked cases", linked.length > 0], ["claims-card", "Claim by claim", (D.claims || []).some((c) => c.verdict === "bad")], ["names-card", "Names", ((D.names || {}).rows || []).some((r) => r.level === "bad")], ["cross-card", "Doesn't add up", cross.some((c) => c.level === "bad")], ["identity-card", "Connections", false], ["photos-card", "Photos", aiFlagged.length > 0],
       ["accounts-card", "Usernames", false], ["story-card", "Their story", false], ["chat-card", "Conversation", !!(chat && (chat.patterns || []).some((p) => p.level === "bad"))],
       ["sent-card", "What they sent", hasLevel(sentAll, "bad")], ["timeline-card", "Timeline", false],
-      ["contact-card", "Email & phone", hasLevel([email, phone, D.headers], "bad")], ["links-card", "Quick searches", false], ["checklist-card", "Checklist", false]];
+      ["contact-card", "Email & phone", hasLevel([email, phone, D.headers], "bad")], ["kit-card", "Report it", false], ["links-card", "Quick searches", false], ["checklist-card", "Checklist", false]];
     for (const [id, label, alert] of defs) {
       const node = $(id);
-      if (!node || node.hidden) continue;
+      if (!node || node.hidden && id !== "kit-card") continue;   // that one appears when a box is ticked
       $("jump").append(el("a", { href: "#" + id }, label, alert ? [el("span", { class: "dot", "aria-hidden": "true" }), el("span", { class: "sr", text: " (has a serious warning)" })] : null));
     }
   }
@@ -1342,7 +1410,7 @@ const DATA = /*__CATFISH_DATA__*/null;
   });
 
   renderLinked(); renderClaims(); renderNames(); renderCross(); renderIdentity(); renderPhotos(); renderAccounts(); renderProfiles(); renderStory(); renderChat(); renderSent(); renderTimeline();
-  renderEmail(); renderPhone(); renderLinks(); renderLog(); renderJump(); renderReasons(); renderGaps(); update();
+  renderEmail(); renderPhone(); renderLinks(); renderLog(); renderKit(); renderJump(); renderReasons(); renderGaps(); update();
   document.querySelectorAll(".table-wrap").forEach((w) => { w.tabIndex = 0; w.setAttribute("role", "region"); w.setAttribute("aria-label", w.querySelector("table").getAttribute("aria-label") || "Table"); });
   glossarize(document.querySelector("main"));
   initFolds();

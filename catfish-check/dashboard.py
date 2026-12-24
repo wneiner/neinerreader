@@ -30,6 +30,7 @@ import aliases
 import claims
 import clues
 import correlate
+import kit
 import photolist
 import scamlist
 from common import (MAJOR_SITES, SHARED_SITES, SHORTENERS, country_name, country_of, home_zone, host_of, is_stock, km_outside, load_case, looks_like_name, mail_country, names_match, only_surname_differs, parse_gps, plural, sha256,
@@ -560,7 +561,7 @@ TOOL_JOB = {"sherlock": "Username scan (Sherlock)", "whatsmyname": "Second usern
             "holehe": "Email account check (Holehe)", "socialscan": "Big-platform check (socialscan)"}
 
 
-def unchecked(accounts, email, enrich):
+def unchecked(accounts, email, enrich, chat=None):
     """Checks that were blocked or failed, so their silence isn't mistaken for good news."""
     out = []
     for section, card in ((accounts, "accounts-card"), (email, "contact-card")):
@@ -579,6 +580,11 @@ def unchecked(accounts, email, enrich):
     if old:
         out.append({"text": f"{plural(len(old), 'lookup')} didn't answer this time, so {'its earlier answer is' if len(old) == 1 else 'their earlier answers are'} shown: " + ", ".join(old[:5])
                             + (f" and {len(old) - 5} more" if len(old) > 5 else ""), "card": "evidence-card"})
+    v = (chat or {}).get("voices") or {}
+    if v.get("all", 0) > v.get("heard", 0):
+        left = v["all"] - v["heard"]
+        out.append({"text": (f"{plural(left, 'voice message')} in the chat {'was' if left == 1 else 'were'} not listened to. " + ("Run: ./catfish-check.sh setup --with-voice, then this check again" if v.get("files") else
+                             "Add the whole .zip file of the export instead of only its text" if not v.get("heard") else "They are too many, too long or damaged")), "card": "chat-card"})
     out += [{"text": t, "card": "sent-card" if "chat" in t else "accounts-card"} for t in (enrich or {}).get("limits", [])]
     return out
 
@@ -1006,7 +1012,7 @@ def build_links(case, phone):
         {"label": "FTC (US)", "url": "https://reportfraud.ftc.gov/"},
         {"label": "FBI IC3 (US)", "url": "https://www.ic3.gov/"},
         {"label": "AARP Fraud Watch helpline", "url": "https://www.aarp.org/money/scams-fraud/helpline/"},
-        {"label": "Action Fraud (UK)", "url": "https://www.actionfraud.police.uk/"},
+        {"label": "Report Fraud (UK)", "url": "https://www.reportfraud.police.uk/"},
         {"label": "Scamwatch (Australia)", "url": "https://www.scamwatch.gov.au/report-a-scam"},
         {"label": "Canadian Anti-Fraud Centre", "url": "https://antifraudcentre-centreantifraude.ca/report-signalez-eng.htm"},
     ]})
@@ -1452,6 +1458,7 @@ def build_index(case, images, phone, accounts, enrich=None, chat=None, identity=
         "posts": sorted({url for _, url, _ in scam_posts(e, chat, images) if scamlist.crowds().get(url, 0) <= 25}),   # not the long lists of addresses
         "domains": sorted(domains),
         "short_links": sorted(short),
+        "voices": sorted({v["sha256"] for v in ((chat or {}).get("voices") or {}).get("sums") or [] if v.get("sha256")}),
         "doc_hashes": [d["sha256"] for d in e.get("documents", []) if d.get("sha256")],
         "mrz_number": (e.get("mrz") or {}).get("number", "") if (e.get("mrz") or {}).get("valid") else "",
         "found_names": sorted({n["name"] for n in collect_names(case, e, phone, chat) if not n.get("weak")}),
@@ -1553,6 +1560,8 @@ def compare_index(a, b):
         add("link", "strong", f"Both cases include the same link ({d})")
     for d in sorted(set(a.get("doc_hashes", [])) & set(b.get("doc_hashes", []))):
         add("document", "strong", "The same document file was sent in both cases")
+    if set(a.get("voices", [])) & set(b.get("voices", [])):
+        add("script", "medium", "The same voice recording was sent in both chats. Unless it is a clip that everybody passes on, the same people are behind both")
     if a.get("mrz_number") and a["mrz_number"] == b.get("mrz_number"):
         add("document", "strong", "The same passport or ID number appears in both cases")
     if a.get("origin_ip") and a["origin_ip"] == b.get("origin_ip"):
@@ -1754,7 +1763,7 @@ def build_case(case_dir, index_only=False):
         "ai_model": ai_model,
         "accounts": accounts,
         "email": email,
-        "unchecked": unchecked(accounts, email, dict(enrich, checks=lookups)),
+        "unchecked": unchecked(accounts, email, dict(enrich, checks=lookups), usable_chat),
         "headers": enrich.get("headers"),
         "profiles": enrich.get("profiles", []),
         "wayback": enrich.get("wayback", []),
@@ -1772,6 +1781,7 @@ def build_case(case_dir, index_only=False):
         "identity": identity,
         "weather": said,
         "lookups": lookups,
+        "kit": kit.build(case, usable_chat, enrich),
         "network_down": bool(enrich.get("network_down")),
         "phone": phone,
         "links": build_links(case, phone),

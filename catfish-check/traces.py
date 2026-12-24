@@ -19,6 +19,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 
 import clues
+import onpage
 import scamlist
 from chat import fmt_offset, infer_offset
 from common import MAJOR_SITES, SHARED_SITES, SHORTENERS, country_name, country_of, fold, host_of, names_match, plural, the_country, us_state, US_STATE_NAMES
@@ -440,7 +441,7 @@ def pitch(text, r):
         r["signals"].append(E.sig("warn", "The group is about trading, crypto or investing. In fake investment groups, most of the happy members are the scammers", "app"))
 
 
-def telegram_group(parts, r):
+def telegram_group(parts, r, case):
     name = parts[1] if parts[0] == "s" and len(parts) > 1 else parts[0]
     text = got("https://t.me/" + urllib.parse.quote(name, safe="+"), as_json=False, pick=lambda h: json.dumps([meta(h, "og:title"), meta(h, "og:description"), plain((re.search(r'tgme_page_extra">(.*?)</div>', h, re.S) or ["", ""])[1])]))
     title, about, extra = json.loads(text) if text else ["", "", ""]
@@ -451,6 +452,8 @@ def telegram_group(parts, r):
     if re.search(r"member|subscriber", extra):
         r["facts"].append(E.fact("Size", extra))
     pitch(f"{title} {about}", r)
+    if "subscriber" in extra and re.fullmatch(r"\w{4,32}", name):   # a channel shows its posts to everyone, a group doesn't
+        E.check(f"Posts of t.me/{name}", onpage.channel, name, r, case, onpage.known_about(case))
 
 
 def whatsapp_group(code, r):

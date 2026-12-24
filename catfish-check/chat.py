@@ -29,6 +29,7 @@ import clues
 import plots
 import reader
 import stretch
+import tempo
 import tongues
 import tricks
 import wording
@@ -539,17 +540,22 @@ def plausible_order(rows, tie):
     return tie if a == b else a < b
 
 
+VOICE_LINE = re.compile(r"\W{0,3}(?:<[^:<>]{2,30}: ?)?([^\s<>:/\\][^<>:/\\\n]{0,90}\.(?:opus|ogg|oga|m4a|aac|amr|mp3|wav))>?(?: \([^)\n]{3,40}\))?\W{0,3}$", re.I)   # "PTT-20261204-WA0003.opus (file attached)", "<attached: 00000012-AUDIO-2026-12-04.opus>"
+
+
 def parse_text(text):
     arabic = bool(re.search("[\u0660-\u0669\u06f0-\u06f9]", text))   # these phones write the day first
     text = text.translate({0x0660 + i: str(i) for i in range(10)} | {0x06F0 + i: str(i) for i in range(10)} | {0x060C: ","})
     text = re.sub(r"(\d{1,2}:\d{2}(?::\d{2})?)\s?([صم])(?=[\]\s])", lambda m: m.group(1) + (" AM" if m.group(2) == "ص" else " PM"), text)
-    rows = []  # what head() gives for each message
+    rows, recordings = [], {}  # what head() gives for each message, and the voice messages by the number of the row
     for raw in text.replace("\u202f", " ").replace("\xa0", " ").splitlines():
         line = raw.replace("\u200e", "").replace("\u200f", "").replace("\u202a", "").replace("\u202c", "")
         if (after := re.match(r"([^\W\d_][^:\n(]{0,40}?) \((\d{1,4}[./-]\d{1,2}[./-]\d{1,4})[, ]+(\d{1,2}:\d{2}(?::\d{2})?(?: ?[AP]M)?)\): ?(.*)$", line, re.I)):   # "Mark (12.03.2025 21:05): hi"
             line = "[{1}, {2}] {0}: {3}".format(*after.groups())
         found = head(line)
         if found:
+            if spoken := VOICE_LINE.match(found[9].strip()):
+                recordings[len(rows)] = spoken.group(1)
             if re.search(r"\]\s[^:]{1,60}:\s\u200e", raw) and not re.search(r"https?://", raw):   # an iPhone marks its own lines: image omitted, missed call, messages are encrypted
                 found = found[:9] + ("", found[10])
             rows.append(found)
@@ -570,7 +576,7 @@ def parse_text(text):
     else:
         day_first = plausible_order(plain, arabic or not any(r[7] for r in plain))   # "3/4/25, 21:05" is how Europe writes the 3rd of April. American phones say 9:05 PM
     out = []
-    for a, _sep, b, c, hh, mm, ss, ampm, sender, body, iso in rows:
+    for number, (a, _sep, b, c, hh, mm, ss, ampm, sender, body, iso) in enumerate(rows):
         try:
             if iso or len(a) == 4:
                 y, mo, d = int(a), int(b), int(c)
@@ -582,7 +588,7 @@ def parse_text(text):
                 h = h % 12 + (12 if ampm.lower().startswith("p") else 0)
             passed = re.match(r"\[Forwarded from ([^\]\n]{1,60})\]", body.strip())   # Telegram writes these lines when messages are copied
             body = re.sub(r"(?m)^\[(?:Forwarded from|In reply to) [^\]\n]*\]\s*", "", body.strip())
-            out.append({"at": datetime(y, mo, d, h, int(mm), int(ss or 0)), "sender": sender.strip(" ~"), "text": body.strip(), **({"passed": passed.group(1)} if passed else {})})
+            out.append({"at": datetime(y, mo, d, h, int(mm), int(ss or 0)), "sender": sender.strip(" ~"), "text": body.strip(), **({"passed": passed.group(1)} if passed else {}), **({"voice": recordings[number]} if number in recordings else {})})
         except ValueError:
             continue
     return out
@@ -644,7 +650,8 @@ def parse_telegram(data, case=None):
         try:
             at = datetime.fromisoformat(m["date"])
             at = at.astimezone(system_zone()[0]).replace(tzinfo=None) if at.tzinfo else at   # exports use the device's own clock
-            out.append({"at": at, "sender": str(m.get("from") or "Deleted Account"), "text": str(text or ""), **({"passed": str(m["forwarded_from"])} if m.get("forwarded_from") else {})})
+            out.append({"at": at, "sender": str(m.get("from") or "Deleted Account"), "text": str(text or ""), **({"passed": str(m["forwarded_from"])} if m.get("forwarded_from") else {}),
+                        **({"voice": os.path.basename(str(m["file"]))} if m.get("media_type") in ("voice_message", "audio_file") and m.get("file") else {})})
         except (KeyError, TypeError, ValueError, OverflowError):
             continue
     return out
@@ -702,7 +709,17 @@ def load_chat(case_dir):
         messages = parse_meta(data) if "participants" in data else parse_telegram(data, load_case(os.path.join(case_dir, "case.json")))
     else:
         messages = parse_text(raw)
+    try:   # what voices.py wrote down
+        with open(os.path.join(case_dir, "results", "voices.json"), encoding="utf-8") as f:
+            recorded = json.load(f)["files"]
+    except (OSError, ValueError, KeyError, TypeError):
+        recorded = {}
     for m in messages:
+        heard = recorded.get(m.get("voice")) if isinstance(recorded, dict) else None
+        if isinstance(heard, dict):
+            m["recording"] = heard
+            if heard.get("text"):
+                m["text"], m["spoken"] = str(heard["text"]), True
         m["text"] = m["text"][:MAX_MESSAGE]
     return path, messages
 
@@ -817,6 +834,8 @@ def analyse(messages, case, phone_tz=""):
     out["cards"] = sent_cards
     out["flights"], out["ships"] = clues.flights(theirs, stamp), clues.ships(theirs, stamp)
     out["signals"] += extra
+    read_voices(theirs, messages, them, out)
+    out["signals"] += tempo.signs(messages, theirs, them)
     out["beginning"] = messages[:20]
     read_words(theirs, messages, out)
     out.pop("beginning", None)
@@ -826,8 +845,36 @@ def analyse(messages, case, phone_tz=""):
             x.setdefault("n", min(e["n"] for e in x["examples"]))
         if x.get("n"):
             x["at"] = stamp(messages[x["n"] - 1])
+        for e in x.get("examples") or []:
+            if messages[e["n"] - 1].get("spoken"):
+                e["spoken"] = True
     out["pace"] = pace(messages, them)
     return out, [m for _, m in theirs]
+
+
+def read_voices(theirs, messages, them, out):
+    """What the voice messages themselves say, whatever is said in them."""
+    all_of_them = [m for m in messages if m.get("voice")]
+    if not all_of_them:
+        return
+    mine = [(i, m) for i, m in theirs if m.get("voice")]
+    known = [(i, m, m["recording"]) for i, m in mine if m.get("recording")]
+    heard = [(i, m, r) for i, m, r in known if "text" in r]
+    languages = Counter(r["language"] for _, _, r in heard if r.get("language") and not r.get("unsure"))
+    out["voices"] = {"all": len(all_of_them), "theirs": len(mine), "heard": sum("text" in (m.get("recording") or {}) for m in all_of_them), "files": sum(bool(m.get("recording")) for m in all_of_them),
+                     "seconds": round(sum(r.get("seconds") or 0 for _, _, r in heard)), "languages": [k for k, _ in languages.most_common(4)], "unsure": sum(bool(r.get("unsure")) for _, _, r in heard),
+                     "sums": [{"sha256": r["sha256"], "at": f"{m['at']:%Y-%m-%dT%H:%M}" if m["at"] else "", "n": i + 1} for i, m, r in known if r.get("sha256") and r.get("bytes", 0) > 3000][:100]}
+    made = next(((i, r["made_with"]) for i, _, r in known if r.get("made_with")), None)
+    if made:
+        names = [x for x in made[1] if "C2PA" not in x]
+        out["signals"].append({"level": "warn", "tag": "voice", "n": made[0] + 1, "short": "A voice message carries the mark of a program", "text": "A voice message carries " + (f"the name of {names[0]}, a service that makes voices" if names else "a digital mark that programs add to what they make (C2PA)")
+                               + ". Ask for a live call: a made-up voice can read out any text"})
+    twice = [k for k, n in Counter(r["sha256"] for _, _, r in known if r.get("sha256") and r.get("bytes", 0) > 3000).items() if n > 1]
+    if twice:
+        out["signals"].append({"level": "info", "tag": "voice", "text": f"They sent the same recording more than once ({plural(len(twice), 'recording')}). Forwarding one again does that, and so does a store of ready-made ones"})
+    shared = [m for _, m in mine if re.match(r"AUD-\d{8}-WA\d+", m["voice"])]
+    if shared:
+        out["signals"].append({"level": "info", "tag": "voice", "text": f"{len(shared)} of their {plural(len(mine), 'voice message')} came as an audio file, not recorded in the chat. It can be a forwarded song or message, and it is also how a recording made with a program is sent"})
 
 
 MOST_BARS = 62

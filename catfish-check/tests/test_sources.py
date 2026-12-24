@@ -280,7 +280,7 @@ class Lists(unittest.TestCase):
     def test_a_list_that_fails_is_not_checked_and_an_old_copy_is_used(self):
         with mock_net({"list:Spam404/": "<html>moved</html>"}):
             on, n = sources.scam_lists({"known-scam-7.example"})
-            self.assertEqual((n, "Spam404" in on["known-scam-7.example"]), (len(sources.SCAM_LISTS) - 1, False))
+            self.assertEqual((n, "Spam404" in on["known-scam-7.example"]), (len(sources.SCAM_LISTS), False))   # one of them failed, and one comes with the program
             self.assertEqual([c["status"] for c in enrich.CHECKS if c["name"] == "Scam list: Spam404"], ["error"])
             path = os.path.join(enrich.CACHE, "lists", "scam-metamask.txt")
             os.utime(path, (NOW - 30 * 86400,) * 2)
