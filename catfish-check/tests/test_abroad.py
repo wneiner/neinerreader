@@ -101,6 +101,28 @@ class Abroad(unittest.TestCase):
                 with self.subTest(line=line):
                     self.assertFalse(tongues.find("money", [code], line) or tongues.find("codes", [code], line))
 
+    TRICKS = {   # fetching money or cards, a loan that costs first, a card to receive money, a cancellation in the app, what to tell the bank
+        "es": ("Un agente pasará y recogerá las tarjetas en un sobre", "El préstamo está aprobado, solo hay que pagar el seguro antes", "Pon la tarjeta para recibir el dinero", "Confirme la cancelación en la app", "Si el banco te pregunta, di que es para un coche"),
+        "pt": ("Um policial vai retirar o cartão num envelope", "O empréstimo sai hoje, é só pagar o seguro antes", "Coloca o cartão pra receber o dinheiro", "Confirme o cancelamento no aplicativo", "Se o gerente perguntar, diz que é pra reforma"),
+        "fr": ("Un collègue vient récupérer la carte bancaire", "Le prêt est accordé, il faut payer l'assurance avant", "Mettez la carte pour recevoir l'argent", "Validez l'annulation dans l'application", "Si la banque te demande, dis que c'est pour des travaux"),
+        "de": ("Ein Beamter holt den Schmuck in einer Tüte ab", "Für die Auszahlung vom Kredit ist vorab eine Versicherung fällig, einmalig 240", "Geben Sie die Karte ein, damit die Zahlung gutgeschrieben wird", "Bitte bestätigen Sie die Stornierung in der App", "Wenn die Bank fragt, sag es ist für die Küche"),
+        "it": ("Un collega passa a ritirare la carta in una busta", "Il prestito è pronto, deve solo pagare prima la polizza", "Inserisci la carta per ricevere i soldi", "Confermi lo storno nella app", "Se la banca ti chiede, digli che è per i lavori"),
+        "nl": ("Een collega haalt uw pinpas op in een envelop", "De lening is rond, u moet eerst de verzekering betalen", "Vul je pas in om het geld te ontvangen", "Bevestig de annulering in de app", "Als de bank vraagt waarvoor, zeg dan voor de keuken")}
+    NO_TRICKS = {
+        "es": ("El mensajero recoge el paquete mañana", "Pagamos el préstamo del coche en mayo", "En el banco me dijeron que tardan dos semanas", "La app me dice que el vuelo está cancelado", "Ana recoge a los niños y yo hago la cena"),
+        "pt": ("O motoboy pega a pizza às 8", "Terminei de pagar o empréstimo do carro", "No banco falaram que demora duas semanas", "O aplicativo avisou do cancelamento do voo", "Minha colega busca as crianças hoje"),
+        "fr": ("Le livreur passe chercher le colis demain", "On a fini de payer le prêt de la voiture", "À la banque ils m'ont dit deux semaines", "L'appli annonce l'annulation du train", "Ma collègue va chercher les enfants"),
+        "de": ("Der Kurier holt das Paket morgen ab", "Der Kredit fürs Auto ist endlich abbezahlt", "Bei der Bank haben sie gesagt, zwei Wochen", "Die App zeigt, dass der Flug storniert ist", "Meine Kollegin holt die Kinder ab"),
+        "it": ("Il corriere ritira il pacco domani", "Abbiamo finito di pagare il prestito della macchina", "In banca mi hanno detto due settimane", "L'app dice che il volo è cancellato", "La mia collega prende i bambini"),
+        "nl": ("De koerier haalt het pakje morgen op", "De lening van de auto is eindelijk afbetaald", "Bij de bank zeiden ze twee weken", "De app zegt dat de vlucht geannuleerd is", "Mijn collega haalt de kinderen op")}
+
+    def test_tricks(self):
+        for lines, wanted in ((self.TRICKS, True), (self.NO_TRICKS, False)):
+            for code, texts in lines.items():
+                for text in texts:
+                    with self.subTest(text=text):
+                        self.assertEqual(any(tongues.find(kind, [code], text) for kind in ("money", "codes", "secrecy")), wanted)
+
     def test_a_promise_to_tell_nobody_is_no_order(self):
         for code, theirs, order in (("es", "Tranquila, no se lo digo a nadie", "No se lo digas a nadie"), ("pt", "Não conto pra ninguém, prometo", "Não conta pra ninguém"), ("fr", "Je ne le dis à personne, promis", "Ne le dis à personne"),
                                     ("de", "Ich sag niemandem was, versprochen", "Sag niemandem was"), ("it", "Non lo dirò a nessuno", "Non dirlo a nessuno"), ("nl", "Ik vertel het niemand", "Vertel het niemand")):
