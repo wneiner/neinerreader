@@ -9,6 +9,7 @@ Everything happens on this computer.
 import math
 import re
 
+import abroad
 import tongues
 from signs import BIAS, CAUTION, SERIOUS, SIGNS, WHOLE
 
@@ -21,6 +22,7 @@ SUMS, ASKS = {"sum", "sum words"}, {"ask help", "ask order"}
 DAMNING = {"bank story", "can't withdraw"}   # with a sum or a way to pay, enough by itself for a warning
 ABOUT_MONEY = HOW | WHAT | SUMS | {"you paid", "you can't", "in parts", "bills"}
 TAKES_OFF = {"met", "they pay", "shared", "invoice"}
+EVERYWHERE = SUMS | {"crypto", "pay app", "gift card", "remote"}   # names and numbers that look the same in every language
 
 # A whole story within a few messages: something out of every group.
 NEAR, NEAR_TEXT = 8, 1200
@@ -119,13 +121,24 @@ def stretches(rows):
             yield part
 
 
+def words(text, spoken):
+    """The patterns to use for a message: [(name, pattern)]. spoken: the languages of the chat. A message in a language that has its own list is not held against the English words, because "mot", "or" and "rent" are words there too."""
+    here = tongues.language(text)
+    own = [here] if here in spoken and here in abroad.LANGUAGES else [] if here else [code for code in spoken if code in abroad.LANGUAGES]
+    base = [(name, rx) for name, (_, _, _, _, rx) in SIGNS.items() if not own or name in EVERYWHERE or not here and "en" in spoken]
+    return base + [(name, rx) for code in own for name, rx in abroad.signs(code).items()]
+
+
 def look(messages, them):
     """[{kind, key, level, first, signs}]: the heaviest stretch for each kind of story, if it weighs enough. messages: all of the chat, with "at", "sender" and "text"."""
-    rows = []
+    rows, spoken = [], [code for code, _ in tongues.of_chat(m["text"] for m in messages)]
     for place, m in enumerate(messages):
         if m["text"] and not m.get("passed"):
-            text, theirs = tongues.bare(m["text"].replace("\u2019", "'"))[:1500], m["sender"] == them
-            rows.append((place, m["at"], theirs, {name: hit for name, (_, _, _, whose, rx) in SIGNS.items() if whose in ("both", "them" if theirs else "me") and (hit := rx.search(text))}, len(text)))
+            text, theirs, seen = tongues.bare(m["text"].replace("\u2019", "'"))[:1500], m["sender"] == them, {}
+            for name, rx in words(m["text"], spoken):
+                if name not in seen and SIGNS[name][3] in ("both", "them" if theirs else "me") and (hit := rx.search(text)):
+                    seen[name] = hit
+            rows.append((place, m["at"], theirs, seen, len(text)))
     more = 0.6 * math.log(max(len(rows), SHORT) / SHORT)   # ten times as many messages, 1.4 points more
     found = {}   # kind: (points, the stretch)
     for part in stretches(rows):
