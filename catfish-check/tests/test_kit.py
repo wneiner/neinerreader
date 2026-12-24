@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -114,7 +115,7 @@ class Kit(unittest.TestCase):
     def test_dates_and_quotes(self):
         self.assertEqual(kit.day("2026-12-04T10:00"), "4 December 2026")
         self.assertEqual(kit.day("nonsense"), "")
-        self.assertEqual(kit.quote('…gency, he said "pay"'), "\"…he said 'pay'\"")
+        self.assertEqual(kit.quote('…he said "pay"'), "\"…he said 'pay'\"")
 
     def test_who_takes_complaints_at_the_registrar(self):
         def rdap(mail, tel="tel:+1.5555550100"):
@@ -233,6 +234,17 @@ class OnPage(unittest.TestCase):
         with mock_net():
             self.assertIn("ScamWeb", sources.scam_lists([some])[0][some])
         self.assertEqual(sources.scam_list_signal(["ScamWeb"])["level"], "warn")
+
+
+class Quotes(unittest.TestCase):
+    def test_no_half_words_and_no_cut_for_a_few_letters(self):
+        text = "Good morning, my dear. The customs office is holding my equipment. I need you to send $2,000 in gift cards today."
+        self.assertEqual([x["text"] for p in read([("M", text), ("J", "No")])["patterns"] if p["key"] == "money" for x in p["examples"]], [text])
+        long = "The garden was lovely and the neighbours came over for tea and cake in the afternoon. " * 3 + text + " We talked about the weather and the football and the children for a long while." * 3
+        for p in read([("M", long), ("J", "No")])["patterns"]:
+            for x in p["examples"]:
+                inside = x["text"].strip("…")
+                self.assertRegex(long, r"(?:^|\s)" + re.escape(inside) + r"(?:\s|$)")
 
 
 class X(unittest.TestCase):

@@ -53,7 +53,7 @@ function verdict(score, strong, ticked, pending, threat) {
 }
 function judged(score, strong, ticked, pending) {
   if (!ticked) return { key: "none", level: "info", label: "Not reviewed yet",
-    sub: pending ? "The checks found " + plural(pending, "thing") + " to look at. Tick the ones you agree with." : "Nothing stood out in the automatic checks. That is not proof they are genuine." };
+    sub: pending ? "The checks suggest ticking " + plural(pending, "box", "boxes") + " on the checklist. Tick the ones you agree with." : "Nothing stood out in the automatic checks. That is not proof they are genuine." };
   if (score <= 0) return pending
     ? { key: "partial", level: "info", label: "Partly reviewed", sub: plural(pending, "suggestion") + " still to look at." }
     : { key: "low", level: "good", label: "Low concern so far", sub: "Nothing strong so far. Keep verifying before you trust them with anything." };

@@ -755,9 +755,10 @@ def copied(theirs):
     return [{"level": "info", "text": f"{'A message uses' if len(hits) == 1 else 'Two messages use'} the words of a known quote: \"{text}\" ({day}) is from {by}. Many people do that. It matters if they say they wrote it for you"}]
 
 
-def quote(text, m, room=60):
-    """The words around a match, cut between words."""
-    lo, hi = max(0, m.start() - room), min(len(text), m.end() + room)
+def quote(text, m, room=60, after=None):
+    """The words around a match, cut between words. A few words more are no reason to cut."""
+    lo, hi = max(0, m.start() - room), min(len(text), m.end() + (after or room))
+    lo, hi = 0 if lo <= 20 else lo, len(text) if len(text) - hi <= 20 else hi
     while 0 < lo < m.start() and not text[lo - 1].isspace():
         lo += 1
     while m.end() < hi < len(text) and not text[hi].isspace():

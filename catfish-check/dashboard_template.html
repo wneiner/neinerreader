@@ -372,16 +372,6 @@ ul.why { margin: 0 0 var(--s3); padding-left: 18px; font-size: var(--fs-md); }
         <section class="card" aria-labelledby="phone-h"><header><h2 id="phone-h">Phone</h2><span id="phone-src" class="hint"></span></header><div id="phone"></div></section>
       </div>
 
-      <section class="card no-print" id="links-card">
-        <header><h2>Quick searches</h2><span class="hint">Ready-made searches. Each opens in a new tab; nothing is sent from this page on its own.</span></header>
-        <div class="link-groups" id="links"></div>
-        <details class="more" id="advanced" hidden style="margin-top:14px">
-          <summary>Lookups about real people (use with care)</summary>
-          <p class="caution">These search public records by name, phone or face. They often return a different person with the same name, or the real owner of a stolen photo. Use them to check a story, never to contact or confront anyone.</p>
-          <div class="link-groups" id="links-adv" style="margin-top:12px"></div>
-        </details>
-      </section>
-
       <section class="card no-print" id="kit-card" hidden>
         <header>
           <h2>Report it</h2>
@@ -390,6 +380,16 @@ ul.why { margin: 0 0 var(--s3); padding-left: 18px; font-size: var(--fs-md); }
         <p class="hint" style="margin:0 0 10px">Texts made from what is in this case, ready to paste. Nothing is sent from here. Check every line, fill in what is in [brackets], and take out what you aren't sure of. Never give a password, a code or your full card number.</p>
         <div id="kit"></div>
         <div class="actions" style="margin-top:12px"><button type="button" class="sm" id="kit-save">Save all texts as one file</button></div>
+      </section>
+
+      <section class="card no-print" id="links-card">
+        <header><h2>Quick searches</h2><span class="hint">Ready-made searches. Each opens in a new tab; nothing is sent from this page on its own.</span></header>
+        <div class="link-groups" id="links"></div>
+        <details class="more" id="advanced" hidden style="margin-top:14px">
+          <summary>Lookups about real people (use with care)</summary>
+          <p class="caution">These search public records by name, phone or face. They often return a different person with the same name, or the real owner of a stolen photo. Use them to check a story, never to contact or confront anyone.</p>
+          <div class="link-groups" id="links-adv" style="margin-top:12px"></div>
+        </details>
       </section>
 
       <section class="card" id="evidence-card">
@@ -1158,7 +1158,7 @@ const DATA = /*__CATFISH_DATA__*/null;
         el("p", { class: "hint", style: "margin-top:8px", text: (r.read < chat.count ? "It read " + fmtNum(r.read) + " of " + fmtNum(chat.count) + " messages, from the start and the end. " : "") + (r.verdict === "scam" ? (r.sure ? "On practice chats it said this about 92 of 111 scams, but also about 14 of 96 honest chats that were about money or papers. So read the message above yourself." : "It says this easily when honest people talk about money, so it doesn't count as a warning. Read the message above yourself.") : "That doesn't clear them. It misses some scams, and so do the word lists.") })));
     }
     if (rest.length) box.append(el("div", { class: "sub-title", text: story.length ? "More about this chat" : "About this chat" }), signalList(rest, "margin-bottom:16px"));
-    if (chat.hours && chat.their_count) box.append(hourChart(chat.hours));
+    if (chat.hours && chat.their_count >= 20) box.append(hourChart(chat.hours));   // a few messages make no pattern
 
     if (chat.review) {
       box.append(el("div", { class: "sub-title", text: "Review by Claude" }));
@@ -1324,12 +1324,21 @@ const DATA = /*__CATFISH_DATA__*/null;
     for (const r of D.evidence || []) $("evidence").append(el("tr", null, el("td", { class: "mono", text: r.file }), el("td", { class: "mono" }, r.sha256, " ", copyBtn(r.sha256, "fingerprint")), el("td", { text: fmtBytes(r.bytes) })));
   }
 
+  // ---------- sections that are still empty go below the ones that hold something, and the menu follows the page
+  function emptyLast() {
+    const before = $("kit-card");
+    for (const [id, bare] of [["photos-card", !images.length], ["accounts-card", !handles.length && !acc.rows.length], ["contact-card", !email && !phone && !D.headers]]) {
+      if (bare) before.parentNode.insertBefore($(id), before);
+    }
+  }
+
   // ---------- jump bar: only sections that are showing, with a dot where something is serious
   function renderJump() {
     const defs = [["linked-card", "Linked cases", linked.length > 0], ["claims-card", "Claim by claim", (D.claims || []).some((c) => c.verdict === "bad")], ["names-card", "Names", ((D.names || {}).rows || []).some((r) => r.level === "bad")], ["cross-card", "Doesn't add up", cross.some((c) => c.level === "bad")], ["identity-card", "Connections", false], ["photos-card", "Photos", aiFlagged.length > 0],
       ["accounts-card", "Usernames", false], ["story-card", "Their story", false], ["chat-card", "Conversation", !!(chat && (chat.patterns || []).some((p) => p.level === "bad"))],
       ["sent-card", "What they sent", hasLevel(sentAll, "bad")], ["timeline-card", "Timeline", false],
       ["contact-card", "Email & phone", hasLevel([email, phone, D.headers], "bad")], ["kit-card", "Report it", false], ["links-card", "Quick searches", false], ["checklist-card", "Checklist", false]];
+    defs.sort((x, y) => { const p = $(x[0]), q = $(y[0]); return !p || !q || p === q ? 0 : p.compareDocumentPosition(q) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1; });
     for (const [id, label, alert] of defs) {
       const node = $(id);
       if (!node || node.hidden && id !== "kit-card") continue;   // that one appears when a box is ticked
@@ -1410,7 +1419,7 @@ const DATA = /*__CATFISH_DATA__*/null;
   });
 
   renderLinked(); renderClaims(); renderNames(); renderCross(); renderIdentity(); renderPhotos(); renderAccounts(); renderProfiles(); renderStory(); renderChat(); renderSent(); renderTimeline();
-  renderEmail(); renderPhone(); renderLinks(); renderLog(); renderKit(); renderJump(); renderReasons(); renderGaps(); update();
+  renderEmail(); renderPhone(); renderLinks(); renderLog(); renderKit(); emptyLast(); renderJump(); renderReasons(); renderGaps(); update();
   document.querySelectorAll(".table-wrap").forEach((w) => { w.tabIndex = 0; w.setAttribute("role", "region"); w.setAttribute("aria-label", w.querySelector("table").getAttribute("aria-label") || "Table"); });
   glossarize(document.querySelector("main"));
   initFolds();

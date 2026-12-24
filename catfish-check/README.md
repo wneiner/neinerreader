@@ -8,6 +8,7 @@ and flags any that share photos, phone numbers, emails or usernames.
 ![All cases overview](screenshots/overview.png)
 
 [SOURCES.md](SOURCES.md) lists every place it looks, what each one is told, and the ones that were tried and left out.
+[ASK_FOR_SOURCES.md](ASK_FOR_SOURCES.md) is the same list as a prompt you can give another AI to find more.
 
 It only looks at public information. It doesn't log in anywhere, scrape behind logins, or
 contact the person. Use it on profiles that are talking to you, not to track people down.
@@ -480,7 +481,7 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 python3 -m unittest discover -s tests
 ```
 
-728 tests cover the offline logic directly, every online service through canned responses in
+729 tests cover the offline logic directly, every online service through canned responses in
 `tests/mock_services.py`, how accounts are joined, and regression cases for false positives (innocent chat messages,
 accented names, foreign phone numbers, common job titles). `tests/test_whole.py` runs the whole program on a made-up scammer
 with 44 planted clues, which all have to reach the page, and on six honest people, who have to come out clean. They don't prove the live services still answer in that format.

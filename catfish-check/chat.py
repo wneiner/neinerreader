@@ -1004,8 +1004,7 @@ def read_tricks(messages, extra, start, out, paid=False):
         level, key, label, advice = tricks.TRICKS[name]
         ex = []
         for i, text, hit in hits[:3]:
-            lo = max(0, hit.start() - 70)
-            ex.append({"at": stamp(messages[i]), "text": ("…" if lo else "") + text[lo:hit.end() + 90].replace("\n", " ") + ("…" if hit.end() + 90 < len(text) else ""), "n": i + 1})
+            ex.append({"at": stamp(messages[i]), "text": clues.quote(text, hit, 70, 90), "n": i + 1})
         same = next((p for p in out["patterns"] if p["key"] == key and "trick" not in p), None)   # the same messages under a general name
         if same and same["count"] <= len(same["examples"]) and {e["n"] for e in same["examples"]} <= {i + 1 for i, _, _ in hits} and LEVELS.index(same["level"]) <= LEVELS.index(level):
             out["patterns"].remove(same)
@@ -1106,9 +1105,7 @@ def read_words(theirs, messages, out):
             level = "bad"
         ex = []
         for i, m, mt in hits[:3]:
-            lo = max(0, mt.start() - 70)
-            snippet = ("…" if lo else "") + m["text"][lo:mt.end() + 90].replace("\n", " ") + ("…" if mt.end() + 90 < len(m["text"]) else "")
-            ex.append({"at": stamp(m), "text": snippet, "n": i + 1})
+            ex.append({"at": stamp(m), "text": clues.quote(m["text"], mt, 70, 90), "n": i + 1})
         day = (hits[0][1]["at"].date() - start.date()).days + 1 if start else None
         when = f"on day {day}" if start else f"at message {hits[0][0] + 1}"
         out["patterns"].append({"key": key, "level": level, "label": label if worst else "Talks about money without asking for it" if key == "money" else f"{label} (only mentioned, not asked of you)", "count": len(hits), "first_day": day, "examples": ex, "n": hits[0][0] + 1,

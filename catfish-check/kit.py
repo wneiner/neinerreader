@@ -38,7 +38,6 @@ def quote(text, most=180):
     text, spoken = " ".join(str(text or "").split()), ""
     if text.startswith(SPOKEN):
         text, spoken = text[len(SPOKEN):], "in a voice message, "
-    text = re.sub(r"^…\S*\s+", "…", text)   # a piece from the middle of a message can start with half a word
     if len(text) > most:
         text = text[:most].rsplit(" ", 1)[0].rstrip(" .,;:") + "…"
     return spoken + '"' + text.replace('"', "'") + '"'
