@@ -256,10 +256,10 @@ reader_there() { READER_SAYS="$(python3 "$SCRIPT_DIR/reader.py" 2>/dev/null)"; }
 
 start_ollama() {   # without its cloud part, which would only ask ollama.com for lists of models
   mkdir -p "$TOOLS_HOME"
-  OLLAMA_NO_CLOUD=1 nohup ollama serve >"$TOOLS_HOME/ollama.log" 2>&1 &
+  OLLAMA_NO_CLOUD=1 nohup ollama serve >"$TOOLS_HOME/ollama.log" 2>&1 </dev/null 9>&- &   # 9: without the lock of the case
   disown
-  local i
-  for i in {1..40}; do reader_there; (( $? == 3 )) || return 0; sleep 0.5; done
+  local until=$(( SECONDS + 20 ))
+  while (( SECONDS < until )); do reader_there; (( $? == 3 )) || return 0; sleep 0.5; done
   return 1
 }
 
@@ -300,6 +300,7 @@ cmd_reader() {
       state=0; reader_there || state=$?
     fi
   fi
+  (( state == 0 || state == 4 )) || die "${READER_SAYS:-the second reader could not be checked}"
   ok "Ollama is running"
   if (( state == 4 )); then
     echo "  The model is Qwen3 4B, free to use (Apache 2.0). It takes 2.5 GB of disk and about 4 GB of memory while it reads."
@@ -325,7 +326,8 @@ cmd_update() {
   esac
   local how="Download the folder again and put it over this one. Your cases are in $CASES_HOME and stay."
   have git && git -C "$SCRIPT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "this copy didn't come with git, so it can't update itself. $how"
-  local before after
+  git -C "$SCRIPT_DIR" ls-files --error-unmatch -- "$(basename "${BASH_SOURCE[0]}")" >/dev/null 2>&1 || die "this copy lies in a folder that git knows, but isn't part of it, so it can't update itself. $how"
+  local before after news
   before="$(git -C "$SCRIPT_DIR" rev-parse HEAD)" || die "this copy has no history, so it can't update itself. $how"
   git -C "$SCRIPT_DIR" rev-parse '@{upstream}' >/dev/null 2>&1 || die "git doesn't know where this copy came from (branch $(git -C "$SCRIPT_DIR" branch --show-current)), so there is nothing to compare it with. $how"
   if [[ -n "$(git -C "$SCRIPT_DIR" status --porcelain --untracked-files=no -- "$SCRIPT_DIR")" ]]; then
@@ -336,8 +338,10 @@ cmd_update() {
   git -C "$SCRIPT_DIR" pull --ff-only --quiet || die "the update didn't work. What git said is above. Nothing was changed"
   after="$(git -C "$SCRIPT_DIR" rev-parse HEAD)"
   if [[ "$before" == "$after" ]]; then ok "You have the newest version"; return; fi
+  news="$(git -C "$SCRIPT_DIR" log --format='    %s' -12 "$before..$after" -- "$SCRIPT_DIR")"
+  if [[ -z "$news" ]]; then ok "Nothing new in this program. Only other folders changed"; return; fi
   ok "Updated. What is new:"
-  git -C "$SCRIPT_DIR" log --format='    %s' -12 "$before..$after" -- "$SCRIPT_DIR"
+  printf '%s\n' "$news"
   if [[ -n "$(git -C "$SCRIPT_DIR" log --format=%h "$before..$after" -G '^PINNED_|apt-get install' -- "$SCRIPT_DIR/catfish-check.sh" "$SCRIPT_DIR/requirements.txt")" ]]; then
     warn "The tools changed too. Run: $SELF setup"
   fi
@@ -1078,9 +1082,9 @@ cmd_run() {
     local reader_rc=3
     if (( ! quick )); then
       reader_rc=0; reader_there || reader_rc=$?
-      if (( reader_rc == 3 )) && [[ -f "$TOOLS_HOME/reader-on" ]]; then   # it was set up once, so somebody counts on it
-        if have ollama && start_ollama; then reader_rc=0; reader_there || reader_rc=$?; fi
-        (( reader_rc == 0 )) || skipped+=("the language model on this PC doesn't answer, so it didn't read the chat. Try: $SELF reader")
+      if [[ -f "$TOOLS_HOME/reader-on" ]] && (( reader_rc != 0 )); then   # it was set up once, so somebody counts on it
+        if (( reader_rc == 3 )) && [[ -z "${CATFISH_READER_URL:-}" ]] && have ollama && start_ollama; then reader_rc=0; reader_there || reader_rc=$?; fi
+        (( reader_rc == 0 )) || skipped+=("the language model didn't read the chat: ${READER_SAYS:-no answer}. Try: $SELF reader")
       fi
     fi
     if (( reader_rc == 0 )); then
@@ -1204,12 +1208,20 @@ except Exception:
 cmd_report() {
   case "${1:-}" in
     ""|-h|--help) echo "$SELF report NAME    rebuild one case's dashboard"; echo "$SELF report --all   rebuild every case"; return ;;
-    --all) "$(report_python)" "$SCRIPT_DIR/dashboard.py" --all "$CASES_HOME" || die "rebuild failed"; return ;;
+    --all) local d; for d in "$CASES_HOME"/*/; do read_again "$d"; done
+      "$(report_python)" "$SCRIPT_DIR/dashboard.py" --all "$CASES_HOME" || die "rebuild failed"; return ;;
   esac
   local slug; slug="$(slugify "$1")" || exit 1
   CASE_DIR="$CASES_HOME/$slug"
   [[ -f "$CASE_DIR/case.json" ]] || die "there is no case called \"$1\". See your cases with: $SELF list"
+  read_again "$CASE_DIR"
   "$(report_python)" "$SCRIPT_DIR/dashboard.py" "$CASE_DIR" && ok "$CASE_DIR/dashboard.html"
+}
+
+# A chat that an older version read has no picture of how it went. Reading it again takes seconds and looks nothing up.
+read_again() {
+  [[ -f "$1/results/chat.json" ]] && have jq && jq -e 'type == "object" and (has("pace") or has("error") or has("needs_them") | not)' "$1/results/chat.json" >/dev/null 2>&1 || return 0
+  "$(report_python)" "$SCRIPT_DIR/chat.py" "$1" >/dev/null || warn "the chat of $(basename "$1") could not be read again"
 }
 
 cmd_compare() {

@@ -163,7 +163,7 @@ details[open] > summary { margin-bottom: var(--s3); }
   :root:root:root { --bg: #fff; --surface: #fff; --surface-2: #f0f2f5; --text: #14171c; --muted: #5c6573; --border: #e1e4e9;
     --border-strong: #868f9c; --accent: #3452d0; --accent-soft: #e8ecfc; --good: #18703e; --good-soft: #e3f4ea; --warn: #945700;
     --warn-soft: #fcf0d9; --bad: #bf3128; --bad-soft: #fbe6e4; --info: #52606f; --info-soft: #eceff3; --series-1: #2a78d6; --series-2: #0a9a80; color-scheme: light; }
-  .bar, .badge, .flag, .meter > i, .gauge { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .bar, .badge, .flag, .meter > i, .gauge, .flow i, .flow .base, .flow .stem, .legend i, .pin, .no { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .no-print, .actions, .toolbar, .seg, .jump, .crumb, #tip, .toast, button.icon, .star { display: none !important; }
   .card, .kpi { box-shadow: none; }
   .item, .flag, .photo, .linked, blockquote, tr, .check, .timeline li, .viz { break-inside: avoid; }

@@ -859,9 +859,12 @@ def pace(messages, them):
         if m["at"]:
             counts.setdefault(start(m["at"]), [0, 0])[m["sender"] != them] += 1
     bars, t = [], start(first)
-    while t <= last and len(bars) < 200:
-        bars.append([t.isoformat(timespec="minutes"), *counts.get(t, (0, 0))])
-        t = following(t)
+    try:
+        while t <= last and len(bars) < 200:
+            bars.append([t.isoformat(timespec="minutes"), *counts.get(t, (0, 0))])
+            t = following(t)
+    except (OverflowError, ValueError):   # a broken export with a date in the year 9999
+        return None
     return {"unit": unit, "bars": bars} if len(bars) > 2 else None
 
 
@@ -959,7 +962,7 @@ def read_tricks(messages, extra, start, out, paid=False):
         same = next((p for p in out["patterns"] if p["key"] == key and "trick" not in p), None)   # the same messages under a general name
         if same and same["count"] <= len(same["examples"]) and {e["n"] for e in same["examples"]} <= {i + 1 for i, _, _ in hits} and LEVELS.index(same["level"]) <= LEVELS.index(level):
             out["patterns"].remove(same)
-            out["signals"] = [s for s in out["signals"] if s.get("tag") != key]
+            out["signals"] = [s for s in out["signals"] if s.get("tag") != key or s.get("short")]
         first = messages[hits[0][0]]
         day = (first["at"].date() - start.date()).days + 1 if start else None
         out["patterns"].append({"key": key, "trick": name, "level": level, "label": label, "count": len(hits), "first_day": day, "examples": ex, "know": advice})
@@ -979,7 +982,7 @@ def read_plots(messages, start, out):
         places = {i + 1 for i, _ in hits}
         for p in [p for p in out["patterns"] if p["key"] == key and LEVELS.index(p["level"]) <= LEVELS.index(level) and (p.get("trick") == SAME_STORY.get(name, "-") or p["count"] <= len(p["examples"]) and {e["n"] for e in p["examples"]} <= places)]:
             out["patterns"].remove(p)   # the plot says it, and more
-            out["signals"] = [s for s in out["signals"] if s.get("tag") != (f"trick {p['trick']}" if "trick" in p else key)]
+            out["signals"] = [s for s in out["signals"] if s.get("tag") != (f"trick {p['trick']}" if "trick" in p else key) or s.get("short")]
         first = messages[hits[0][0]]
         day = (first["at"].date() - start.date()).days + 1 if start else None
         examples = [{"at": stamp(messages[i]), "text": " ".join(messages[i]["text"].split())[:300] + ("…" if len(messages[i]["text"]) > 300 else ""), "n": i + 1} for i in sorted({i for i, _ in hits})]
@@ -996,8 +999,7 @@ def read_stretches(messages, start, out):
             continue
         known = next((p for p in out["patterns"] if p["key"] == x["key"] and "trick" not in p), None)
         places = {place + 1 for _, place, _ in x["signs"]}
-        if x["level"] != "bad" and x["key"] in ("money", "investment") and any(p["level"] == "bad" and "trick" in p and places & {e["n"] for e in p["examples"]} for p in out["patterns"]):
-            continue   # the same messages have a name already, and a more certain one
+        named = x["key"] in ("money", "investment") and any(p["level"] == "bad" and "trick" in p and places & {e["n"] for e in p["examples"]} for p in out["patterns"])   # the trick has a more certain name already
         first = messages[x["first"]]
         day = (first["at"].date() - start.date()).days + 1 if start else None
         examples = []
@@ -1007,9 +1009,9 @@ def read_stretches(messages, start, out):
                 examples.append({"at": stamp(m), "text": " ".join(m["text"].split())[:300] + ("…" if len(m["text"]) > 300 else ""), "n": place + 1})
         if known:
             out["patterns"].remove(known)
-        out["patterns"].append({"key": x["key"], "level": x["level"], "label": f"Several messages together: {reads_like}", "count": len(examples), "first_day": day, "examples": examples, "n": x["first"] + 1,
+        out["patterns"].append({"key": x["key"], "level": x["level"], "label": "More messages that go with the trick" if named else f"Several messages together: {reads_like}", "count": len(examples), "first_day": day, "examples": examples, "n": x["first"] + 1,
                                 "know": f"{', '.join(said for said, _, _ in x['signs']).capitalize()}. Each of these means little by itself. {know}"})
-        out["signals"] = [s for s in out["signals"] if not (known and s.get("tag") == x["key"])]
+        out["signals"] = [s for s in out["signals"] if not (known and s.get("tag") == x["key"]) or s.get("short")]
         out["signals"].append({"level": x["level"], "tag": x["key"], "text": f"{f'From day {day}' if day else 'From message ' + str(x['first'] + 1)} on, {len(examples)} messages together read like {reads_like}: {', '.join(said for said, _, _ in x['signs'])}. Each of these means little by itself, so read the quotes below. {know}"})
 
 

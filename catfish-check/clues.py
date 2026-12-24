@@ -832,7 +832,7 @@ def read_chat(messages, them, case, their_tz, my_tz, stamp):
     for one, rx1, other, rx2 in OPPOSITES:
         a, b = (next(((quote(m["text"], hit, 30), when(m, i), i + 1) for i, m in theirs if (hit := re.search(rx, m["text"], re.I)) and not re.search(r"\b(?:said|says|told me|asked)\b[^.!?]{0,20}$", m["text"][:hit.start()], re.I)), None) for rx in (rx1, rx2))
         if a and b:
-            signals.append({"level": "warn", "tag": "story", "n": max(a[2], b[2]), "short": f"First {other if a[2] > b[2] else one}, now {one if a[2] > b[2] else other}", "text": f"Two things they wrote don't go together: {one} (\"{a[0]}\", {a[1]}) and {other} (\"{b[0]}\", {b[1]}). Both can be true, for example in a second marriage or after a joke, so ask"})
+            signals.append({"level": "warn", "tag": "story", "n": max(a[2], b[2]), "short": f"Speaks of {one} and of {other}" if a[2] == b[2] else f"Speaks of {other if a[2] > b[2] else one}, and later of {one if a[2] > b[2] else other}", "text": f"Two things they wrote don't go together: {one} (\"{a[0]}\", {a[1]}) and {other} (\"{b[0]}\", {b[1]}). Both can be true, for example in a second marriage or after a joke, so ask"})
     return signals, told, weather
 
 

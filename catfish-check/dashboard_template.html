@@ -1001,25 +1001,32 @@ const DATA = /*__CATFISH_DATA__*/null;
         el("div", { class: "down", style: "height:" + (down + 2) + "px" }, b[2] ? el("i", { style: "height:" + Math.max(2, b[2] * px) + "px" }) : null)));
     });
     cols.append(el("span", { class: "base", "aria-hidden": "true", style: "top:" + up + "px" }));
-    const place = (i) => (i + .5) / n * 100, dated = marks.filter((m) => m.at).sort((a, b) => a.no - b.no);
+    const place = (i) => (i + .5) / n * 100;
+    // One mark each. When a lot began at once, the first three and then one for the rest
+    const shown = inBar.flatMap((here, i) => {
+      const one = here.map((m) => ({ i, size: 20, level: m.level, no: String(m.no), label: m.no + ". " + m.label, m }));
+      if (one.length <= 5) return one;
+      const more = here.slice(3), top = more.reduce((a, m) => RANK[m.level] > RANK[a] ? m.level : a, "info");
+      return one.slice(0, 3).concat({ i, size: 44, level: top, no: more[0].no + "–" + more[more.length - 1].no, label: more.map((m) => m.no + ". " + m.label).join(". "), m: more[0] });
+    });
     // Marks that would touch go one row higher
     function lay(width) {
-      const rows = [], room = 23 / Math.max(width, 260) * 100;
-      for (const m of dated) {
-        let r = rows.findIndex((last) => place(m.bar) - last >= room);
+      const w = Math.max(width, 260), rows = [], tallest = {};
+      for (const p of shown) {
+        p.x = Math.min(w - p.size / 2, Math.max(p.size / 2, place(p.i) / 100 * w));
+        let r = rows.findIndex((last) => p.x - p.size / 2 - last >= 3);
         if (r < 0) r = rows.push(-1e9) - 1;
-        rows[r] = place(m.bar); m.row = r;
+        rows[r] = p.x + p.size / 2; p.lane = r;
+        tallest[p.i] = Math.max(tallest[p.i] ?? 0, r);
       }
-      const high = rows.length * 23 + 4, edge = 11 / Math.max(width, 260) * 100;
+      const high = rows.length * 23 + 4;
       pins.style.height = high + "px"; pins.textContent = "";
-      const tallest = {};
-      for (const m of dated) tallest[m.bar] = Math.max(tallest[m.bar] ?? 0, m.row);
       for (const [i, r] of Object.entries(tallest)) pins.append(el("span", { class: "stem", "aria-hidden": "true", style: "left:" + place(+i) + "%;top:" + (high - r * 23 - 14) + "px;height:" + (r * 23 + 14 + up - bars[i][1] * px) + "px" }));
-      for (const m of dated) pins.append(el("button", { type: "button", class: "pin " + m.level, style: "left:clamp(" + edge + "%," + place(m.bar) + "%," + (100 - edge) + "%);top:" + (high - m.row * 23 - 23) + "px", "aria-label": m.no + ": " + m.label, "data-tip": m.no + ". " + m.label, onclick: () => openMark(m), text: String(m.no) }));
+      for (const p of shown) pins.append(el("button", { type: "button", class: "pin " + p.level, style: "left:" + p.x / w * 100 + "%;width:" + p.size + "px;top:" + (high - p.lane * 23 - 23) + "px", "aria-label": p.label, "data-tip": p.label, onclick: () => openMark(p.m), text: p.no }));
     }
     lay(340);
     if (window.ResizeObserver) { let was = 0; new ResizeObserver((e) => { const w = Math.round(e[0].contentRect.width); if (w && w !== was) { was = w; lay(w); } }).observe(cols); }
-    const ends = el("div", { class: "ends", "aria-hidden": "true" }), short = (at) => { const p = parseStamp(at); return pace.unit === "ten" || pace.unit === "hour" ? p.h + ":" + p.mi : pace.unit === "year" ? String(p.y) : pace.unit === "month" ? MONTHS[p.mo - 1] + " " + p.y : p.d + " " + MONTHS[p.mo - 1]; };
+    const ends = el("div", { class: "ends", "aria-hidden": "true" }), short = (at) => { const p = parseStamp(at); return pace.unit === "ten" || pace.unit === "hour" ? p.h + ":" + p.mi : pace.unit === "year" ? String(p.y) : pace.unit === "month" ? MONTHS[p.mo - 1] + " " + p.y : p.d + " " + MONTHS[p.mo - 1] + (bars[0][0].slice(0, 4) !== bars[n - 1][0].slice(0, 4) ? " " + p.y : ""); };
     const steps = n < 3 ? [0, n - 1] : [0, Math.round((n - 1) / 2), n - 1];
     steps.forEach((i, k) => ends.append(el("span", { style: k === 0 ? "left:0" : k === steps.length - 1 ? "right:0" : "left:" + place(i) + "%;transform:translateX(-50%)", text: short(bars[i][0]) })));
     return el("div", { class: "viz" },
@@ -1033,21 +1040,23 @@ const DATA = /*__CATFISH_DATA__*/null;
   // Everything in the chat that has a place, first to last: {level, label, n, at, first_day, count, examples, know}
   function chatStory() {
     const own = new Set(chat.patterns.map(tagOf)), told = (s) => own.has(s.tag) && (s.tag !== "story" || / read(s)? like /.test(s.text)), first = (p) => p.n || Math.min(...p.examples.map((x) => x.n));
-    const all = chat.patterns.map((p) => ({ ...p, n: first(p), at: p.at || (p.examples.find((x) => x.n === first(p)) || {}).at, know: p.know ?? (chat.signals.find((s) => s.tag === tagOf(p)) || {}).text }))
+    const level = (p) => [p, ...chat.signals.filter((s) => s.tag === tagOf(p) && told(s) && !s.short)].reduce((a, x) => RANK[x.level] > RANK[a] ? x.level : a, "info");
+    const all = chat.patterns.map((p) => ({ ...p, level: level(p), n: first(p), at: p.at || (p.examples.find((x) => x.n === first(p)) || {}).at, know: p.know ?? (chat.signals.find((s) => s.tag === tagOf(p)) || {}).text }))
       .concat(chat.signals.filter((s) => s.n && s.short && s.level !== "info").map((s) => ({ level: s.level, label: s.short, n: s.n, at: s.at, examples: [], count: 0, know: s.text, url: s.url, link: s.label })));
     all.sort((a, b) => a.n - b.n || RANK[b.level] - RANK[a.level]);
     // Feelings, a job, moving to another app: ordinary by themselves, so they only get a number next to something that isn't
     const heavy = all.some((x) => x.level === "bad") || all.filter((x) => x.level === "warn").length >= 3;
-    const counts = (x) => x.level !== "info" || heavy && !/only mentioned|without asking/.test(x.label);
+    const counts = (x) => x.level !== "info" || x.key === "paid" || heavy && !/only mentioned|without asking/.test(x.label);
     const story = all.filter(counts);
     story.forEach((x, i) => { x.no = i + 1; });
     return { story, small: all.filter((x) => !counts(x)), rest: chat.signals.filter((s) => s.tag !== "reader" && !told(s) && !(s.n && s.short && s.level !== "info")) };
   }
+  const rankOf = (x) => x.key === "paid" ? "You wrote this" : RANKED[x.level];
   const RANKED = { bad: "Serious", warn: "Caution", info: "Little by itself" };
   function storyRow(x) {
     const day = x.at && chat.first ? Math.round((Date.parse(x.at.slice(0, 10)) - Date.parse(chat.first.slice(0, 10))) / 864e5) + 1 : null;
-    return x.row = el("details", { class: "pattern", open: x.level === "bad" && Boolean(x.no) },
-      el("summary", null, x.no ? el("span", { class: "no " + x.level, text: String(x.no) }) : null, el("span", null, x.label, el("span", { class: "sr", text: " (" + RANKED[x.level] + ")" })),
+    return x.row = el("details", { class: "pattern", open: Boolean(x.no) && (x.level === "bad" || x.key === "paid" || !x.examples.length) },
+      el("summary", null, x.no ? el("span", { class: "no " + x.level, text: String(x.no) }) : null, el("span", null, x.label, el("span", { class: "sr", text: " (" + rankOf(x) + ")" })),
         el("span", { class: "n", text: (x.count > 1 ? x.count + " messages, from " : "") + (!day ? "message " + fmtNum(x.n) : chat.days === 1 ? x.at.slice(11, 16) : "day " + day) })),
       x.examples.map((q) => el("blockquote", null, el("span", { class: "when", text: (q.at ? fmtDateTime(q.at) + " · " : "") + "message " + fmtNum(q.n) + " of " + fmtNum(chat.count) }), q.text)),
       x.know ? el("p", { class: "know" }, x.know, x.url ? [" ", extLink(x.url, x.link || "Open")] : null) : null);
@@ -1073,7 +1082,7 @@ const DATA = /*__CATFISH_DATA__*/null;
       if (story.length) box.append(el("div", { class: "sub-title", text: "How this chat went" }));
       if (chat.pace) box.append(flowChart(chat.pace, story, (m) => { m.row.open = true; document.querySelectorAll("details.lit").forEach((d) => d.classList.remove("lit")); m.row.classList.add("lit"); m.row.scrollIntoView({ block: "center" }); m.row.querySelector("summary").focus({ preventScroll: true }); }));
       if (story.length) box.append(
-        el("p", { class: "hint", style: "margin:12px 0 8px" }, "In the order it happened. ", ["bad", "warn", "info"].filter((l) => story.some((x) => x.level === l)).map((l) => [badge(l, RANKED[l]), " "]), "These come from word lists, so read each quote: an innocent message can match."),
+        el("p", { class: "hint", style: "margin:12px 0 8px" }, "In the order it happened. ", ["bad", "warn", "info"].filter((l) => story.some((x) => x.level === l && x.key !== "paid")).map((l) => [badge(l, RANKED[l]), " "]), "These come from word lists, so read each quote: an innocent message can match."),
         el("div", { class: "story-list" }, story.map(storyRow)));
     }
     if (chat.reader) {

@@ -101,7 +101,8 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
         <header><h2 id="h-chat">Your chat with them</h2><span class="hint">Read on this computer and not sent anywhere. Links and crypto addresses in it are looked up.</span></header>
         <div class="field"><label for="chat_text">Paste the messages</label>
           <textarea id="chat_text" name="chat_text" placeholder="Me: hey, how was work?&#10;Mark: Good morning my queen&#10;Mark: my camera is broken, no video calls"></textarea>
-          <small id="chat-note">Start each message with Me: or their name.</small></div>
+          <small id="chat-note">Start each message with Me: or their name.</small>
+          <small id="reader-note"></small></div>
         <div style="margin-top:12px"><label class="drop slim" data-kind="chat"><input class="sr" type="file" id="f-chat" accept=".txt,.json,.zip,image/*" multiple><span><strong>Or add screenshots or an exported chat</strong> <span class="hint">Screenshots from Hinge, Tinder or Bumble, oldest first. Exports from WhatsApp, Telegram, Instagram or Facebook</span></span></label>
         <ul class="files" id="list-chat" aria-label="Chat file added"></ul><ul class="files" id="list-screens" aria-label="Chat screenshots added"></ul></div>
         <label class="field" style="margin-top:12px"><span>Their name in the chat</span><input id="chat_them" name="chat_them" maxlength="80" placeholder="Only needed if it isn't clear who is who"></label>
@@ -233,10 +234,11 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
     const known = D.cases.find((c) => c.title.toLowerCase() === $("title").value.trim().toLowerCase() && $("title").value.trim());
     $("title-note").textContent = known ? "This adds to your check from " + fmtDay(known.updated) + ". Earlier results are kept." : "Use the name of an earlier check to add to it.";
     const lines = chat.split("\n").filter((l) => l.trim()), named = lines.filter((l) => /^\s*[^\s:][^:\n]{0,40}:\s/.test(l) || /^\[?\d/.test(l)).length;
+    $("reader-note").textContent = D.reader && !$("thorough").checked && n ? "The language model on this PC doesn't read it in a quick search. Turn on \"Search thoroughly\" for that." : D.reader ? "The language model on this PC reads it too." : "Optional: ./catfish-check.sh reader sets up a language model on this PC that reads the chat too.";
     $("chat-note").textContent = chat && !named ? "Each message needs a name in front, like Me: or Mark:, or it can't be read." : chat ? plural(named, "message") + " recognised so far." : "Start each message with Me: or their name.";
     $("chat-note").style.color = chat && !named ? "var(--warn)" : "";
   }
-  $("form").addEventListener("input", plan);
+  $("form").addEventListener("input", plan); $("thorough").addEventListener("input", plan);   // the switches stand outside the form
   // Suggest a name for the check until one is typed.
   let typed = false;
   $("title").addEventListener("input", () => { typed = !!$("title").value; });
@@ -246,7 +248,7 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
   $("form").addEventListener("submit", async (e) => {
     e.preventDefault(); fail("");
     if (uploading) return;
-    const body = { batch, quick: !$("thorough").checked, email_probe: $("email_probe").checked && !!$("email").value.trim(), faces: !!D.faces && $("faces").checked && files.images.length > 0, image_search: !!D.google && $("image_search").checked && files.images.length > 0, records: $("records").checked && $("name").value.trim().split(/\s+/).length > 1, twilio: !!D.twilio && $("twilio").checked && !!$("phone").value.trim(), files: Object.fromEntries(Object.entries(files).map(([k, v]) => [k, v.map((f) => f.saved)])) };
+    const body = { batch, quick: !$("thorough").checked && words("usernames").length > 0, email_probe: $("email_probe").checked && !!$("email").value.trim(), faces: !!D.faces && $("faces").checked && files.images.length > 0, image_search: !!D.google && $("image_search").checked && files.images.length > 0, records: $("records").checked && $("name").value.trim().split(/\s+/).length > 1, twilio: !!D.twilio && $("twilio").checked && !!$("phone").value.trim(), files: Object.fromEntries(Object.entries(files).map(([k, v]) => [k, v.map((f) => f.saved)])) };
     for (const id of ["title", "name", "platform", "location", "occupation", "phone", "email", "address", "chat_text", "chat_them"]) body[id] = $(id).value.trim();
     if (!!body.chat_text + !!files.chat.length + !!files.screens.length > 1) return fail("Give the chat in one way only: pasted, as a file, or as screenshots. Remove the others.");
     for (const id of ["usernames", "links", "wallets"]) body[id] = words(id);

@@ -183,7 +183,7 @@ class App:
             html = html.replace(key, text)
         config = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "catfish-check", "twilio.env")
         paid = os.path.isfile(config) or bool(os.environ.get("TWILIO_ACCOUNT_SID") and os.environ.get("TWILIO_AUTH_TOKEN"))
-        data = {"twilio": paid, "google": bool(os.environ.get("GOOGLE_VISION_KEY")), "faces": all(importlib.util.find_spec(m) for m in ("dlib", "numpy", "face_recognition_models")), "cases": self.cases(), "running": bool(self.job and self.job.ended is None), "overview": os.path.isfile(os.path.join(self.home, "overview.html"))}
+        data = {"reader": os.path.isfile(os.path.join(os.environ.get("CATFISH_TOOLS") or os.path.expanduser("~/.local/share/catfish-check"), "reader-on")), "twilio": paid, "google": bool(os.environ.get("GOOGLE_VISION_KEY")), "faces": all(importlib.util.find_spec(m) for m in ("dlib", "numpy", "face_recognition_models")), "cases": self.cases(), "running": bool(self.job and self.job.ended is None), "overview": os.path.isfile(os.path.join(self.home, "overview.html"))}
         return html.replace("/*__CATFISH_DATA__*/null", json.dumps(data).replace("<", "\\u003c")).encode()
 
 

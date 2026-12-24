@@ -67,7 +67,7 @@ def _blocks():
     return {code: {name: re.compile(rf"(?<!\w)(?:{rx})(?!\w)", re.S) for name, rx in here.items()} for code, here in out.items()}
 
 
-OWN_JOB = re.compile(r"\b(?:my|our|mein\w*|unser\w*|mis?|nuestr[oa]s?|meus?|minhas?|noss[oa]s?|mon|ma|mes|notre|nos|mi[oae]i?|miei|nostr[oaie]|mijn|ons|onze) (?:\w+ )?$")
+OWN_JOB = re.compile(r"\b(?:my|mein\w*|mi|mis|meus?|minhas?|mon|mes|mio|mia|miei|mijn) $")   # not "our": that is what a recruiter writes
 
 
 def parts(text, codes, theirs=True):

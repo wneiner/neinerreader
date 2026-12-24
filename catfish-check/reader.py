@@ -93,7 +93,7 @@ def windows_host(routes="/proc/net/route"):
         if not shutil.which("wslinfo") or subprocess.run(["wslinfo", "--networking-mode"], capture_output=True, text=True, timeout=5).stdout.strip().lower() != "nat":
             return ""
         with open(routes) as f:
-            way = next(row[2] for row in (line.split() for line in f) if len(row) > 2 and row[1] == "00000000")
+            way = next(row[2] for row in (line.split() for line in f) if len(row) > 7 and row[0].startswith("eth") and row[1] == row[7] == "00000000")   # a VPN has its own way out
         return f"http://{ipaddress.ip_address(bytes.fromhex(way)[::-1])}:11434"
     except (OSError, ValueError, StopIteration, subprocess.SubprocessError):
         return ""
@@ -105,11 +105,11 @@ _found = ""   # where Ollama answered, when that isn't here
 def address():
     """Where Ollama listens. Only this PC or the home network: a chat must not end up on the internet by a slip in a setting."""
     base = os.environ.get("CATFISH_READER_URL", "").strip().rstrip("/") or _found or HOME
-    parts = urlsplit(base)
     try:
+        parts = urlsplit(base)
         near = parts.hostname == "localhost" or ipaddress.ip_address(parts.hostname or "").is_private
     except ValueError:
-        near = False
+        return ""
     return base if near and parts.scheme in ("http", "https") else ""
 
 
@@ -122,10 +122,10 @@ def _call(path, body=None, wait=WAIT):
 NOT_RUNNING, NO_MODEL, BAD_ADDRESS = "Ollama isn't running on this PC", "The model isn't there yet. Get it with: ./catfish-check.sh reader", "CATFISH_READER_URL has to be an address on this PC or in your home network"
 
 
-def _models():
+def _models(wait=4):
     """The names of the models Ollama has, or None when nobody answers."""
     try:
-        return {str(m.get("name")).lower() for m in _call("/api/tags", wait=4).get("models") or [] if isinstance(m, dict)}
+        return {str(m.get("name")).lower() for m in _call("/api/tags", wait=wait).get("models") or [] if isinstance(m, dict)}
     except (OSError, ValueError, AttributeError):
         return None
 
@@ -137,7 +137,7 @@ def ready():
         return BAD_ADDRESS
     names = _models()
     if names is None and not _found and not os.environ.get("CATFISH_READER_URL", "").strip() and (_found := windows_host()):   # Ollama on Windows, seen from WSL
-        names = _models()
+        names = _models(1.5)   # a closed door in Windows doesn't answer at all
         if names is None:
             _found = ""
     return NOT_RUNNING if names is None else "" if MODEL.lower() in names else NO_MODEL
@@ -163,6 +163,8 @@ def get(show=print):
         return f"Ollama answered with error {exc.code}"
     except (OSError, ValueError, AttributeError, TypeError):
         return "The download stopped. Run this again, it goes on where it was"
+    except KeyboardInterrupt:
+        return "Stopped. Run this again, it goes on where it was"
     return ready()
 
 
