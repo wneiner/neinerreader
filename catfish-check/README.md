@@ -414,7 +414,7 @@ storage between local files. Firefox may not, so scores can show "Not scored" th
   Illinois, Texas (trades) and Washington (health workers). A common name will always find someone,
   and a missing record is only meaningful for jobs that require a license.
 - **The words of a site** were tried on 176 ordinary sites and 46 real brokers, banks and exchanges without a false alarm, and on pictures of 140 investment scam
-  sites, where they caught about one in four. So a site without a remark isn't cleared.
+  sites, where they caught 27, about one in five. So a site without a remark isn't cleared.
 - **A licence or a company number on a site** can be copied from a real firm. The page says whose it is and where to look it up.
 - **Voice messages** were tried with computer voices in English and German, not with real recordings of people.
 - **Court and prison records** go by name alone, so they are leads and never count as a red flag. State and county records aren't in them,
