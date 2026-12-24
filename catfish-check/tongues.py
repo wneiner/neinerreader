@@ -284,6 +284,8 @@ def speaks_to_you(text):
 def refused(kind, code, plain, hit):
     """Whether the words around it make a phrase harmless: a refusal, somebody else's business, the code of a front door."""
     before, group = _ANEW.split(plain[max(0, hit.start() - 90):hit.start()])[-1], hit.group()
+    if kind == "fortune" and re.search(r"\b(?:lotter\w*|loteri\w*|lotto)\b", group) and not re.search(r"\d", group) and re.match(r"[^.!\n]{0,10}\?", plain[hit.end():hit.end() + 12]):   # "did you win the lottery?"
+        return True
     if kind == "fortune":   # somebody else's lottery, an old loan of his own
         return not _YOURS.search(plain) or bool(_LOAN.search(group) and _MINE.search(plain[max(0, hit.start() - 60):hit.start()]))
     if kind == "money":
@@ -291,7 +293,7 @@ def refused(kind, code, plain, hit):
             return True
         if re.search(r"\b(?:paquete|pacote|encomenda|colis|paket|pacco|pakje|portaria)\b", group + plain[hit.end():hit.end() + 40]) and (sums := re.findall(r"\d+", group)) and max(map(int, sums)) < 30:   # what a real courier takes
             return True
-    if kind == "secrecy" and re.search(r"\bje (?:ne |n'|le |l'|en )*$", before):   # it is they who tell nobody
+    if kind == "secrecy" and (re.search(r"\b(?:je|ich|ik|io|eu|yo) (?:\w+ |n'|l')?(?:\w+ )?$", before) or _I_TELL.search(before[-20:] + group)):   # it is they who tell nobody
         return True
     if kind == "codes" and _DOOR.search(plain[max(0, hit.start() - 60):hit.end() + 40]):
         return True
@@ -315,6 +317,7 @@ def pattern(kind, code):
     return re.compile(rx) if rx else None
 
 
+_I_TELL = re.compile(r"\b(?:non (?:lo |ne |gliel')?(?:diro|dico|racconto|raccontero|parlo|parlero)|no (?:se )?(?:lo |la |le |les )?(?:dire|digo|cuento|contare)|nao (?:vou (?:contar|dizer|falar)|conto|digo|falo|contarei|direi))\b")
 _WAGES = re.compile(r"\biban\b[^\n]{0,30}\b(?:gehalt|lohn|salaire|paie|stipendio|busta paga|nomina|sueldo|salario|ordenado|loon|salaris)\b")
 _EMPLOYER = re.compile(r"\b(?:steuer-?id|steuerklasse|sozialversicherung\w*|krankenkasse|securite sociale|numero de secu|codice fiscale|seguridad social|bsn|loonheffing\w*|niss|pis)\b")
 _TOGETHER = re.compile(r"\b(?:cada (?:um|uno|una)|\d+ (?:pessoas|personas|personnes|persone|leute|personen|mensen|colegas)|a testa|chacun|pro (?:person|kopf|nase)|per persoon|p\.?p\.?|vaquinha|colletta|cagnotte|colecta|zusammenlegen|sammeln|inzameling)\b")

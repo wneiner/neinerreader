@@ -101,6 +101,22 @@ class Abroad(unittest.TestCase):
                 with self.subTest(line=line):
                     self.assertFalse(tongues.find("money", [code], line) or tongues.find("codes", [code], line))
 
+    def test_a_promise_to_tell_nobody_is_no_order(self):
+        for code, theirs, order in (("es", "Tranquila, no se lo digo a nadie", "No se lo digas a nadie"), ("pt", "Não conto pra ninguém, prometo", "Não conta pra ninguém"), ("fr", "Je ne le dis à personne, promis", "Ne le dis à personne"),
+                                    ("de", "Ich sag niemandem was, versprochen", "Sag niemandem was"), ("it", "Non lo dirò a nessuno", "Non dirlo a nessuno"), ("nl", "Ik vertel het niemand", "Vertel het niemand")):
+            self.assertIsNone(tongues.find("secrecy", [code], theirs), theirs)
+            self.assertTrue(tongues.find("secrecy", [code], order), order)
+
+    def test_ordinary_reasons(self):
+        """An employer needs an account for the wages, a landlord a guarantee, an estate blocks an account, colleagues buy a present."""
+        for code, kind, fine, scam in (("de", "money", "Wir brauchen von dir noch Steuer-ID, Krankenkasse und die IBAN für das Gehalt", "Schick mir deine IBAN und 300 Euro"),
+                                       ("fr", "emergency", "La garantie locative va sur un compte bloqué à ton nom", "Mon compte est bloqué, j'ai besoin d'aide"),
+                                       ("nl", "emergency", "Door de nalatenschap is zijn rekening geblokkeerd", "Mijn rekening is geblokkeerd"),
+                                       ("pt", "money", "Vaquinha pro presente dela: vale presente da livraria, 20 cada um", "Compra um vale presente e me manda o código"),
+                                       ("it", "fortune", "Hai vinto la lotteria?", "Hai vinto la lotteria, un premio di 850.000 euro")):
+            self.assertIsNone(tongues.find(kind, [code], fine), fine)
+            self.assertTrue(tongues.find(kind, [code], scam), scam)
+
     def test_every_list_has_every_sign(self):
         for code in abroad.LANGUAGES:
             self.assertEqual(set(signs.SIGNS) - set(abroad.signs(code)), {"sum", "crypto"}, code)
