@@ -1,6 +1,7 @@
 """How much a request weighs. Every exception stands next to a line that looks like it and has to count. All lines here were written for these tests."""
 
 import os
+import re
 import sys
 import unittest
 from datetime import datetime, timedelta
@@ -9,6 +10,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import chat   # noqa: E402
 import clues   # noqa: E402
 import correlate   # noqa: E402
+import signs   # noqa: E402
 import stretch   # noqa: E402
 import tongues   # noqa: E402
 
@@ -155,13 +157,58 @@ class Together(unittest.TestCase):
 
     def test_it_says_why(self):
         said = next(s for s in read(*self.SCAMS["money"])["signals"] if s.get("tag") == "money" and "together" in s["text"])
-        for part in ("a sum", "trouble", "money they can't get to", "a promise to pay it back", "Each of these means little by itself"):
+        for part in ("a sum", "illness or an accident", "a blocked card or account", "when you get it back", "Each of these means little by itself"):
             self.assertIn(part, said["text"])
         self.assertLess(len(said["text"].split(". ")[0]), 330)   # the page repeats the first sentence at the top
 
+    def look(self, *rows, **step):
+        return stretch.look([{"at": START + timedelta(**{unit: n * i for unit, n in (step or {"minutes": 5}).items()}), "sender": who, "text": text} for i, (who, text) in enumerate(rows)], "Sam")
+
     def test_the_request_has_to_stand_together(self):
-        """The same sentences over three weeks are ordinary life."""
-        self.assertEqual([p for p in stretch.look([{"at": START + timedelta(days=5 * i), "sender": "Sam", "text": x[1] if isinstance(x, tuple) else x} for i, x in enumerate(self.SCAMS["money"])], "Sam") if p["kind"] == "money"], [])
+        """The same sentences between the talk of many days are ordinary life."""
+        lines = [x[1] if isinstance(x, tuple) else x for x in self.SCAMS["money"]]
+        self.assertEqual([x["kind"] for x in self.look(*(("Sam", x) for x in lines), days=2)], ["money"])
+        between = [("Sam", "We walked along the river"), ("Me", "Lovely"), ("Sam", "The soup was good"), ("Me", "I read all evening"), ("Sam", "My cat sleeps on the stairs"), ("Me", "Ha, mine too")] * 2
+        self.assertEqual(self.look(*(row for x in lines for row in [("Sam", x)] + between)), [])
+        self.assertEqual(self.look(*(("Sam", x) for x in lines), days=40), [])
+
+    def test_a_long_chat_needs_more(self):
+        """Among thousands of messages some look odd by chance. A clear request is still found."""
+        quiet = [("Me", "I read all evening"), ("Sam", "We walked along the river"), ("Me", "The soup was good"), ("Sam", "My cat sleeps on the stairs")]
+        scam = [("Sam", x[1] if isinstance(x, tuple) else x) for x in self.SCAMS["mule"]]
+        alone, among = self.look(*scam)[0], self.look(*(quiet * 400 + scam + quiet * 400))[0]
+        self.assertEqual((alone["kind"], among["kind"]), ("mule", "mule"))
+        self.assertLess(among["points"], alone["points"])
+        self.assertEqual(alone["points"], self.look(*(quiet * 20 + scam + quiet * 20))[0]["points"])   # below 400 messages nothing changes
+
+    def test_long_letters_have_something_of_everything(self):
+        """A stretch ends after some text as well."""
+        filler = "We walked along the river and talked about the garden, the neighbours and the book that you gave me. " * 12
+        lines = [x[1] if isinstance(x, tuple) else x for x in self.SCAMS["money"]]
+        self.assertEqual(self.look(*(("Sam", f"{filler}{x}. {filler}"[-1400:]) for x in lines)), [])
+
+    def test_meeting_and_sharing_takes_weight_off(self):
+        self.assertLess(max(signs.SIGNS[name][0] for name in stretch.TAKES_OFF), 0.01)
+        self.assertGreaterEqual(min(weight for name, (weight, *_) in signs.SIGNS.items() if name not in stretch.TAKES_OFF), 0)   # nothing else may make a chat look better
+        self.assertTrue(all(weight >= 0 for weight in signs.WHOLE.values()))
+        self.assertEqual([said for _, _, said, _, _ in signs.SIGNS.values() if "," in said], [])   # the page puts them in a row
+
+    def test_no_sign_knows_who_somebody_is(self):
+        """Countries, faith and names must not count, whatever the learning found."""
+        for name, (_, _, _, _, rx) in signs.SIGNS.items():
+            self.assertIsNone(re.search(r"nigeria|ghana|africa|syria|yemen|iraq|afghan|ukrain|russia|india|philippin|turk|cameroon|benin|ivory|malaysia|jamaica|muslim|christian|islam|mosque|\bpastor|\bpray|\bgod\b|bless|allah|insha", rx), name)
+        for person in ("My name is {}, I am from Lagos, I pray for you every day and God is good", "I am {}, a nurse from Manila. My family is catholic", "{} here. I am a refugee from Syria, my mother is in Turkey"):
+            for who in ("Emeka", "Svetlana", "Kevin"):
+                self.assertEqual(self.look(("Sam", person.format(who)), ("Me", "Nice to meet you"), ("Sam", "How was your day?")), [])
+
+    def test_the_story_has_the_right_name(self):
+        for kind, key in (("codes", "codes"), ("investment", "investment"), ("fortune", "fortune"), ("mule", "mule"), ("tasks", "tasks"), ("recovery", "recovery"), ("allowance", "story"), ("blackmail", "threat"), ("money", "money")):
+            at, rows = START, []
+            for x in self.SCAMS[key]:
+                wait, text = x if isinstance(x, tuple) else (0, x)
+                at += timedelta(minutes=wait)
+                rows.append({"at": at, "sender": "Sam", "text": text})
+            self.assertEqual(stretch.look(rows, "Sam")[0]["kind"], kind)
 
     BOTH_SIDES = {   # what the reader tells and asks is half of it
         "money": ("My manager Lou does the passes, tell him I sent you", (90, "> Lou says it is 380 for the vip pass and he only takes bitcoin"), (2, "The label owns the list, I hate it. You get it refunded at the door"), (2, "> why can't they put me on it"),
@@ -190,10 +237,9 @@ class Together(unittest.TestCase):
             self.assertEqual([s["text"] for s in read(*lines)["signals"] if s["level"] != "info"], [], lines[0])
 
     def test_what_the_reader_wrote_counts(self):
-        rows = [("Sam", "The hospital wants 640 today"), ("Me", "I can do 300, where do I send it?"), ("Sam", "My card is blocked, you know"), ("Sam", "To the name of the accountant, his own account. I will refund you")]
-        look = lambda rows: [x["level"] for x in stretch.look([{"at": START + timedelta(minutes=i), "sender": who, "text": text} for i, (who, text) in enumerate(rows)], "Sam") if x["kind"] == "money"]   # noqa: E731
-        self.assertTrue(look(rows))
-        self.assertEqual(look([(who, "ok" if who == "Me" else text) for who, text in rows]), [])
+        rows = [("Sam", "Lou does the passes, tell him I sent you"), ("Me", "Lou says it is 380 for the vip pass and he only takes bitcoin"), ("Sam", "You get it refunded at the door"), ("Me", "my son says this is a scam"), ("Sam", "They took our phones, I can't call")]
+        self.assertEqual([x["kind"] for x in self.look(*rows)], ["money"])
+        self.assertEqual(self.look(*((who, "ok" if who == "Me" else text) for who, text in rows)), [])
 
 
 class OtherLanguages(unittest.TestCase):

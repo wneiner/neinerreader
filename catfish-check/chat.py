@@ -875,6 +875,7 @@ TOGETHER = {   # what several messages in a row can add up to: (what it reads li
     "allowance": ("an allowance that ends with you paying", "Whoever wants to give you money doesn't need any of yours first"),
     "rental": ("a flat that nobody can show you", "Never pay for a flat before you, or somebody you trust, stood in it. Look for the photos of it elsewhere"),
     "blessing": ("a blessing or a good cause that costs you money", "Nobody can sell those. Give to a church or a charity you can visit"),
+    "remote": ("somebody getting into your phone, your computer or your bank", "No bank, police or company asks for that in a chat. Hang up and call the number on your card"),
     "blackmail": ("blackmail", "Don't pay, and stop answering. What helps is under \"What to do now\"")}
 
 
