@@ -919,9 +919,10 @@ class SplittingCosts(unittest.TestCase):
             self.assertEqual(self.money(text), [], text)
 
     def test_need_pressure_or_real_money_still_counts(self):
-        for text in ("please send me $40 for my phone bill", "send me $50 for the bus so I can visit you", "send me $400 for the tickets", "I need you to send $30 for lunch",
-                     "send me money for dinner", "send me $20 for the tickets and wire $900"):
+        for text in ("please send me $40 for my phone bill", "send me $50 for the bus so I can visit you", "send me $400 for the tickets", "send me $20 for the tickets and wire $900"):
             self.assertEqual(self.money(text), ["bad"], text)
+        for text in ("I need you to send $30 for lunch", "send me money for dinner"):
+            self.assertEqual(self.money(text), ["warn"], text)
 
 
 class ProblemReport(unittest.TestCase):

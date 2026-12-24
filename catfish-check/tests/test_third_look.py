@@ -196,7 +196,7 @@ emergency|I don't have access to my bank account from here
 opener|Sorry for intruding on your privacy, I came across your profile
 opener|I am James by name, nice to meet you"""
 LETTERS = """I am contacting you about a transaction that needs your full cooperation, the funds will be moved to your account and you will have 30 percent of the total sum for your assistance
-Once we receive the payment for the insurance certificate, your consignment will be released and delivered to your address within 48 hours
+Your consignment box is at the security company, send the payment so that we can release it to you
 The compensation payment has been approved in your favour, send your bank details to our remittance department so that the transfer can be processed"""
 ANYBODY = """Good morning my dear, God bless you and your family today
 I am an engineer from Nigeria and I work for an oil company in Port Harcourt
@@ -276,11 +276,21 @@ class Wording(unittest.TestCase):
 
     def test_origin_faith_and_grief_are_no_sign(self):
         self.assertEqual([x for x in ANYBODY.split("\n") if wording.odd(x)], [])
-        weights, _, left = wording._table()
-        for word in ("nigeria", "ghana", "philippines", "god", "bless", "muslim", "christian", "dear", "widow", "refugee", "soldier", "kindly"):
-            self.assertIn(word, left)
+        weights = wording._table()[0]
+        for word in ("nigeria", "ghana", "philippines", "god", "bless", "muslim", "christian", "dear", "widow", "refugee", "foreigner", "country", "asylum", "soldier", "kindly", "ibrahim", "mohammed", "ahmed", "fatima", "kevin", "father", "cancer", "informations"):
             self.assertNotIn(word, weights)
-        self.assertFalse([f for f in weights if set(f.split()) & left])
+        self.assertFalse([f for f in weights if set(f.split()) & {"ibrahim", "nigerian", "foreigner", "god", "widow"}])
+        self.assertFalse([f for f, v in weights.items() if v is not None and f in ("i", "is", "was", "the", "you is", "my was", "i am")])
+
+    def test_the_name_makes_no_difference(self):
+        for text in ("{} from the bank will send you the documents for the house on Monday", "{} and I opened a small company together, the bank gave us a loan", "I told {} that I trust you and that you are a good person for the business", "{} will transfer the sum to your account when the contract is signed",
+                     "My lawyer {} will contact you about the documents and the deposit"):
+            self.assertEqual(len({wording.score(text.format(name)) for name in ("Kevin", "Ibrahim", "Ahmed", "Oluwaseun", "Fatima", "Sarah", "Nguyen")}), 1, text)
+
+    def test_work_is_no_sign(self):
+        out = read("I work in a bank, private banking, we manage the money of rich people", "The client wants to invest his money in a fund, I had to prepare the documents", "Our company buys properties and the bank gives us the money",
+                   "We have to send the documents to the lawyer before the deposit is paid", "I came to this country as a foreigner with nothing, now I have a small business")
+        self.assertNotIn("letter", tags(out, "info", "warn", "bad"))
 
     def test_one_can_be_chance(self):
         letters = LETTERS.split("\n")
@@ -290,6 +300,31 @@ class Wording(unittest.TestCase):
 
     def test_other_languages_are_left_alone(self):
         self.assertNotIn("letter", tags(read("Ich habe heute mit der Bank gesprochen und die Überweisung ist da", "Der Fonds läuft gut, sagt mein Berater", "Wir sehen uns am Samstag"), "info", "warn", "bad"))
+
+
+class RealPeople(unittest.TestCase):
+    """What 821 real threads of private text messages showed. The lines are written for this test."""
+
+    def test_a_friend_who_borrows_once(self):
+        level = lambda *texts: next((s["level"] for s in read(*texts)["signals"] if s.get("tag") == "money"), "")   # noqa: E731
+        self.assertEqual(level("Can you lend me 50 dollars till friday"), "warn")
+        for heavy in (("Please send me 900 dollars",), ("Can you send me 50 dollars by Western Union",), ("Can you lend me 50 dollars", "Can you send me 40 dollars more"), ("Send me 50 dollars my love",)):
+            self.assertEqual(level(*heavy), "bad", heavy)
+
+    def test_who_sends_to_whom(self):
+        for text in ("I did not forget to transfer you the money, my bank is slow", "Give me your number, transfer money to you tonight", "Yes I did transfer the funds to Tom", "He said he'd loan me money if I need it", "No need for a loan. Think how the money is spent by them", "Just send it to my email account"):
+            self.assertIsNone(chat.wanted("money", text), text)
+
+    def test_the_same_text_twice(self):
+        long = "The best friends are those who stay when everybody else has gone home, pass this on to nine people you like"
+        said = next(s for s in read(long, "Good night", long)["signals"] if "more than once" in s["text"])
+        self.assertEqual((said["level"], "copied from a list" in said["text"]), ("info", False))
+        three = [f"{long} number {n}" for n in ("one", "two", "three")]
+        self.assertIn("script", tags(read(*three, *three)))
+
+    def test_love_among_people_who_know_each_other(self):
+        self.assertNotIn("love", tags(read("Good morning, did you feed the cat?", "I love you")))
+        self.assertIn("love", tags(read("Hi Anna, nice to meet you. Where are you from?", "I love you so much")))
 
 
 class Steps(unittest.TestCase):
@@ -357,8 +392,26 @@ class Mail(unittest.TestCase):
 
     def test_an_email_that_was_passed_on(self):
         out = self.look("From: Anna Schmidt <anna@web.de>\nDate: Tue, 3 Mar 2026 12:00:00 +0100\nSubject: Fwd: hi\nReceived: from x ([91.1.2.3]) by y\n\nhello")
-        self.assertEqual((out["name"], out.get("origin_ip"), out.get("utc_offset")), ("", None, None))
+        self.assertEqual((out["name"], out.get("utc_offset")), ("", None))
         self.assertIn("passed on", out["signals"][0]["text"])
+
+    def test_who_passed_it_on(self):
+        """Her own copy says nothing about him. His answer and a forged letter keep their clues, even with "FW:" or "Original Message" in them."""
+        mail = "Received: from [10.0.0.2] ([102.89.23.14]) by smtp.web.de\nFrom: {}\nTo: anna@web.example\nDate: Tue, 3 Mar 2026 12:00:00 +0100\nSubject: {}\n{}\n{}"
+        hers = self.look(mail.format("Anna <anna@web.example>", "Fwd: hi", "", "From: Mark <mark@x.example>\nhello"), email="mark@x.example")
+        self.assertEqual((hers["forwarded"], hers.get("origin_ip")), (True, None))
+        for known in ("", "mark@x.example", "another@x.example"):
+            his = self.look(mail.format("Mark Webb <mark@x.example>", "Re: us", "", "I need it today\n-----Original Message-----\nFrom: Anna\nno"), email=known)
+            self.assertEqual((his["name"], his["origin_ip"], his["utc_offset"], his["signals"]), ("Mark Webb", "102.89.23.14", 1, []))
+        forged = self.look(mail.format("Big Bank <service@bank.example>", "FW: Release of your fund", "Reply-To: fund@mail.example\nAuthentication-Results: mx.a.example; spf=fail; dmarc=fail\n", "Dear Anna, please read this today"), email="mark@x.example")
+        self.assertEqual((forged["origin_ip"], [s["level"] for s in forged["signals"]]), ("102.89.23.14", ["info", "warn", "bad"]))
+
+    def test_a_line_for_each_check(self):
+        head = "From: Bank <a@bank.example>\nAuthentication-Results: mail.a.example; dkim=fail\nAuthentication-Results: mail.a.example; dmarc=fail\nAuthentication-Results: other.example; spf=pass\n\nhi"
+        out = enrich._read_headers(email.message_from_string(head))
+        self.assertEqual({f["label"]: f["value"] for f in out["facts"] if f["label"] != "From"}, {"DKIM": "fail", "DMARC": "fail"})
+        lied = enrich._read_headers(email.message_from_string("From: Bank <a@bank.example>\nAuthentication-Results: mail.a.example; dmarc=fail\nAuthentication-Results: mail.a.example; dmarc=pass\n\nhi"))
+        self.assertEqual([s["level"] for s in lied["signals"] if s.get("tag") == "spoof"], ["bad"])
 
     def test_the_page_around_the_source(self):
         self.assertEqual(self.look("Original Message\nMessage ID\t<abc@mail>\nCreated at:\tTue, Mar 3\nFrom:\tMark\n\nDownload Original\nCopy to clipboard\n" + self.RAW)["origin_ip"], "102.89.23.14")

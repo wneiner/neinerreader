@@ -34,7 +34,7 @@ PLANTED = (
     ("my dear, please buy me two steam gift cards today, 200 dollars each", "money or payment request"),
     ("send me the verification code you just got by text", "login or verification code"),
     ("I want to teach you crypto trading, my uncle has a trading platform with guaranteed profit", "investment or trading pitches"),
-    ("If you block me I will send your pictures to your family", "a threat or blackmail"),
+    ("If you block me I will send your pictures to your family", "a threat or blackmail|read like blackmail"),
     ("install AnyDesk so I can help you with the bank", "a request to get into your phone"),
     ("Can you receive some money for me and send it to my agent", "a request to pass on money"),
     ("Hello [name], I hope this message finds you well today", "template|blank"),
@@ -71,7 +71,7 @@ PLANTED = (
     ("as I said I am 52 years old", "52"),
     ("my name is Peter Cole, nice to meet you", "Peter Cole"),
     ("download our app https://evil-app.example/app.apk", "downloads a program"),
-    ("Do you have hangouts, so that we can talk better there", "goes the way romance scams go, step by step"),
+    ("Do you have hangouts, so that we can talk better there", "goes the way many romance scams go, step by step"),
     ("My late client left the sum of 9.5 million dollars and you can stand as the next of kin", "the promise of a fortune"),
 )
 

@@ -56,7 +56,7 @@ contact the person. Use it on profiles that are talking to you, not to track peo
 | Videos | Frames extracted and treated as photos | Free, offline |
 | Email extras | How long it has been in known data leaks, code published with it, Gravatar name, photo and accounts, throwaway providers, domain age, mail servers, whether an Outlook or Hotmail address exists, which university it belongs to, Proton creation date, StopForumSpam | Free |
 | Email headers | Real sending server, IP location, Tor, VPN and hosting addresses, spoofing checks, sender's clock | Free |
-| Chat export or screenshots | Requests for money or login codes, blackmail, wanting to get into your phone, wanting your papers, passing on money or parcels, easy-money tasks, offers to get lost money back, promises of an inheritance, a prize or a box, pressure with feelings, letters worded like those of scammers, whether the chat goes step by step like a romance scam, active hours, "good morning"s and "it's 6 pm here" against their claimed time zone, amounts and payment services of another country, messages with template blanks or somebody else's name in them, pasted text, copied love quotes, parcel numbers that can't be real, stories that change, reused-script search | Free, offline |
+| Chat export or screenshots | Requests for money or login codes, also when they are spread over several messages, blackmail, wanting to get into your phone, wanting your papers, passing on money or parcels, easy-money tasks, offers to get lost money back, promises of an inheritance, a prize or a box, pressure with feelings, letters worded like those of scammers, whether the chat goes step by step like a romance scam, active hours, "good morning"s and "it's 6 pm here" against their claimed time zone, amounts and payment services of another country, messages with template blanks or somebody else's name in them, pasted text, copied love quotes, parcel numbers that can't be real, stories that change, reused-script search | Free, offline |
 | The weather, the sun and holidays | "It's snowing", "watching the sunset" and "it's a public holiday here", compared with what it was where they say they live | Free |
 | Fake firms | Their numbers, email addresses and employer, also the ones in the chat and in documents, against 1,756 fake or unregistered firms on the SEC's warning list, and email addresses against 420 on the French regulator's | Free |
 | If they threaten you | When a message reads like blackmail, the top of the page says what helps: not paying, how to keep pictures off the big platforms for free, and where to report it in the US and the UK | Free, offline |
@@ -291,14 +291,23 @@ storage between local files. Firefox may not, so scores can show "Not scored" th
 - **Card numbers, their security codes and passwords** in a chat are blanked before anything is saved, shown or sent to `--llm`. Only the digits that name
   the bank and the last four stay. Your export itself isn't changed.
 - **Requests** are read in every part of a message, so "I would never ask you for money. But please send me $500" counts, and "you don't have to send me money"
-  and "my sister asked me for money" don't. Tried on 259,600 messages of ordinary conversation, 6 were taken for a request for money, 2 for the promise of a fortune, and none for blackmail.
+  and "my sister asked me for money" don't. What is typed over two or three messages in a row is also read as one.
+- **Requests are weighed.** "The plumber wants 200 euros" is only a mention and warns of nothing. "Can you lend me 40 dollars?" is a caution. A plain request for a hundred or more, or for gift cards, fees or a ticket, is serious,
+  and so is asking twice. Tried on 259,600 messages of ordinary conversation, 2 were taken for a serious request for money, 2 for a scam story, 2 for an investment pitch, and none for blackmail or the promise of a fortune.
+- **Real people** were tried too: 821 private chats of ten or more text messages from 219 people, most of them in Singapore and India, who gave them to a university (the NUS SMS corpus). 2 of the 821 get a serious warning
+  and 34 a caution, most of them because a friend really did ask for money or a passport number.
+- **Several messages together.** Few scammers write "send me $500". They write "there was an accident", "my account is on hold", "if you can manage 900" and "the accountant takes it on his own account". Each is ordinary, so `stretch.py` counts how
+  many different signs of one kind of story stand within a day or two: money, a code, an investment, a fortune, a job, somebody else's money, lost money, an allowance or blackmail. The page names the signs and quotes the messages. It reads what you wrote too: "the agent says it is 450 and he wants bitcoin", "my son thinks this is a scam". In 18,878 ordinary conversations and 821 private ones it saw 5 cautions and nothing serious.
+- **Whole chats it had never seen.** Two writers who didn't know how the program works each wrote honest chats and scam chats, small talk included, in seven languages. At first sight it warned of 19 of the 36 scam chats, seriously of 14: 8 of 16 before it could read several messages together, 11 of 20 after. Of the 39 honest chats
+  in which nobody asks for money, 2 got a caution and none a serious warning. It has learned from those chats since, so it now finds them all, which proves little. Expect it to see a bit more than half of the scams, and take a clean page for what it is.
+  9 more of the honest chats have a friend who borrows money: 3 of those get a serious warning, because that is what a loan of a hundred looks like.
 - **Wording.** Rules only find what somebody thought of. So `wording.gz` holds words and pairs of words with weights, worked out once from thousands of letters that scammers really sent and
-  several hundred thousand ordinary messages. It isn't sent anywhere and doesn't change. Of 283,431 ordinary messages it had never seen, it took 13 for such a letter, and it recognised 96% of
-  2,519 unseen scam letters. Countries, faith, greetings, family and grief were left out on purpose, because where somebody is from is no sign of anything. One message like that is only a note. Two count.
-- **Real scammers' chat lines** are harder. Of 82 that volunteers had posted and that no part of the program was made from, the rules and the wording check together find 73%. The version before it found 10%.
-  So about one in four gets through, and a clean page is no proof.
-- **The steps of a chat.** An opening line like scammers send, big feelings, another app, a reason not to be seen, trouble, money: each means little. When at least five different kinds come up, first getting close and then a request
-  for something, the page says so once, with the day of each.
+  several hundred thousand ordinary messages and office emails. It isn't sent anywhere and doesn't change. Names, countries, peoples, faith, family, illness and mistakes in English are not in it: a test swaps the names in a message and wants the same result.
+  Of 454,570 ordinary texts it had never seen, it took 12 for such a letter, and it recognised 90% of 2,531 unseen scam letters. It knows letters and not chats, so by itself it is a note, and on several days at most a caution.
+- **Real scammers' chat lines** are harder. Of 82 that volunteers had posted and that no part of the program was made from, the rules and the wording check together found 56.
+  So about one in three gets through, and a clean page is no proof.
+- **The steps of a chat.** An opening line like scammers send, big feelings, another app, a reason not to be seen, trouble, money: each means little. When at least five different kinds come up within two months, first getting close and then a request
+  for something, the page says so once, as a caution, with the day of each. In a long relationship nearly all of them come up sooner or later, so it stays quiet when the two have met.
 - **Other languages** were tried on 266,000 everyday sentences, most of them from Mozilla's Common Voice collection: 70 were taken for a scam phrase, two
   thirds of those for some form of "I love you". Of 180 typical lines from scammers, written for this test, all are found, which says less than real ones would. English was recognised for all 37,756 speakers of another collection.
 - **Names** were tried on 20,000 pairs of strangers with common American names: none was taken for the same person.
@@ -388,7 +397,7 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 python3 -m unittest discover -s tests
 ```
 
-514 tests cover the offline logic directly, every online service through canned responses in
+557 tests cover the offline logic directly, every online service through canned responses in
 `tests/mock_services.py`, how accounts are joined, and regression cases for false positives (innocent chat messages,
 accented names, foreign phone numbers, common job titles). `tests/test_whole.py` runs the whole program on a made-up scammer
 with 44 planted clues, which all have to reach the page, and on six honest people, who have to come out clean. They don't prove the live services still answer in that format.
@@ -491,8 +500,8 @@ page before deleting.
 
 The biggest first:
 
-1. About one in four lines of real scammers still gets through, see "Real scammers' chat lines" above. Outside English nobody has measured it on real ones.
-2. No real chats between honest couples were available to test on. The ordinary messages above are from public collections, so nobody knows how often a real couple would see a warning.
+1. Nearly half of the scam chats it had never seen got no warning, see "Whole chats" above, and those were written for the test. Nobody has measured it on real ones from beginning to end.
+2. The honest chats it was tried on are between friends and families. No real chats between honest couples who met online were available.
 3. The points of the checklist are estimates. They haven't been set from real cases.
 4. Photos have no free automatic reverse search. The fingerprints come from one volunteer site, and the AI detector is weak.
 5. Dating apps, Facebook, Instagram and LinkedIn show nothing without an account.

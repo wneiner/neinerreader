@@ -827,7 +827,7 @@ def throwaway_mail(domain, out):
     d = got("https://open.kickbox.com/v1/disposable/" + urllib.parse.quote(domain))
     if not isinstance((d or {}).get("disposable"), bool):
         raise RuntimeError("the service didn't give an answer")
-    if d["disposable"] and not any("(throwaway)" in s["text"] for s in out["signals"]):
+    if d["disposable"]:
         out["signals"].append(E.sig("bad", "Kickbox, a company that checks email addresses, lists it as a disposable (throwaway) provider"))
 
 

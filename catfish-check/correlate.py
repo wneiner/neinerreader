@@ -9,7 +9,9 @@ import re
 from datetime import datetime, timezone
 from urllib.parse import unquote, urlsplit
 
-from common import MAJOR_SITES, SHARED_SITES, SHORTENERS, clean_person_name, country_name, fold, names_match, plural
+import clues
+import wording
+from common import MAJOR_SITES, SHARED_SITES, SHORTENERS, US_STATE_NAMES, clean_person_name, country_name, fold, names_match, plural
 
 # Where the account name sits in an address, for the sites people link to most.
 SITES = {
@@ -31,7 +33,7 @@ SITES = {
     "lemmy.world": ("Lemmy", r"/u/([^/]+)"), "instructables.com": ("Instructables", r"/member/([^/]+)"), "strava.com": ("Strava", r"/athletes/([^/]+)"), "allmylinks.com": ("AllMyLinks", r"/([^/]+)/?$"), "bio.site": ("Bio Site", r"/([^/]+)/?$")}
 NOT_A_NAME = {"share", "sharer", "intent", "home", "p", "reel", "reels", "explore", "watch", "channel", "hashtag", "search", "pages", "groups", "profile.php", "login", "company", "status", "stories", "music", "playlist", "about", "legal", "help", "people", "public", "photo", "photo.php", "story.php", "permalink.php", "events", "marketplace", "media", "embed", "gaming", "policies", "settings"}
 NO_HANDLE = {"same", "none", "no", "never", "me", "below", "link", "in", "see", "dm", "soon", "here", "above", "banned", "deleted", "off", "not", "private", "ask", "inbox", "yes", "add", "born", "raised", "based", "native", "living", "made", "follow", "and", "the", "coming", "free", "live", "only", "videos", "donations", "nurse", "mom", "dad", "realtor", "teacher", "new", "my", "your", "find", "check", "official", "subscribe", "message", "username", "handle", "available", "business", "personal", "family", "friends", "music", "photos", "same as", "same_as"}
-IN_WORDS = re.compile(r"(?<![\w@])(instagram|insta|ig|snapchat|snap|sc|tiktok|tik tok|tt|twitter|telegram|tg|youtube|yt|facebook|fb|threads|twitch|onlyfans|cash ?app|venmo|paypal)(?:\s*:\s*[@$]?|\s*[\-–>|]+\s*[@$]|(?<!\bsc)\s*[\-–>]\s*(?=\w*[\d._]\w)|\s+is\s+@|\s*[@$])(?!https?:|www\.|(?:[\w-]+\.)+(?:com|me|net|tv|ee|gg|be)\b)([A-Za-z0-9_][\w.]{2,29})", re.I)   # "Greenville, SC | Nurse" names no account
+IN_WORDS = re.compile(r"(?<![\w@])(instagram|insta|ig|snapchat|snap|sc|tiktok|tik tok|tt|twitter|telegram|tg|youtube|yt|facebook|fb|threads|twitch|onlyfans|cash ?app|venmo|paypal)(?:\s*:\s*[@$]?|\s*[\-–>|]+\s*[@$]|(?<!\bsc)\s*[\-–>]\s*(?=\w*[\d._]\w)|\s+is\s+@|\s*[@$])(?!https?:|www\.|[\w.+-]+@|(?:[\w-]+\.)+(?:com|net|ee|gg)\b|(?:[\w-]+\.)+(?:me|tv|be)/)([A-Za-z0-9_][\w.]{2,29})", re.I)   # "Greenville, SC | Nurse" names no account
 WORD_SITE = {"ig": "Instagram", "insta": "Instagram", "instagram": "Instagram", "snap": "Snapchat", "sc": "Snapchat", "snapchat": "Snapchat", "tt": "TikTok", "tiktok": "TikTok", "tik tok": "TikTok", "twitter": "X",
              "tg": "Telegram", "telegram": "Telegram", "yt": "YouTube", "youtube": "YouTube", "fb": "Facebook", "facebook": "Facebook", "threads": "Threads", "twitch": "Twitch", "onlyfans": "OnlyFans",
              "cashapp": "Cash App", "cash app": "Cash App", "venmo": "Venmo", "paypal": "PayPal"}
@@ -81,6 +83,8 @@ def mentions(p):
     for word, name, end in ((*m.groups(), m.end()) for m in IN_WORDS.finditer(bio) if own(m)):
         site = WORD_SITE.get(re.sub(r"\s+", " ", word.lower()))
         if site and name.lower() not in WORD_SITE and name.lower().rstrip(".") not in NO_HANDLE and not re.fullmatch(r"\d+[km]?", name.lower()) and not (re.fullmatch(r"[A-Z][a-z]+", name) and re.match(r" [A-Z][a-z]+", bio[end:end + 20])):   # "Facebook: Mark Webb" is a name
+            if name.isalpha() and bio[end - len(name) - 1:end - len(name)] not in ("@", "$") and (wording.common(name.lower()) or fold(name) in clues.names()["first"] or clues._lands()[0].fullmatch(fold(name)) or fold(name) in US_STATE_NAMES):   # "IG: photography", "IG: Texas" and "TikTok: Mark" name no account
+                continue
             out.setdefault((site, name.lower().rstrip(".")), "bio")
     return out
 

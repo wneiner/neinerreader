@@ -605,6 +605,8 @@ def email_checks(case, case_dir):
     if os.environ.get("IPQS_KEY"):
         jobs.append(("IPQS email", ipqs))
     run_parallel(jobs)
+    if any(s["text"].startswith("Disposable (throwaway)") for s in out["signals"]):   # said once, whichever of the two answers first
+        out["signals"] = [s for s in out["signals"] if not s["text"].startswith("Kickbox")]
     out["names"].sort(key=lambda n: n["source"])
     out["events"].sort(key=lambda e: (e["date"], e["what"]))
     return settle(out)
@@ -621,7 +623,7 @@ def header_checks(case, case_dir):
         raw = re.sub(rb"^(?:\xef\xbb\xbf|\s*\n)+", b"", f.read(4 << 20))   # what copying leaves in front
     if (edge := re.match(rb"([ \t]+|(?:> ?)+)[\w-]+:", raw)):   # copied with an indent, or quoted in another email
         raw = re.sub(rb"(?m)^" + re.escape(edge.group(1)), b"", raw)
-    if (real := re.search(rb"(?m)^(?:Delivered-To|Return-Path|Received|ARC-Seal|DKIM-Signature|X-Received): ", raw[:20000])) and real.start() and not re.search(rb"(?m)^(?:From|Date|Subject|To): ?.*\n(?:[\w-]+: |[ \t])", raw[:real.start()]):
+    if (real := re.search(rb"(?m)^(?:Delivered-To|Return-Path|Received|ARC-Seal|DKIM-Signature|X-Received|Authentication-Results|Received-SPF|X-Original-To|MIME-Version|Message-ID): ", raw[:20000])) and real.start() and not re.search(rb"(?m)^(?:From|Date|Subject|To): ?.*\n(?:[\w-]+: |[ \t])", raw[:real.start()]):
         raw = raw[real.start():]   # "Show original" at Gmail has a table above the source
     # The modern parser decodes names properly but can fail on deliberately broken headers; the old one never does.
     try:
@@ -631,14 +633,24 @@ def header_checks(case, case_dir):
 
 
 def forwarded(case, out, raw):
-    """An email that somebody passed on carries their name, clock and address, not those of the person who wrote it first. Nothing of that is held against him."""
-    known = str(case.get("email") or "").lower()
-    subject = re.search(rb"(?mi)^Subject: *(?:fwd?|wg|tr|rv|i|enc|doorst|vs) ?: ", raw[:200_000])
-    inside = re.search(rb"(?i)(?:-{3,} ?(?:forwarded|original|weitergeleitete|urspr\w+|mensaje reenviado|message transf\w+) ?(?:message|nachricht)?|begin forwarded message)", raw[:400_000])
-    if not (subject or inside) or known and known == out.get("from"):
+    """An email that the reader passed on to themself carries their own name, clock and address. When that is certain, nothing of it is held against him. When it only may be so, everything stays and a line says so: he can write "FW:" too, and Outlook puts "Original Message" under every answer."""
+    top = re.split(rb"\r?\n\r?\n", raw[:200_000], maxsplit=1)[0].decode("utf-8", "replace").replace("\r\n", "\n")
+    subject = re.search(r"(?mi)^Subject: *(?:fwd?|wg|tr|rv|i|enc|doorst|vs) ?: ", top)
+    inside = re.search(rb"(?i)(?:-{3,} ?(?:forwarded|weitergeleitete|mensaje reenviado|message transf\w+) ?(?:message|nachricht)?|begin forwarded message)", raw[:400_000])
+    if not (subject or inside) or re.search(r"(?mi)^Subject: *(?:re|aw|sv|antw|res?p?) ?: ", top):
+        return out
+    known, sender = str(case.get("email") or "").lower(), out.get("from")
+    if known and known == sender:
+        return out
+    arrived = re.findall(r"(?mi)^(?:Delivered-To|X-Original-To): .*", top) or re.findall(r"(?mi)^To: .*(?:\n[ \t].*)*", top)   # "To" can be his own address, with everybody else in Bcc
+    to_self = sender and any(sender in line.lower() for line in arrived)
+    his_inside = known and known != sender and re.search(rb"(?i)(?:from|von|de|da|van|fr\xc3\xa5n)\W{1,8}[^\n]{0,80}" + re.escape(known.encode()), raw[len(top):400_000])
+    if not (to_self or his_inside):
+        out["signals"].insert(0, sig("info", "This looks like an email that somebody passed on. If that was you, what is said about it here is about you and not about the person who wrote it first. Then open the first email itself and copy its headers"))
+        out.update(name="", utc_offset=None, unsure=True)   # nobody can tell whose clock and place these are, so they are shown and not compared with him
         return out
     kept = [f for f in out["facts"] if f["label"] in ("From",)]
-    return {"facts": kept, "hops": [], "name": "", "forwarded": True, "signals": [sig("warn", "This email was passed on by somebody, probably by you, so its headers are about whoever did that and not about the person who wrote it first. Open the first email itself and copy the headers of that one")]}
+    return {"facts": kept, "hops": [], "name": "", "forwarded": True, "signals": [sig("warn", "This email was passed on by you, so its headers are about you and not about the person who wrote it first. Open the first email itself, choose \"Show original\" or \"View source\" there, and copy that")]}
 
 
 def _read_headers(msg):
@@ -665,9 +677,10 @@ def _read_headers(msg):
         out["signals"].append(sig("info", f"Envelope sender domain ({rpath[1].split('@')[-1]}) differs from the From domain. "
                                           "Normal for mailing services"))
     auth = [str(v) for v in msg.get_all("Authentication-Results", [])]   # the first is from the server closest to you
+    server = lambda line: line.split(";")[0].split()[:1]   # noqa: E731
     res = {}
     for mech in ("spf", "dkim", "dmarc"):
-        found = re.findall(rf"\b{mech}=(\w+)([^;]*)", auth[0] if auth else "", re.I)   # lines further down can be written by the sender
+        found = next((hits for line in auth if server(line) == server(auth[0]) and (hits := re.findall(rf"\b{mech}=(\w+)([^;]*)", line, re.I))), [])   # Proton writes a line for each check. Those of other servers, further down, can be written by the sender
         if found:   # a mailing list adds a signature of its own, so the one of the sender's own domain counts
             own = [r for r, rest in found if frm[1] and registrable(frm[1].split("@")[-1]) in rest.lower()] if mech == "dkim" else []
             res[mech] = ("pass" if "pass" in map(str.lower, own) else own[0].lower()) if own else "pass" if "pass" in map(str.lower, (r for r, _ in found)) and mech != "dkim" else found[0][0].lower()
@@ -732,7 +745,7 @@ def header_geo(headers):
     d = ip_info(headers["origin_ip"])
     place = ", ".join(x for x in (d.get("city"), d.get("region"), country_name(d.get("country"))) if x)
     headers["facts"].append(fact("IP location", place or "unknown"))
-    headers["ip_country"] = (d.get("country") or "").upper()
+    headers["ip_country"] = "" if headers.get("unsure") else (d.get("country") or "").upper()
     if d.get("org"):
         headers["facts"].append(fact("Network", d["org"]))
     try:

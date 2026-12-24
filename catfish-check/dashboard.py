@@ -1299,7 +1299,7 @@ def cross_checks(case, enrich, chat, phone, images, tied_accounts=()):
     payees = [x["value"] for x in ((chat or {}).get("found") or {}).get("payees", [])]
     other = next((p for p in payees if claimed_name and names_match(p, claimed_name) is False), "")
     if other:
-        asked = any(p.get("key") == "money" for p in (chat or {}).get("patterns") or [])
+        asked = any(p.get("key") == "money" and p.get("level") != "info" for p in (chat or {}).get("patterns") or [])
         out.append({"level": "bad" if asked else "warn", "tag": "payee", "cards": ["chat-card"], "text": f"They {'want money on' if asked else 'wrote about'} an account in the name of {other}, not {claimed_name}. Scammers have victims' money sent through other people's accounts, so it can't be followed back to them"})
 
     # Numbers and addresses that a fake firm on the SEC's list used.

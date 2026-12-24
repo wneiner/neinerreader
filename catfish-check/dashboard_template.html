@@ -432,6 +432,7 @@ const DATA = /*__CATFISH_DATA__*/null;
   const answered = (o) => Object.values((o && o.coverage) || {}).filter((c) => !c.percent).reduce((a, c) => ({ answered: a.answered + c.answered, total: a.total + c.total }), { answered: 0, total: 0 });
   const reachNote = (o) => { const a = answered(o); return a.total ? fmtNum(a.answered) + " of " + fmtNum(a.total) + " site checks got an answer." : "Many sites didn't answer."; };
   const pat = (key) => chat && (chat.patterns || []).find((p) => p.key === key);
+  const asks = (key) => { const p = pat(key); return p && p.level !== "info" ? p : null; };   // "info" only mentions such a thing
   const sentAll = [...sentLinks, ...wallets, ...ibans, ...documents, ...(mrz ? [mrz] : [])];
   const aiFlagged = images.filter((im) => im.ai_level === "bad");
   const aiWarn = images.filter((im) => im.ai_level === "warn");
@@ -460,10 +461,10 @@ const DATA = /*__CATFISH_DATA__*/null;
     { id: "linked", w: 2, text: "The same photo, phone, email or handle shows up in another case", auto: () => linked.length && { text: "Matches " + plural(linked.length, "other case"), card: "linked-card" } },
     { id: "bio", w: 2, text: "A major part of their story doesn't hold up (name, job, location, age)", auto: () => (nameIssues.length && { text: "A different name turned up in the checks", card: cross.some((c) => c.tag === "name") ? "cross-card" : "contact-card" }) || (placeIssues.length && { text: "Several findings point to another country", card: "cross-card" }) || (chat && hasTag([chat], "story") && { text: "Things they said about themselves don't fit together", card: "chat-card" }) || (chat && hasTag([chat], "weather") && { text: "The weather they described wasn't there", card: "chat-card" }) || (storyMiss.length && { text: "No record found for the registration they would need", card: "story-card" }) },
     { id: "video", w: 2, text: "They avoid or keep cancelling a live video call", auto: () => pat("novideo") && { text: plural(pat("novideo").count, "message") + " in the chat " + (pat("novideo").count === 1 ? "matches" : "match") + " excuses about video or calls", card: "chat-card" } },
-    { id: "money", w: 3, text: "They asked for money, gift cards, crypto or a login code, promised you a fortune, or pitched an investment", auto: () => (pat("money") && { text: plural(pat("money").count, "message") + (pat("money").count === 1 ? " matches" : " match") + " money requests", card: "chat-card" }) || (pat("investment") && { text: "Messages match an investment pitch", card: "chat-card" }) || (pat("tasks") && { text: "Messages match an offer of easy money", card: "chat-card" }) || (pat("recovery") && { text: "They offer to get lost money back", card: "chat-card" }) || (pat("codes") && { text: "They asked for a login or verification code", card: "chat-card" }) || (pat("fortune") && { text: "They promised a fortune, a prize, a cheap loan or a box", card: "chat-card" }) || (pat("plea") && { text: "They called for help with money", card: "chat-card" }) || (pat("letter") && pat("letter").level !== "info" && { text: "Messages are worded like letters about money", card: "chat-card" }) || ((wallets.length || ibans.length) && { text: "They gave you a wallet or bank account", card: "sent-card" }) },
-    { id: "threat", w: 3, text: "They threatened you, or want money to keep pictures or secrets to themselves", auto: () => pat("threat") && { text: plural(pat("threat").count, "message") + (pat("threat").count === 1 ? " reads" : " read") + " like a threat", card: "chat-card" } },
-    { id: "access", w: 2, text: "They asked for your papers, a login or a way into your phone, or to pass on money or parcels", auto: () => { const hit = ["remote", "identity", "mule"].map(pat).find(Boolean); return hit && { text: hit.label, card: "chat-card" }; } },
-    { id: "pressure", w: 2, text: "They used your feelings to get something out of you", auto: () => pat("pressure") && { text: plural(pat("pressure").count, "message") + (pat("pressure").count === 1 ? " reads" : " read") + " like it", card: "chat-card" } },
+    { id: "money", w: 3, text: "They asked for money, gift cards, crypto or a login code, promised you a fortune, or pitched an investment", auto: () => (asks("money") && { text: plural(asks("money").count, "message") + (asks("money").count === 1 ? " matches" : " match") + " money requests", card: "chat-card" }) || (asks("investment") && { text: "Messages match an investment pitch", card: "chat-card" }) || (asks("tasks") && { text: "Messages match an offer of easy money", card: "chat-card" }) || (asks("recovery") && { text: "They offer to get lost money back", card: "chat-card" }) || (asks("codes") && { text: "They asked for a login or verification code", card: "chat-card" }) || (asks("story") && { text: "They told a story that ends with a bill", card: "chat-card" }) || (asks("fortune") && { text: "They promised a fortune, a prize, a cheap loan or a box", card: "chat-card" }) || (asks("plea") && { text: "They called for help with money", card: "chat-card" }) || (pat("letter") && pat("letter").level !== "info" && { text: "Messages are worded like letters about money", card: "chat-card" }) || ((wallets.length || ibans.length) && { text: "They gave you a wallet or bank account", card: "sent-card" }) },
+    { id: "threat", w: 3, text: "They threatened you, or want money to keep pictures or secrets to themselves", auto: () => asks("threat") && { text: plural(asks("threat").count, "message") + (asks("threat").count === 1 ? " reads" : " read") + " like a threat", card: "chat-card" } },
+    { id: "access", w: 2, text: "They asked for your papers, a login or a way into your phone, or to pass on money or parcels", auto: () => { const hit = ["remote", "identity", "mule"].map(asks).find(Boolean); return hit && { text: hit.label, card: "chat-card" }; } },
+    { id: "pressure", w: 2, text: "They used your feelings to get something out of you", auto: () => asks("pressure") && { text: plural(asks("pressure").count, "message") + (asks("pressure").count === 1 ? " reads" : " read") + " like it", card: "chat-card" } },
     { id: "sent", w: 2, text: "A link, account or document they sent is reported, brand new or fails checks", auto: () => (hasLevel(sentAll, "bad") && { text: "See the red items", card: "sent-card" }) || (hasTag(sentAll, "edited") && { text: "A document shows signs of editing", card: "sent-card" }) },
     { id: "hours", w: 1, text: "Their active hours don't fit where they say they live", auto: () => hoursIssue && { text: "Their clock points to another time zone", card: cross.some((c) => c.tag === "hours") ? "cross-card" : "chat-card" } },
     { id: "offapp", w: 1, text: "They pushed to move off the app quickly (WhatsApp, Telegram, text)", auto: () => pat("offplatform") && { text: pat("offplatform").first_day ? "Came up on day " + pat("offplatform").first_day + " of the chat" : "Came up in the chat", card: "chat-card" } },
@@ -472,7 +473,7 @@ const DATA = /*__CATFISH_DATA__*/null;
     { id: "handles", w: 1, text: "Their username belongs to accounts with other identities or places", auto: () => (D.profiles || []).some((p) => (p.signals || []).some((s) => s.tag === "famous")) && { text: "It is a well-known person's account", card: "accounts-card" } },
     { id: "abroad", w: 1, text: "They claim a job overseas (oil rig, military, doctor abroad, ship)", auto: () => (story && (story.kinds || []).some((k) => ["military", "oil", "sea"].includes(k)) && { text: "The job they gave is one scammers often claim", card: "story-card" }) || (pat("persona") && { text: "Mentioned in the chat", card: "chat-card" }) },
     { id: "script", w: 1, text: "Their messages look copied, or meant for somebody else", auto: () => chat && hasTag([chat], "script") && { text: "See the notes on the conversation", card: "chat-card" } },
-    { id: "lovebomb", w: 1, text: "Intense affection very early, talk of fate or marriage", auto: () => pat("lovebomb") && pat("lovebomb").first_day && pat("lovebomb").first_day <= 7 && { text: "Declarations of love by day " + pat("lovebomb").first_day, card: "chat-card" } },
+    { id: "lovebomb", w: 1, text: "Intense affection very early, talk of fate or marriage", auto: () => pat("lovebomb") && chat.signals.some((s) => s.tag === "love" && s.level === "warn") && { text: "Declarations of love by day " + pat("lovebomb").first_day, card: "chat-card" } },
     { id: "live_ok", w: -2, text: "You had a live video call and they matched their photos" },
     { id: "aligned", w: -1, text: "Several independent details check out (name, job, mutual friends)" },
   ];
@@ -508,10 +509,9 @@ const DATA = /*__CATFISH_DATA__*/null;
   }
 
   // Help for people who are being blackmailed. It stands above everything else, because they are in a hurry.
-  if (pat("threat")) {
+  const threatened = () => Boolean(asks("threat") || state.checks.threat);   // found in the chat, or ticked by the reader
+  {
     const box = $("threat-help");
-    box.hidden = false;
-    $("ask-video").hidden = true;   // nobody should talk to a blackmailer
     box.append(el("p", { class: "xs", style: "margin:0 0 6px" }, el("b", { text: "If they are threatening you: " }), "you did nothing that deserves this, and it happens to very many people."),
       el("ul", { class: "plain", style: "margin:0 0 12px" },
         el("li", { text: "Don't pay, and stop answering. The FBI and Britain's National Crime Agency advise both, because the demands go on. Take screenshots of everything, then block and report the account." }),
@@ -550,7 +550,9 @@ const DATA = /*__CATFISH_DATA__*/null;
     const ticked = CHECKS.filter((c) => state.checks[c.id]);
     const sug = suggestions();
     const pending = sug.filter((x) => !state.checks[x.c.id]);
-    const v = verdict(s, ticked.some((c) => c.w >= 2), ticked.length, pending.length, Boolean(pat("threat")));
+    const v = verdict(s, ticked.some((c) => c.w >= 2), ticked.length, pending.length, Boolean(state.checks.threat || (asks("threat") || {}).level === "bad"));
+    $("threat-help").hidden = !threatened();
+    $("ask-video").hidden = threatened();   // nobody should talk to a blackmailer
     if (gaps.length && v.key === "none" && !pending.length) v.sub = "Nothing stood out, but some checks didn't get an answer. This is not an all-clear.";
     if (gaps.length && v.key === "low") Object.assign(v, { level: "info", sub: "Nothing strong so far, but some checks didn't get an answer. Keep verifying." });
     $("summary-card").dataset.level = v.level;

@@ -504,7 +504,8 @@ def _dotted(text):
         if not re.search(r"[.@]", value) or re.search(r"@[\w-]+\.[a-z]{2,}$", value) or "/" in value or any(a <= m.start(3) < b for a, b in links) or not re.search(r"\b(?:is|was|ist|es|est|lautet)\b|(?<!\w)[éè](?!\w)|c['’]est|[=:]", m.group(2)) and not re.search(r"\d", value) or re.fullmatch(r"(?:[a-z0-9-]+\.)+(?:com|net|org|io|co|app|me|info|de|fr|es|it|nl|uk|br|xyz|site|online)", value) or re.fullmatch(r"[\d.]+", value):
             return m.group(0)
         return m.group(1) + m.group(2) + "•••"
-    text = re.sub(r"(?i)\b((?:recovery|seed|secret|backup) (?:phrase|words)\W{0,3}(?:is|are|:)?\W{0,3})((?:[a-z]{3,8}[ ,]+){11,23}[a-z]{3,8})\b", r"\1•••", text)   # the twelve words of a wallet
+    text = re.sub(r"(?i)\b(private key\W{0,3}(?:is|:)?\W{0,3})(?:[5KL][1-9A-HJ-NP-Za-km-z]{50,51}|(?:0x)?[0-9a-f]{64})\b", r"\1•••", text)
+    text = WALLET_WORDS.sub(lambda m: m.group(0) if len(words := re.findall(r"[a-z]+", m.group(2).lower())) < 12 or not all(3 <= len(w) <= 8 for w in words) or {"the", "and", "are", "was", "his", "has", "not", "but", "every"} & set(words) else m.group(1) + "•••", text)
     return PASSWORD.sub(secret, text)
 
 
@@ -530,6 +531,9 @@ def _hide(text):
     text = PASSWORD.sub(secret, text)
     text = SSN_SAID.sub(lambda m: f"{m.group(1)}{m.group(2)}***-**-{m.group(3)}", text)
     return SSN.sub(r"***-**-\1", text)
+
+
+WALLET_WORDS = re.compile(r"(?i)\b((?:(?:recovery|seed|secret|backup) (?:phrase|words)|(?:12|24|twelve|twenty[- ]four) words)\W{0,3}(?:is|are|:)?\W{0,3})((?:(?:\d{1,2}[.):]? ?)?[a-z]{1,8}[ ,;\n]+){11,23}(?:\d{1,2}[.):]? ?)?[a-z]{1,8})\b")   # all of them have three to eight letters, and small words are not among them
 
 
 def without_secrets(messages):
@@ -617,6 +621,8 @@ def shortcode(code):
 # ---- documents
 
 # Papers and fees that only exist in scams. "Delivery fee" and "leave request form" are on honest receipts and forms, so they don't count.
+PAID_PAPERS = re.compile(r"\b(?:payment release form|inheritance claim|release (?:order|form)|claim (?:form|certificate)|clearance (?:form|certificate))\b", re.I)   # these exist, but nobody pays for them
+A_FEE = re.compile(r"\b(?:fees?|pay|charges?|cost)\b[^\n]{0,25}\d{2,}", re.I)
 FAKE_PAPERS = re.compile(r"\b(?:anti[- ]?terroris[mt] (?:certificate|clearance)|fund release (?:order|form|certificate|code)|payment release (?:order|certificate)|certificate of deposit of consignment|consignment (?:box|trunk) (?:delivery|release)|diplomatic (?:courier|box|consignment|delivery|agent(?=[^.\n]{0,60}\b(?:deliver|box|trunk|consignment|package|fee|funds|airport)\w*))|"
                          r"non[- ]inspection (?:fee|certificate)|leave (?:(?:request|application|permit|processing|form|clearance) ){0,3}fee|(?:vacation|marriage) (?:leave|permit|request|clearance) (?:\w+ )?fee|(?:leave|vacation) (?:request|application) form for (?:sgt|sergeant|general|captain|major|colonel)|next of kin claim|inheritance (?:fund|release)|"
                          r"unclaimed inheritance|atm (?:master)?card (?:payment|department|delivery)|yellow tag (?:fee|certificate)|ownership certificate fee|certificate of (?:clean money|money laundering clearance)|money laundering clearance|"
@@ -629,7 +635,7 @@ def sender_of(text):
     """The large organisation a document says it is from: one of its first lines starts with the name. A résumé that mentions the World Bank isn't from the World Bank."""
     lines = [x for x in str(text or "")[:5000].splitlines() if x.strip()][:4]
     person = lambda x: 2 <= len(x.split()) <= 4 and looks_like_name(x.strip()) and fold(x.split()[0]) in names()["first"] and fold(x.split()[-1]) in names()["last"]   # noqa: E731
-    lines = lines[:next((k for k, x in enumerate(lines) if person(x) or re.search(r"\b(?:thesis|essay|seminar|model (?:un|conference)|conference|party|bbq|lecture|course|project|term paper|policy)\b", x, re.I)), 4)]   # what comes under a name is about that person: "World Bank, intern 2010"
+    lines = lines[:next((k for k, x in enumerate(lines) if person(x) or re.search(r"\b(?:thesis|essay|seminar|model (?:un|conference)|conference|party (?:at|on)|bbq|lecture|course (?:work|on|in)|project (?:by|on|group)|term paper|policy (?:paper|essay|on))\b|\band (?:\w+ )?policy\b", x, re.I)), 4)]   # what comes under a name is about that person: "World Bank, intern 2010"
     m = next((m for m in (re.match(r"\W*(?i:(?:the|u\.?s\.?|united states|from|office of|confidential|official|subject|federal|department of)\W+){0,3}" + BIG_NAMES.pattern[2:], x) for x in lines) if m), None)
     name = " ".join(m.group(1).split()) if m else ""
     return name if len(name) <= 3 else name.title().replace(" Of ", " of ").replace(" And ", " and ").replace(" The ", " the ")
@@ -637,7 +643,7 @@ def sender_of(text):
 
 def paper(text):
     """What the words of a document say, as signals."""
-    papers, name = sorted({" ".join(m.group(0).lower().split()) for m in FAKE_PAPERS.finditer(text)}), sender_of(text)
+    papers, name = sorted({" ".join(m.group(0).lower().split()) for rx in ((FAKE_PAPERS, PAID_PAPERS) if A_FEE.search(text) else (FAKE_PAPERS,)) for m in rx.finditer(text)}), sender_of(text)
     if papers:
         said = " and ".join(f'"{p}"' for p in papers[:3])
         return [{"level": "bad" if len(papers) > 1 or name else "warn", "tag": "edited", "text": f"It talks about {said}" + (f" and says it is from {name}" if name else "") + ". Papers like that are invented for scams: no army, bank, court or customs office asks a private person for them"}]
@@ -797,8 +803,8 @@ def read_chat(messages, them, case, their_tz, my_tz, stamp):
     # The same long text sent twice.
     counts = Counter(re.sub(r"\W+", " ", fold(t)).strip() for _, m in theirs if len(t := WEB.sub(" ", m["text"]).strip()) >= 80)   # a link sent again is only a link
     twice = [t for t, n in counts.items() if n >= 2]
-    if twice:
-        signals.append({"level": "warn", "tag": "script", "text": f"They sent you the same long message more than once: \"{twice[0][:80]}…\". That happens when messages are copied from a list"})
+    if twice:   # one text that is sent again is a slip of the phone or a joke passed on twice. That happens to every twentieth real person
+        signals.append({"level": "warn" if len(twice) >= 3 and len(theirs) < 400 else "info", "tag": "script", "text": f"They sent you the same long message more than once: \"{twice[0][:80]}…\". " + (f"{len(twice)} different ones came twice, as happens when messages are copied from a list" if len(twice) >= 3 else "Phones do that by themselves now and then, and people pass a joke on twice")})
 
     wide = sum(1 for _, m in theirs if FULL_WIDTH.search(m["text"]) and re.search(r"[A-Za-z]{3}", m["text"]))
     if wide >= 3:
