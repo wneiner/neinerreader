@@ -11,6 +11,8 @@
 #   ./catfish-check.sh list              list cases
 #   ./catfish-check.sh delete NAME       permanently delete a case and everything in it
 #   ./catfish-check.sh report NAME|--all rebuild dashboards from saved results
+#   ./catfish-check.sh reader            set up and test the second reader: a language model on this PC that reads the chat (optional, free)
+#   ./catfish-check.sh update            get the newest version of this program
 #   ./catfish-check.sh twilio-setup      save Twilio Lookup credentials (optional, about 2 cents a check)
 #   ./catfish-check.sh doctor            show what is installed
 #   ./catfish-check.sh check-sources     ask every source something with a known answer, to see which still tell the truth
@@ -53,7 +55,7 @@ RUN_FLAGS="--case --username --variants --email --phone --region --name --locati
 --email-headers --chat --chat-image --chat-them --chat-me --llm --offline --email-probe --twilio --image-search --faces --records --ai-model --quick --refresh --remove --no-open"
 
 usage() {
-  sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
   cat <<'EOF'
 
 The basics (everything is optional except the case name):
@@ -210,6 +212,7 @@ cmd_setup() {
   echo "    $SELF app"
   echo "  or by answering questions here:"
   echo "    $SELF"
+  reader_there || echo "  Optional: a language model on this PC that reads the chat too. Set it up with: $SELF reader"
 }
 
 has_faces() { [[ -x "$VENV/bin/python" ]] && "$VENV/bin/python" -c "import dlib, numpy, importlib.util as u; raise SystemExit(u.find_spec('face_recognition_models') is None)" 2>/dev/null; }
@@ -232,7 +235,7 @@ cmd_doctor() {
   fi
   if has_faces; then ok "face comparison"; else warn "Face comparison not installed (optional: setup --with-faces)"; fi
   local reader_state
-  if reader_state="$(python3 "$SCRIPT_DIR/reader.py" 2>/dev/null)"; then ok "language model for the chat ($reader_state)"; else warn "No language model to read the chat (optional, see \"A second reader\" in the README). ${reader_state:-}"; fi
+  if reader_state="$(python3 "$SCRIPT_DIR/reader.py" 2>/dev/null)"; then ok "language model for the chat ($reader_state)"; else warn "No language model to read the chat (optional: $SELF reader). ${reader_state%%. *}"; fi
   if load_twilio 2>/dev/null; then ok "Twilio credentials"; else warn "Twilio not configured (optional: twilio-setup)"; fi
   local k
   for k in ANTHROPIC_API_KEY GOOGLE_VISION_KEY BRAVE_KEY IPQS_KEY VT_API_KEY CHAINABUSE_KEY; do
@@ -240,6 +243,105 @@ cmd_doctor() {
   done
   if is_wsl; then ok "WSL detected"; fi
   return 0
+}
+
+yes_please() {   # yes_please "question": only a clear yes counts, and without a terminal the answer is no
+  local answer=""
+  [[ -t 0 || -n "${CATFISH_ASK_STDIN:-}" ]] || { warn "$1 Run this in a terminal to answer."; return 1; }
+  read -r -p "  $1 [y/N] " answer || true
+  [[ "$answer" =~ ^[Yy] ]]
+}
+
+reader_there() { READER_SAYS="$(python3 "$SCRIPT_DIR/reader.py" 2>/dev/null)"; }   # 0 ready, 3 Ollama doesn't answer, 4 no model, 5 a setting is wrong
+
+start_ollama() {   # without its cloud part, which would only ask ollama.com for lists of models
+  mkdir -p "$TOOLS_HOME"
+  OLLAMA_NO_CLOUD=1 nohup ollama serve >"$TOOLS_HOME/ollama.log" 2>&1 &
+  disown
+  local i
+  for i in {1..40}; do reader_there; (( $? == 3 )) || return 0; sleep 0.5; done
+  return 1
+}
+
+# The second reader, from nothing to a test. Every step that installs or downloads something asks first.
+cmd_reader() {
+  case "${1:-}" in
+    -h|--help) echo "$SELF reader   set up and test the language model on this PC that reads the chat. It asks before it installs or downloads anything. Nothing about a chat leaves this PC."; return ;;
+    "") ;;
+    *) die "unknown option for reader: $1" ;;
+  esac
+  have python3 || die "python3 is missing. Run: $SELF setup"
+  local state=0
+  info "A second reader for the chat, on this PC"
+  reader_there || state=$?
+  (( state == 5 )) && die "$READER_SAYS"
+  if (( state == 3 )); then
+    [[ -z "${CATFISH_READER_URL:-}" ]] || die "nobody answers at CATFISH_READER_URL ($CATFISH_READER_URL). Start Ollama there, or remove that setting to use this PC"
+    if ! have ollama; then
+      echo "  It needs Ollama, a free program that runs language models. Installing it takes about 2 GB of disk and your Linux password."
+      is_wsl && have ollama.exe && echo "  You have Ollama on Windows, but it only listens to Windows. A second one in here is the easy way. The README says how to open the other one."
+      echo "  This is what runs: curl -fsSL https://ollama.com/install.sh | sh"
+      yes_please "Install Ollama now?" || { echo "  Nothing was installed."; return 1; }
+      if ! have zstd; then   # its installer stops without this
+        info "Installing zstd, which the installer needs"
+        sudo apt-get install -y -qq zstd || die "zstd could not be installed. Try: sudo apt-get update"
+      fi
+      local script; script="$(mktemp)"
+      curl -fsSL --max-time 60 https://ollama.com/install.sh -o "$script" || { rm -f "$script"; die "ollama.com could not be reached"; }
+      sh "$script" || { rm -f "$script"; die "the installation of Ollama didn't finish. What it said is above"; }
+      rm -f "$script"
+      hash -r
+      have ollama || die "Ollama was installed but isn't found. Open a new terminal and run this again"
+    fi
+    state=0; reader_there || state=$?
+    if (( state == 3 )); then
+      info "Starting Ollama"
+      start_ollama || die "Ollama doesn't start. See $TOOLS_HOME/ollama.log"
+      state=0; reader_there || state=$?
+    fi
+  fi
+  ok "Ollama is running"
+  if (( state == 4 )); then
+    echo "  The model is Qwen3 4B, free to use (Apache 2.0). It takes 2.5 GB of disk and about 4 GB of memory while it reads."
+    yes_please "Download it now?" || { echo "  Nothing was downloaded."; return 1; }
+    python3 "$SCRIPT_DIR/reader.py" --get || die "the model could not be fetched. The reason is above"
+    echo
+  fi
+  ok "the model is there"
+  info "A test with two invented chats. The first answer can take a minute or two"
+  python3 "$SCRIPT_DIR/reader.py" --try || return 1
+  mkdir -p "$TOOLS_HOME" && : >"$TOOLS_HOME/reader-on"
+  ok "It works. From now on every check with a chat asks it by itself"
+  echo "  For a case you already have: $SELF run NAME"
+  echo "  To remove the model: ollama rm hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M"
+}
+
+# The newest version. Only for a copy that came with git; cases and settings are in other folders and stay as they are.
+cmd_update() {
+  case "${1:-}" in
+    -h|--help) echo "$SELF update   get the newest version of this program. Your cases aren't touched."; return ;;
+    "") ;;
+    *) die "unknown option for update: $1" ;;
+  esac
+  local how="Download the folder again and put it over this one. Your cases are in $CASES_HOME and stay."
+  have git && git -C "$SCRIPT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "this copy didn't come with git, so it can't update itself. $how"
+  local before after
+  before="$(git -C "$SCRIPT_DIR" rev-parse HEAD)" || die "this copy has no history, so it can't update itself. $how"
+  git -C "$SCRIPT_DIR" rev-parse '@{upstream}' >/dev/null 2>&1 || die "git doesn't know where this copy came from (branch $(git -C "$SCRIPT_DIR" branch --show-current)), so there is nothing to compare it with. $how"
+  if [[ -n "$(git -C "$SCRIPT_DIR" status --porcelain --untracked-files=no -- "$SCRIPT_DIR")" ]]; then
+    git -C "$SCRIPT_DIR" status --short --untracked-files=no -- "$SCRIPT_DIR"
+    die "these files were changed on this PC. Nothing was updated, so that your changes aren't lost"
+  fi
+  info "Looking for a newer version"
+  git -C "$SCRIPT_DIR" pull --ff-only --quiet || die "the update didn't work. What git said is above. Nothing was changed"
+  after="$(git -C "$SCRIPT_DIR" rev-parse HEAD)"
+  if [[ "$before" == "$after" ]]; then ok "You have the newest version"; return; fi
+  ok "Updated. What is new:"
+  git -C "$SCRIPT_DIR" log --format='    %s' -12 "$before..$after" -- "$SCRIPT_DIR"
+  if [[ -n "$(git -C "$SCRIPT_DIR" log --format=%h "$before..$after" -G '^PINNED_|apt-get install' -- "$SCRIPT_DIR/catfish-check.sh" "$SCRIPT_DIR/requirements.txt")" ]]; then
+    warn "The tools changed too. Run: $SELF setup"
+  fi
+  echo "  To see your old cases the new way: $SELF report --all"
 }
 
 cmd_twilio_setup() {
@@ -972,8 +1074,16 @@ cmd_run() {
     info "Reading the chat"
     "$PY" "$SCRIPT_DIR/chat.py" "$CASE_DIR" || skipped+=("chat analysis failed")
     done_steps+=("chat")
-    # A second reader, when Ollama and the model are on this PC. Nothing leaves it.
-    if (( ! quick )) && "$PY" "$SCRIPT_DIR/reader.py" >/dev/null 2>&1; then
+    # A second reader, when Ollama and the model are on this PC. The chat doesn't leave it.
+    local reader_rc=3
+    if (( ! quick )); then
+      reader_rc=0; reader_there || reader_rc=$?
+      if (( reader_rc == 3 )) && [[ -f "$TOOLS_HOME/reader-on" ]]; then   # it was set up once, so somebody counts on it
+        if have ollama && start_ollama; then reader_rc=0; reader_there || reader_rc=$?; fi
+        (( reader_rc == 0 )) || skipped+=("the language model on this PC doesn't answer, so it didn't read the chat. Try: $SELF reader")
+      fi
+    fi
+    if (( reader_rc == 0 )); then
       : >"$R/reader.log"
       run_step "The language model on this PC reads the chat" "$R/reader.log" "$PY" "$SCRIPT_DIR/chat.py" "$CASE_DIR" --reader
       (( STEP_RC == 0 )) || skipped+=("the language model's reading of the chat failed; see results/reader.log")
@@ -1232,6 +1342,8 @@ case "${1:-}" in
   "") cmd_wizard ;;
   new|start) shift; cmd_wizard ;;
   setup) shift; cmd_setup "$@" ;;
+  reader) shift; cmd_reader "$@" ;;
+  update) shift; cmd_update "$@" ;;
   twilio-setup) shift; cmd_twilio_setup ;;
   doctor) shift; cmd_doctor ;;
   run) shift; cmd_run "$@" ;;

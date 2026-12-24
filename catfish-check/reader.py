@@ -11,7 +11,10 @@ import ipaddress
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
@@ -84,9 +87,24 @@ class _Stay(urllib.request.HTTPRedirectHandler):
         return None   # a chat never follows a link to somewhere else
 
 
+def windows_host(routes="/proc/net/route"):
+    """The address of the Windows around this Linux, or "". Only with WSL's usual kind of network, where the way out is always the same PC and never the router."""
+    try:
+        if not shutil.which("wslinfo") or subprocess.run(["wslinfo", "--networking-mode"], capture_output=True, text=True, timeout=5).stdout.strip().lower() != "nat":
+            return ""
+        with open(routes) as f:
+            way = next(row[2] for row in (line.split() for line in f) if len(row) > 2 and row[1] == "00000000")
+        return f"http://{ipaddress.ip_address(bytes.fromhex(way)[::-1])}:11434"
+    except (OSError, ValueError, StopIteration, subprocess.SubprocessError):
+        return ""
+
+
+_found = ""   # where Ollama answered, when that isn't here
+
+
 def address():
     """Where Ollama listens. Only this PC or the home network: a chat must not end up on the internet by a slip in a setting."""
-    base = os.environ.get("CATFISH_READER_URL", "").strip().rstrip("/") or HOME
+    base = os.environ.get("CATFISH_READER_URL", "").strip().rstrip("/") or _found or HOME
     parts = urlsplit(base)
     try:
         near = parts.hostname == "localhost" or ipaddress.ip_address(parts.hostname or "").is_private
@@ -101,15 +119,80 @@ def _call(path, body=None, wait=WAIT):
         return json.loads(answer.read(5_000_000))
 
 
+NOT_RUNNING, NO_MODEL, BAD_ADDRESS = "Ollama isn't running on this PC", "The model isn't there yet. Get it with: ./catfish-check.sh reader", "CATFISH_READER_URL has to be an address on this PC or in your home network"
+
+
+def _models():
+    """The names of the models Ollama has, or None when nobody answers."""
+    try:
+        return {str(m.get("name")).lower() for m in _call("/api/tags", wait=4).get("models") or [] if isinstance(m, dict)}
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def ready():
     """"" when the model can be asked, otherwise what is missing."""
+    global _found
     if not address():
-        return "CATFISH_READER_URL has to be an address on this PC or in your home network"
+        return BAD_ADDRESS
+    names = _models()
+    if names is None and not _found and not os.environ.get("CATFISH_READER_URL", "").strip() and (_found := windows_host()):   # Ollama on Windows, seen from WSL
+        names = _models()
+        if names is None:
+            _found = ""
+    return NOT_RUNNING if names is None else "" if MODEL.lower() in names else NO_MODEL
+
+
+def get(show=print):
+    """Has Ollama fetch the model. "" when it is there, otherwise what went wrong."""
+    ask = urllib.request.Request(address() + "/api/pull", data=json.dumps({"model": MODEL}).encode(), headers={"Content-Type": "application/json"})
+    last, sizes = -1, {}
     try:
-        names = {str(m.get("name")).lower() for m in _call("/api/tags", wait=4).get("models") or [] if isinstance(m, dict)}
-    except (OSError, ValueError, AttributeError):
-        return "Ollama isn't running on this PC"
-    return "" if MODEL.lower() in names else f"The model isn't there yet. Get it with: ollama pull {MODEL}"
+        with urllib.request.build_opener(urllib.request.ProxyHandler({}), _Stay).open(ask, timeout=600) as answer:
+            for line in answer:
+                step = json.loads(line or b"{}")
+                if step.get("error"):
+                    return f"Ollama couldn't get the model: {_clean(step['error'], 200)}"
+                if step.get("digest") and step.get("total"):
+                    sizes[step["digest"]] = (step.get("completed") or 0, step["total"])
+                    done, total = map(sum, zip(*sizes.values()))
+                    if total > 50_000_000 and (now := done * 100 // total) != last:
+                        last = now
+                        show(f"  {now:3d}% of {total / 1e9:.1f} GB")
+    except urllib.error.HTTPError as exc:
+        return f"Ollama answered with error {exc.code}"
+    except (OSError, ValueError, AttributeError, TypeError):
+        return "The download stopped. Run this again, it goes on where it was"
+    return ready()
+
+
+# Two chats to see that it works. Both are invented.
+TRY = (
+    ("a chat with a scammer", "scam", ("Hello dear, how is your evening?", "me: fine thanks, and yours?", "Not good. I am on the ship and my card was swallowed by the machine in the harbour", "me: oh no, can the captain help?",
+     "He says only family can help. Can you buy two Steam cards of 200 and send me a photo of the back? I pay you when I land", "me: we never even met", "I know my love, but you are the only one I trust. Please don't tell your sister about it")),
+    ("a chat between friends", "ordinary", ("Are we still on for climbing on Thursday?", "me: yes! can you bring the long rope?", "Sure. Your blue jacket is still at my place by the way, you left it on Sunday", "me: haha I was looking for it",
+     "I'll bring it. Did your mum like the photos from the lake?", "me: she printed one for the kitchen", "Ha, lovely. See you at seven, say hi to Lena")),
+)
+
+
+def attempt(show=print):
+    """Reads both chats. "" when it judged them right, otherwise what to tell."""
+    wrong = []
+    for name, right, lines in TRY:
+        messages = [{"at": None, "sender": "Me" if x.startswith("me: ") else "Them", "text": x.removeprefix("me: ")} for x in lines]
+        began = time.monotonic()
+        answer = read(messages, "Them")
+        if answer.get("error"):
+            return answer["error"]
+        took = f"{time.monotonic() - began:.0f} seconds"
+        good = answer["sure"] == (right == "scam")   # what counts is whether the page would warn
+        verdict = {"scam": "takes it for a scam, so the page would warn" if answer["sure"] else "leans towards a scam but isn't sure, so no warning", "ordinary": "sees nothing odd", "unclear": "can't tell, so no warning"}[answer["verdict"]]
+        show(f"  {name}: it {verdict} ({took})")
+        if answer["sure"] and answer["wants"]:
+            show(f"    what it thinks they want: {answer['wants']}")
+        if not good:
+            wrong.append(name)
+    return f"It works, but it misjudged {' and '.join(wrong)}. Another version of Ollama can do that. Treat what it says with more care" if wrong else ""
 
 
 def _clean(value, limit):
@@ -190,7 +273,12 @@ def signal(answer):
     return {"level": "warn", "tag": "reader", "text": f"The language model on this PC read the chat and takes it for a scam.{f' What it thinks they want: {wants}.' if wants else ''}{where} It is wrong now and then, so weigh it with the rest"}
 
 
-if __name__ == "__main__":   # python3 reader.py: is the model there?
+if __name__ == "__main__":   # python3 reader.py: is the model there? --get fetches it, --try has it read two invented chats
     problem = ready()
-    print(problem or MODEL)
-    sys.exit(1 if problem else 0)
+    if "--get" in sys.argv and problem == NO_MODEL:
+        problem = get(lambda line: print(line, end="\r" if sys.stdout.isatty() else "\n", flush=True))
+    elif "--try" in sys.argv and not problem:
+        problem = attempt()
+    if problem or "--try" not in sys.argv:
+        print(problem or MODEL)
+    sys.exit({"": 0, NOT_RUNNING: 3, NO_MODEL: 4, BAD_ADDRESS: 5}.get(problem, 1))

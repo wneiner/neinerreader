@@ -123,7 +123,7 @@ def compare_said(said, claimed):
             x["else"] = True
             out.append({"level": "info", "text": f"Somebody wrote \"{x['text']}\"" + (f" ({x['day']})" if x.get("day") else "") + ", so perhaps another person had the phone. Ask about it"})
         elif verdict is False:
-            out.append({"level": "warn", "tag": "name", "text": f"In the chat they called themselves {shown(x)}, but the name you were given is {claimed}." + (" The first name is the same, so ask about the surname" if how == "surname" else " A nickname, a second first name or an English name explains it, so read the message and ask")})
+            out.append({"level": "warn", "tag": "name", "n": x.get("n"), "short": f"Calls themselves \"{x['name']}\"", "text": f"In the chat they called themselves {shown(x)}, but the name you were given is {claimed}." + (" The first name is the same, so ask about the surname" if how == "surname" else " A nickname, a second first name or an English name explains it, so read the message and ask")})
     for x in unsure:
         if claimed and name_relation(x["name"], claimed)[0] is False:
             out.append({"level": "info", "text": f"A message ends with the name \"{x['name']}\"" + (f" ({x['day']})" if x.get("day") else "") + f". If that isn't you, ask who {x['name']} is. People who write to many others mix up their names"})
@@ -131,7 +131,7 @@ def compare_said(said, claimed):
         for i, a in enumerate(said):
             b = next((b for b in said[i + 1:] if name_relation(a["name"], b["name"])[0] is False), None)
             if b:
-                out.append({"level": "warn", "tag": "name", "text": f"They gave themselves different names in the chat: {shown(a)} and {shown(b)}. Read both messages"})
+                out.append({"level": "warn", "tag": "name", "n": b.get("n"), "short": f"Calls themselves \"{b['name']}\"", "text": f"They gave themselves different names in the chat: {shown(a)} and {shown(b)}. Read both messages"})
                 break
     return out[:3]
 

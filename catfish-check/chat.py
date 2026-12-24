@@ -810,7 +810,7 @@ def analyse(messages, case, phone_tz=""):
     home = zone(case.get("their_timezone")) or zone(home_zone(case.get("location", "")))
     extra, out["told"], out["weather"] = clues.read_chat(messages, them, case, home, my_tz, stamp)
     out["lands"] = clues.lands(theirs)
-    out["clock_said"] = [{"offset": off, "text": text, "day": day} for off, _, text, day, _ in clues.clock_statements(theirs, home, my_tz)][:20]
+    out["clock_said"] = [{"offset": off, "text": text, "day": day} for off, _, text, day, *_ in clues.clock_statements(theirs, home, my_tz)][:20]
     out["sky"] = clues.the_sky(theirs, my_tz)
     out["called"] = aliases.self_names(theirs, stamp, [s for s in (*senders, case.get("chat_me") or "") if s and s != them])
     out["signals"] += aliases.compare_said(out["called"], case.get("name") or "")
@@ -821,7 +821,48 @@ def analyse(messages, case, phone_tz=""):
     read_words(theirs, messages, out)
     out.pop("beginning", None)
     out["signals"].sort(key=lambda s: {"bad": 0, "warn": 1}.get(s["level"], 2))
+    for x in out["patterns"] + out["signals"]:   # where it stands in the chat, for the picture of how the chat went
+        if "examples" in x:
+            x.setdefault("n", min(e["n"] for e in x["examples"]))
+        if x.get("n"):
+            x["at"] = stamp(messages[x["n"] - 1])
+    out["pace"] = pace(messages, them)
     return out, [m for _, m in theirs]
+
+
+MOST_BARS = 62
+
+
+def pace(messages, them):
+    """How many messages each side sent per ten minutes, hour, day, week, month or year, whichever gives a picture that can be read. None when there is nothing to see.
+    {"unit", "bars": [[start, from them, from everybody else]]}, without gaps."""
+    times = [m["at"] for m in messages if m["at"]]
+    if len(times) < 6 or len(times) < len(messages) * 0.9:
+        return None
+    first, last = min(times), max(times)
+    days = (last.date() - first.date()).days + 1
+    unit = "ten" if (last - first).total_seconds() <= 5 * 3600 else "hour" if (last - first).total_seconds() <= 36 * 3600 else "day" if days <= MOST_BARS else "week" if days <= MOST_BARS * 7 else "month" if days <= MOST_BARS * 30 else "year"
+
+    def start(t):
+        if unit == "ten":
+            return t.replace(minute=t.minute // 10 * 10, second=0, microsecond=0)
+        if unit == "hour":
+            return t.replace(minute=0, second=0, microsecond=0)
+        t = t.replace(hour=0, minute=0, second=0, microsecond=0)
+        return t if unit == "day" else first.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=(t.date() - first.date()).days // 7 * 7) if unit == "week" else t.replace(day=1) if unit == "month" else t.replace(month=1, day=1)
+
+    def following(t):
+        return t + timedelta(minutes=10) if unit == "ten" else t + timedelta(hours=1) if unit == "hour" else t + timedelta(days=1) if unit == "day" else t + timedelta(days=7) if unit == "week" else start(t.replace(day=1) + timedelta(days=32)) if unit == "month" else t.replace(year=t.year + 1)
+
+    counts = {}
+    for m in messages:
+        if m["at"]:
+            counts.setdefault(start(m["at"]), [0, 0])[m["sender"] != them] += 1
+    bars, t = [], start(first)
+    while t <= last and len(bars) < 200:
+        bars.append([t.isoformat(timespec="minutes"), *counts.get(t, (0, 0))])
+        t = following(t)
+    return {"unit": unit, "bars": bars} if len(bars) > 2 else None
 
 
 def read_hours(theirs, case, phone_tz, out):
@@ -921,7 +962,7 @@ def read_tricks(messages, extra, start, out, paid=False):
             out["signals"] = [s for s in out["signals"] if s.get("tag") != key]
         first = messages[hits[0][0]]
         day = (first["at"].date() - start.date()).days + 1 if start else None
-        out["patterns"].append({"key": key, "trick": name, "level": level, "label": label, "count": len(hits), "first_day": day, "examples": ex})
+        out["patterns"].append({"key": key, "trick": name, "level": level, "label": label, "count": len(hits), "first_day": day, "examples": ex, "know": advice})
         out["signals"].append({"level": level, "tag": f"trick {name}", "text": f"{label}: \"{clues.quote(hits[0][1], hits[0][2], 40)}\" ({f'day {day}' if day else f'message {hits[0][0] + 1}'}). {advice}"})
 
 
@@ -942,7 +983,7 @@ def read_plots(messages, start, out):
         first = messages[hits[0][0]]
         day = (first["at"].date() - start.date()).days + 1 if start else None
         examples = [{"at": stamp(messages[i]), "text": " ".join(messages[i]["text"].split())[:300] + ("…" if len(messages[i]["text"]) > 300 else ""), "n": i + 1} for i in sorted({i for i, _ in hits})]
-        out["patterns"].append({"key": key, "trick": name, "level": level, "label": label, "count": len(examples), "first_day": day, "examples": examples})
+        out["patterns"].append({"key": key, "trick": name, "level": level, "label": label, "count": len(examples), "first_day": day, "examples": examples, "know": advice})
         quotes = "; ".join(f'"{clues.quote(messages[i]["text"], hit, 25)}"' for i, hit in hits[:4])
         out["signals"].append({"level": level, "tag": f"trick {name}", "text": f"{label}, told over {len(examples)} message{'s' if len(examples) > 1 else ''} from {f'day {day}' if day else f'message {hits[0][0] + 1}'} on: {quotes}. {advice}"})
 
@@ -954,6 +995,9 @@ def read_stretches(messages, start, out):
         if any(p["key"] == x["key"] and LEVELS.index(p["level"]) >= LEVELS.index(x["level"]) for p in out["patterns"]):
             continue
         known = next((p for p in out["patterns"] if p["key"] == x["key"] and "trick" not in p), None)
+        places = {place + 1 for _, place, _ in x["signs"]}
+        if x["level"] != "bad" and x["key"] in ("money", "investment") and any(p["level"] == "bad" and "trick" in p and places & {e["n"] for e in p["examples"]} for p in out["patterns"]):
+            continue   # the same messages have a name already, and a more certain one
         first = messages[x["first"]]
         day = (first["at"].date() - start.date()).days + 1 if start else None
         examples = []
@@ -963,7 +1007,8 @@ def read_stretches(messages, start, out):
                 examples.append({"at": stamp(m), "text": " ".join(m["text"].split())[:300] + ("…" if len(m["text"]) > 300 else ""), "n": place + 1})
         if known:
             out["patterns"].remove(known)
-        out["patterns"].append({"key": x["key"], "level": x["level"], "label": f"Several messages together: {reads_like}", "count": len(examples), "first_day": day, "examples": examples})
+        out["patterns"].append({"key": x["key"], "level": x["level"], "label": f"Several messages together: {reads_like}", "count": len(examples), "first_day": day, "examples": examples, "n": x["first"] + 1,
+                                "know": f"{', '.join(said for said, _, _ in x['signs']).capitalize()}. Each of these means little by itself. {know}"})
         out["signals"] = [s for s in out["signals"] if not (known and s.get("tag") == x["key"])]
         out["signals"].append({"level": x["level"], "tag": x["key"], "text": f"{f'From day {day}' if day else 'From message ' + str(x['first'] + 1)} on, {len(examples)} messages together read like {reads_like}: {', '.join(said for said, _, _ in x['signs'])}. Each of these means little by itself, so read the quotes below. {know}"})
 
@@ -1017,7 +1062,8 @@ def read_words(theirs, messages, out):
             ex.append({"at": stamp(m), "text": snippet, "n": i + 1})
         day = (hits[0][1]["at"].date() - start.date()).days + 1 if start else None
         when = f"on day {day}" if start else f"at message {hits[0][0] + 1}"
-        out["patterns"].append({"key": key, "level": level, "label": label if worst else "Talks about money without asking for it" if key == "money" else f"{label} (only mentioned, not asked of you)", "count": len(hits), "first_day": day, "examples": ex})
+        out["patterns"].append({"key": key, "level": level, "label": label if worst else "Talks about money without asking for it" if key == "money" else f"{label} (only mentioned, not asked of you)", "count": len(hits), "first_day": day, "examples": ex, "n": hits[0][0] + 1,
+                                "know": SERIOUS[key][1] if worst and key in SERIOUS and key != "opener" else "Anyone who gets that code can take over your account" if worst and key == "codes" else ""})
         n = len(hits)
         if not worst:   # a mention: listed with its quote, no warning
             continue
@@ -1034,6 +1080,7 @@ def read_words(theirs, messages, out):
             out["signals"].append({"level": level, "tag": key, "text": f"{n} message{'s' if n != 1 else ''} from them read{'s' if n == 1 else ''} like {SERIOUS[key][0]}, the first {when}. {SERIOUS[key][1]}"})
         if key == "lovebomb" and day and day <= 7:
             just_met = any(JUST_MET.search(m["text"]) for m in out.pop("beginning", []))
+            out["patterns"][-1]["know"] = "Many romance scams begin with big words this early. Some real people are like that too" if just_met else "That says little if you knew each other before this chat began"
             out["signals"].append({"level": "warn" if just_met else "info", "tag": "love", "text": f"Declarations of love by day {day} of the chat" + ("" if just_met else ". That says little if you knew each other before this chat began")})
 
     read_tricks(messages, extra, start, out)
@@ -1050,7 +1097,8 @@ def read_words(theirs, messages, out):
         level = "warn" if days >= 2 and any(level == 2 for _, _, level in letters) or days >= 4 else "info"   # by itself never more: it knows letters, not chats
         day = (first["at"].date() - start.date()).days + 1 if start else None
         out["patterns"].append({"key": "letter", "level": level, "label": "Worded like letters that promise strangers money", "count": n, "first_day": day,
-                                "examples": [{"at": stamp(m), "text": " ".join(m["text"].split())[:200] + ("…" if len(m["text"]) > 200 else ""), "n": i + 1} for i, m, _ in sorted(letters, key=lambda x: -x[2])[:3]]})
+                                "examples": [{"at": stamp(m), "text": " ".join(m["text"].split())[:200] + ("…" if len(m["text"]) > 200 else ""), "n": i + 1} for i, m, _ in sorted(letters, key=lambda x: -x[2])[:3]],
+                                "n": i + 1, "know": "Such letters are about an inheritance, a box, a prize or a fee. It can also be chance, or somebody's work. Names, origin, faith and mistakes in English don't count"})
         out["signals"].append({"level": level, "tag": "letter", "text": f"{n} message{'s' if n != 1 else ''} from them {'are' if n != 1 else 'is'} worded like the letters scammers send about money: an inheritance, a box, a prize, a fee. "
                                + ("Read the quotes below" if level == "warn" else "That can be chance, or somebody's work, so read it") + ". Names, origin, faith and mistakes in English don't count"})
 

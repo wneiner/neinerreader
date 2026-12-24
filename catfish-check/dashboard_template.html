@@ -104,7 +104,7 @@ blockquote .when { display: block; font-size: var(--fs-xs); color: var(--muted);
 details.pattern > summary { display: flex; gap: var(--s3); align-items: center; font-weight: 500; font-size: var(--fs-md); padding: 6px 0; }
 details.pattern > summary::before { content: "▸"; color: var(--muted); }
 details.pattern[open] > summary::before { content: "▾"; }
-details.pattern > summary .n { margin-left: auto; color: var(--muted); font-weight: 400; font-size: var(--fs-sm); }
+details.pattern > summary .n { margin-left: auto; flex: none; white-space: nowrap; color: var(--muted); font-weight: 400; font-size: var(--fs-sm); }
 .review { border: 1px solid var(--border); border-radius: var(--r-md); padding: 14px; background: var(--surface-2); }
 .review h3 { margin: var(--s4) 0 var(--s1); }
 .review ul { margin: 0; padding-left: 18px; font-size: var(--fs-md); }
@@ -119,6 +119,26 @@ details.pattern > summary .n { margin-left: auto; color: var(--muted); font-weig
 .bars .col:hover .bar, .bars .col:focus-visible .bar { filter: brightness(1.15); }
 .axis span { white-space: nowrap; min-width: 0; }
 .axis { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; font-size: var(--fs-xs); color: var(--muted); margin-top: var(--s1); text-align: center; font-variant-numeric: tabular-nums; }
+
+/* how the chat went: both sides, with numbered marks where something happened */
+.flow { position: relative; }
+.flow .pins { position: relative; }
+.flow .pin { position: absolute; transform: translateX(-50%); width: 20px; height: 20px; min-height: 0; padding: 0; justify-content: center; border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: 700; font-variant-numeric: tabular-nums; border: 1px solid currentColor; z-index: 2; }
+.flow .stem { position: absolute; width: 1px; background: var(--border-strong); opacity: .55; }
+.no { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: 700; border: 1px solid currentColor; font-variant-numeric: tabular-nums; }
+.pin.bad, .no.bad { background: var(--bad-soft); color: var(--bad); } .pin.warn, .no.warn { background: var(--warn-soft); color: var(--warn); } .pin.info, .no.info { background: var(--info-soft); color: var(--info); }
+.flow .both { position: relative; display: grid; gap: 2px; }
+.flow .both .col { display: grid; }
+.flow .base { position: absolute; left: 0; right: 0; height: 1px; background: var(--border-strong); }
+.flow .both .up { display: flex; justify-content: center; align-items: flex-end; } .flow .both .down { display: flex; justify-content: center; align-items: flex-start; padding-top: 1px; }
+.flow .both .up i { display: block; width: 100%; max-width: 22px; background: var(--series-1); border-radius: 3px 3px 0 0; } .flow .both .down i { display: block; width: 100%; max-width: 22px; background: var(--series-2); border-radius: 0 0 3px 3px; }
+.flow .both .col:hover i { filter: brightness(1.15); }
+.flow .ends { position: relative; height: 18px; font-size: var(--fs-xs); color: var(--muted); margin-top: var(--s1); } .flow .ends span { position: absolute; white-space: nowrap; }
+.legend { display: flex; flex-wrap: wrap; gap: var(--s4); font-size: var(--fs-sm); color: var(--muted); } .legend span { display: inline-flex; align-items: center; gap: var(--s2); }
+.legend i { width: 10px; height: 10px; border-radius: 3px; background: var(--series-1); } .legend i.you { background: var(--series-2); }
+details.pattern:target > summary, details.pattern.lit > summary { background: var(--accent-soft); border-radius: var(--r-sm); }
+details.pattern .know { font-size: var(--fs-md); margin: var(--s2) 0 var(--s3); }
+.story-list > details { border-top: 1px solid var(--border); } .story-list > details:last-child { border-bottom: 1px solid var(--border); }
 
 /* timeline */
 .timeline { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
@@ -191,6 +211,7 @@ button.fold { display: none; }
 @media print { .sum { display: none; } }
 /* on paper: a short report. Your review comes right after the summary; buttons, search links and tool logs stay on screen */
 @media print {
+  details.pattern > summary { break-after: avoid; }
   .layout { display: block; } .main { display: block; } .layout > *, .main > * { margin-bottom: var(--s6); }
   .layout { display: flex; flex-direction: column; align-items: stretch; } .layout > * { width: 100%; } aside { order: -1; display: block; position: static; max-height: none; overflow: visible; } aside > * { margin-bottom: var(--s6); }
   .kpis, .howto, .search-row, .pill-links, .photo select, #notes, #reset, #erase, #saved, .check .auto a, .check input, .linked .btn, .divider, .two > .unused { display: none !important; }
@@ -960,6 +981,77 @@ const DATA = /*__CATFISH_DATA__*/null;
     root.append(head, bars, axis, el("p", { class: "hint xs", style: "margin:6px 0 0", text: "Times assume the chat was exported on a device set to " + hours.my_zone + " time." + (hours.inferred_label ? " Their quiet hours suggest a clock around " + hours.inferred_label + ", give or take 2 hours." : "") }), table);
     return root;
   }
+  // How the chat went. Both sides per day (or hour, week, month), and a numbered mark wherever one of the findings began.
+  const UNIT = { ten: "10 minutes", hour: "hour", day: "day", week: "week", month: "month", year: "year" };
+  function barName(at, unit) {
+    const p = parseStamp(at);
+    return unit === "ten" || unit === "hour" ? fmtDay(at) + ", " + p.h + ":" + p.mi : unit === "day" ? fmtDay(at) : unit === "week" ? "Week from " + fmtDay(at) : unit === "month" ? MONTHS[p.mo - 1] + " " + p.y : String(p.y);
+  }
+  function flowChart(pace, marks, openMark) {
+    const bars = pace.bars, n = bars.length, most = [1, 2].map((k) => Math.max(...bars.map((b) => b[k])));
+    const px = 120 / Math.max(1, most[0] + most[1]), up = Math.max(8, Math.round(most[0] * px)), down = Math.max(8, Math.round(most[1] * px));
+    const you = Object.keys(chat.senders || {}).length > 2 ? "The others" : "You";
+    const inBar = bars.map(() => []);
+    for (const m of marks) if (m.at) { let i = 0; while (i + 1 < n && bars[i + 1][0] <= m.at) i++; m.bar = i; inBar[i].push(m); }
+    const pins = el("div", { class: "pins" }), cols = el("div", { class: "both", role: "group", "aria-label": "Bar chart: messages per " + UNIT[pace.unit] + ", theirs above the line and yours below", style: "grid-template-columns:repeat(" + n + ",minmax(0,1fr));gap:" + (n > 40 ? 1 : 2) + "px" });
+    bars.forEach((b, i) => {
+      const label = barName(b[0], pace.unit) + ": " + plural(b[1], "message") + " from them, " + fmtNum(b[2]) + (you === "You" ? " from you" : " from the others") + (inBar[i].length ? ". " + inBar[i].map((m) => m.no + " " + m.label).join(". ") : "");
+      cols.append(el("div", { class: "col", role: "img", "aria-label": label, "data-tip": label },
+        el("div", { class: "up", style: "height:" + up + "px" }, b[1] ? el("i", { style: "height:" + Math.max(2, b[1] * px) + "px" }) : null),
+        el("div", { class: "down", style: "height:" + (down + 2) + "px" }, b[2] ? el("i", { style: "height:" + Math.max(2, b[2] * px) + "px" }) : null)));
+    });
+    cols.append(el("span", { class: "base", "aria-hidden": "true", style: "top:" + up + "px" }));
+    const place = (i) => (i + .5) / n * 100, dated = marks.filter((m) => m.at).sort((a, b) => a.no - b.no);
+    // Marks that would touch go one row higher
+    function lay(width) {
+      const rows = [], room = 23 / Math.max(width, 260) * 100;
+      for (const m of dated) {
+        let r = rows.findIndex((last) => place(m.bar) - last >= room);
+        if (r < 0) r = rows.push(-1e9) - 1;
+        rows[r] = place(m.bar); m.row = r;
+      }
+      const high = rows.length * 23 + 4, edge = 11 / Math.max(width, 260) * 100;
+      pins.style.height = high + "px"; pins.textContent = "";
+      const tallest = {};
+      for (const m of dated) tallest[m.bar] = Math.max(tallest[m.bar] ?? 0, m.row);
+      for (const [i, r] of Object.entries(tallest)) pins.append(el("span", { class: "stem", "aria-hidden": "true", style: "left:" + place(+i) + "%;top:" + (high - r * 23 - 14) + "px;height:" + (r * 23 + 14 + up - bars[i][1] * px) + "px" }));
+      for (const m of dated) pins.append(el("button", { type: "button", class: "pin " + m.level, style: "left:clamp(" + edge + "%," + place(m.bar) + "%," + (100 - edge) + "%);top:" + (high - m.row * 23 - 23) + "px", "aria-label": m.no + ": " + m.label, "data-tip": m.no + ". " + m.label, onclick: () => openMark(m), text: String(m.no) }));
+    }
+    lay(340);
+    if (window.ResizeObserver) { let was = 0; new ResizeObserver((e) => { const w = Math.round(e[0].contentRect.width); if (w && w !== was) { was = w; lay(w); } }).observe(cols); }
+    const ends = el("div", { class: "ends", "aria-hidden": "true" }), short = (at) => { const p = parseStamp(at); return pace.unit === "ten" || pace.unit === "hour" ? p.h + ":" + p.mi : pace.unit === "year" ? String(p.y) : pace.unit === "month" ? MONTHS[p.mo - 1] + " " + p.y : p.d + " " + MONTHS[p.mo - 1]; };
+    const steps = n < 3 ? [0, n - 1] : [0, Math.round((n - 1) / 2), n - 1];
+    steps.forEach((i, k) => ends.append(el("span", { style: k === 0 ? "left:0" : k === steps.length - 1 ? "right:0" : "left:" + place(i) + "%;transform:translateX(-50%)", text: short(bars[i][0]) })));
+    return el("div", { class: "viz" },
+      el("div", { class: "viz-head" }, el("div", { class: "viz-title", text: "Messages per " + UNIT[pace.unit] }), el("div", { class: "legend" }, el("span", null, el("i"), "Them, up to " + fmtNum(most[0])), el("span", null, el("i", { class: "you" }), you + ", up to " + fmtNum(most[1])))),
+      el("div", { class: "flow" }, pins, cols, ends),
+      el("details", { class: "more no-print", style: "margin-top:8px" }, el("summary", { text: "Show as a table" }), el("div", { class: "table-wrap", style: "margin-top:8px" }, el("table", { "aria-label": "Messages per " + UNIT[pace.unit] },
+        el("thead", null, el("tr", null, [{ ten: "From", hour: "From", day: "Day", week: "Week", month: "Month", year: "Year" }[pace.unit], "Them", you, "What began"].map((h) => el("th", { scope: "col", text: h })))),
+        el("tbody", null, bars.map((b, i) => b[1] || b[2] ? el("tr", null, el("td", { text: barName(b[0], pace.unit) }), el("td", { text: fmtNum(b[1]) }), el("td", { text: fmtNum(b[2]) }), el("td", { text: inBar[i].map((m) => m.no + ". " + m.label).join("; ") })) : null))))));
+  }
+  const tagOf = (p) => p.trick ? "trick " + p.trick : p.key === "lovebomb" ? "love" : p.key;
+  // Everything in the chat that has a place, first to last: {level, label, n, at, first_day, count, examples, know}
+  function chatStory() {
+    const own = new Set(chat.patterns.map(tagOf)), told = (s) => own.has(s.tag) && (s.tag !== "story" || / read(s)? like /.test(s.text)), first = (p) => p.n || Math.min(...p.examples.map((x) => x.n));
+    const all = chat.patterns.map((p) => ({ ...p, n: first(p), at: p.at || (p.examples.find((x) => x.n === first(p)) || {}).at, know: p.know ?? (chat.signals.find((s) => s.tag === tagOf(p)) || {}).text }))
+      .concat(chat.signals.filter((s) => s.n && s.short && s.level !== "info").map((s) => ({ level: s.level, label: s.short, n: s.n, at: s.at, examples: [], count: 0, know: s.text, url: s.url, link: s.label })));
+    all.sort((a, b) => a.n - b.n || RANK[b.level] - RANK[a.level]);
+    // Feelings, a job, moving to another app: ordinary by themselves, so they only get a number next to something that isn't
+    const heavy = all.some((x) => x.level === "bad") || all.filter((x) => x.level === "warn").length >= 3;
+    const counts = (x) => x.level !== "info" || heavy && !/only mentioned|without asking/.test(x.label);
+    const story = all.filter(counts);
+    story.forEach((x, i) => { x.no = i + 1; });
+    return { story, small: all.filter((x) => !counts(x)), rest: chat.signals.filter((s) => s.tag !== "reader" && !told(s) && !(s.n && s.short && s.level !== "info")) };
+  }
+  const RANKED = { bad: "Serious", warn: "Caution", info: "Little by itself" };
+  function storyRow(x) {
+    const day = x.at && chat.first ? Math.round((Date.parse(x.at.slice(0, 10)) - Date.parse(chat.first.slice(0, 10))) / 864e5) + 1 : null;
+    return x.row = el("details", { class: "pattern", open: x.level === "bad" && Boolean(x.no) },
+      el("summary", null, x.no ? el("span", { class: "no " + x.level, text: String(x.no) }) : null, el("span", null, x.label, el("span", { class: "sr", text: " (" + RANKED[x.level] + ")" })),
+        el("span", { class: "n", text: (x.count > 1 ? x.count + " messages, from " : "") + (!day ? "message " + fmtNum(x.n) : chat.days === 1 ? x.at.slice(11, 16) : "day " + day) })),
+      x.examples.map((q) => el("blockquote", null, el("span", { class: "when", text: (q.at ? fmtDateTime(q.at) + " · " : "") + "message " + fmtNum(q.n) + " of " + fmtNum(chat.count) }), q.text)),
+      x.know ? el("p", { class: "know" }, x.know, x.url ? [" ", extLink(x.url, x.link || "Open")] : null) : null);
+  }
   function renderChat() {
     if (!D.chat) return;
     $("chat-card").hidden = false;
@@ -975,9 +1067,15 @@ const DATA = /*__CATFISH_DATA__*/null;
     $("chat-hint").textContent = "Analysing messages from \"" + chat.them + "\" (" + chat.them_how + ")";
     box.append(el("div", { class: "stats" },
       el("span", null, el("b", { text: fmtNum(chat.count) }), " messages"), el("span", null, el("b", { text: fmtNum(chat.their_count) }), " from them"),
-      chat.first ? [el("span", null, el("b", { text: fmtNum(chat.days) }), chat.days === 1 ? " day" : " days"), el("span", { text: fmtDay(chat.first) + " to " + fmtDay(chat.last) })] : null));
-    const flagged = chat.signals.filter((x) => x.tag !== "reader");   // that one has its own box
-    if (flagged.length) box.append(signalList(flagged, "margin-bottom:16px"));
+      chat.first ? [el("span", null, el("b", { text: fmtNum(chat.days) }), chat.days === 1 ? " day" : " days"), el("span", { text: fmtDay(chat.first) + (chat.days > 1 ? " to " + fmtDay(chat.last) : "") })] : null));
+    const { story, small, rest } = chatStory();
+    if (story.length || chat.pace) {
+      if (story.length) box.append(el("div", { class: "sub-title", text: "How this chat went" }));
+      if (chat.pace) box.append(flowChart(chat.pace, story, (m) => { m.row.open = true; document.querySelectorAll("details.lit").forEach((d) => d.classList.remove("lit")); m.row.classList.add("lit"); m.row.scrollIntoView({ block: "center" }); m.row.querySelector("summary").focus({ preventScroll: true }); }));
+      if (story.length) box.append(
+        el("p", { class: "hint", style: "margin:12px 0 8px" }, "In the order it happened. ", ["bad", "warn", "info"].filter((l) => story.some((x) => x.level === l)).map((l) => [badge(l, RANKED[l]), " "]), "These come from word lists, so read each quote: an innocent message can match."),
+        el("div", { class: "story-list" }, story.map(storyRow)));
+    }
     if (chat.reader) {
       box.append(el("div", { class: "sub-title", text: "Read by the language model on this PC" }));
       const r = chat.reader, says = { scam: r.sure ? ["warn", "Takes it for a scam"] : ["info", "Leans towards a scam, but isn't sure"], unclear: ["info", "Can't tell"], ordinary: ["info", "Sees nothing odd"] }[r.verdict];
@@ -989,6 +1087,7 @@ const DATA = /*__CATFISH_DATA__*/null;
         r.quote ? el("blockquote", null, el("span", { class: "when", text: "message " + fmtNum(r.line) + " of " + fmtNum(chat.count) }), r.quote) : null,
         el("p", { class: "hint", style: "margin-top:8px", text: (r.read < chat.count ? "It read " + fmtNum(r.read) + " of " + fmtNum(chat.count) + " messages, from the start and the end. " : "") + (r.verdict === "scam" ? (r.sure ? "On practice chats it said this about 92 of 111 scams, but also about 14 of 96 honest chats that were about money or papers. So read the message above yourself." : "It says this easily when honest people talk about money, so it doesn't count as a warning. Read the message above yourself.") : "That doesn't clear them. It misses some scams, and so do the word lists.") })));
     }
+    if (rest.length) box.append(el("div", { class: "sub-title", text: story.length ? "More about this chat" : "About this chat" }), signalList(rest, "margin-bottom:16px"));
     if (chat.hours && chat.their_count) box.append(hourChart(chat.hours));
 
     if (chat.review) {
@@ -1005,15 +1104,8 @@ const DATA = /*__CATFISH_DATA__*/null;
           list("Things that don't add up", r.inconsistencies), list("In their favour", r.in_their_favour), list("What to do next", r.next_steps)));
       }
     }
-    if (chat.patterns.length) {
-      box.append(el("div", { class: "sub-title", text: "Keyword matches in their messages" }),
-        el("p", { class: "hint", style: "margin:0 0 8px", text: "These are word matches, so read each quote: an innocent message can match." }));
-      for (const p of chat.patterns) {
-        box.append(el("details", { class: "pattern", open: p.level === "bad" },
-          el("summary", null, badge(p.level, p.count + "×"), p.label, el("span", { class: "n", text: p.first_day ? "first on day " + p.first_day : "" })),
-          p.examples.map((x) => el("blockquote", null, el("span", { class: "when", text: (x.at ? fmtDateTime(x.at) + " · " : "") + "message " + fmtNum(x.n) + " of " + fmtNum(chat.count) }), x.text))));
-      }
-    } else box.append(el("p", { class: "hint", text: chat.language && !chat.language.read ? "Their messages weren't searched for scam phrases: they write in " + chat.language.name + ", which the word lists don't know. The review with --llm can read it." : "No scam keywords in their messages. That alone doesn't clear them." }));
+    if (small.length) box.append(el("details", { class: "more", style: "margin-top:12px" }, el("summary", { text: "Words that scammers use too, but that mean little here (" + small.length + ")" }), el("div", { class: "story-list" }, small.map(storyRow))));
+    if (!chat.patterns.length) box.append(el("p", { class: "hint", text: chat.language && !chat.language.read ? "Their messages weren't searched for scam phrases: they write in " + chat.language.name + ", which the word lists don't know. The review with --llm can read it." : "No scam keywords in their messages. That alone doesn't clear them." }));
     const found = chat.found || {};
     // Adds it to this case if there's room, otherwise to a new case so nothing already entered is replaced.
     const checkBtn = (kind, value) => {

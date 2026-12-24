@@ -61,6 +61,7 @@ contact the person. Use it on profiles that are talking to you, not to track peo
 | Fake firms | Their numbers, email addresses and employer, also the ones in the chat and in documents, against 1,756 fake or unregistered firms on the SEC's warning list, and email addresses against 420 on the French regulator's | Free |
 | If they threaten you | When a message reads like blackmail, the top of the page says what helps: not paying, how to keep pictures off the big platforms for free, and where to report it in the US and the UK | Free, offline |
 | Chats in other languages | Spanish, Portuguese, French, German, Italian and Dutch: money, codes, threats, promises of a fortune, investments, moving to WhatsApp, no video, secrecy, and names, ages and places they give. For twenty other languages the page says that only the English phrases were looked for | Free, offline |
+| How the chat went | One picture with the messages per day from both sides and a numbered mark wherever something began: moving to another app, no video, a second age, the first request for money. Below it the same list in order, with the quotes and what to do | Free, offline |
 | Well-known tricks by name | "New number, and soon a bill to pay", "the safe account", "a bank card to give a parcel to", "vouchers for the boss" and 40 more, in seven languages, each with what to do now. Some take one sentence, others two to four parts over several days | Free, offline |
 | A second reader | A small language model on your own PC reads the whole chat and says who they claim to be, what they want, and whether it takes it for a scam. Nothing leaves the PC | Free, offline, opt-in (2.5 GB) |
 | If you already paid | What to do in the first hours, at the top of the page. It opens by itself when you wrote that you sent money | Free, offline |
@@ -82,6 +83,8 @@ This builds three made-up cases and opens one, so you can see what you get. It n
 no internet, and it stays separate from your own cases.
 
 ## Install (WSL)
+
+Already have it? `./catfish-check.sh update` gets the newest version, when this folder came with `git clone`. Your cases are elsewhere and stay as they are.
 
 In an Ubuntu WSL terminal, from this folder:
 
@@ -111,13 +114,18 @@ The word rules only find wordings that somebody thought of. A language model rea
 It needs [Ollama](https://ollama.com), which is free, 4 GB of free memory and 2.5 GB of disk:
 
 ```bash
-curl -fsSL https://ollama.com/install.sh | sh
-ollama pull hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M
+./catfish-check.sh reader
 ```
+
+This looks for Ollama, installs and starts it if needed, fetches the model and lets it read two invented chats, so you see that it works. It asks before each download. Running it again repairs what is missing.
+
+By hand it is `sudo apt install zstd`, `curl -fsSL https://ollama.com/install.sh | sh` and `ollama pull hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M`.
 
 From then on every run with a chat asks it by itself, and `doctor` shows whether it is there. On four processor cores without a graphics card it took 10 to 30 seconds for a short chat and about a minute for a long one. An older PC needs longer. `--quick` leaves it out.
 Of a very long chat it reads the start and the end. The page warns, as a caution and never more, only when the model is very sure. Otherwise its opinion is there to read but doesn't count.
-If Ollama runs on Windows or another PC at home, set `CATFISH_READER_URL`, for example `http://192.168.1.20:11434`. Addresses on the internet are refused.
+If Ollama already runs on Windows, it only listens to Windows at first. Set `OLLAMA_HOST` to `0.0.0.0` in the Windows environment variables, restart Ollama, and it is found from WSL by itself. The firewall may ask, and other devices at home can then use it too, so a second Ollama inside WSL is the simpler way.
+For Ollama on another PC at home, set `CATFISH_READER_URL`, for example `http://192.168.1.20:11434`. Addresses on the internet are refused.
+Ollama itself asks ollama.com for its lists of models when it starts. Nothing about a chat is in that, and `OLLAMA_NO_CLOUD=1` turns it off, which is how `reader` starts it.
 
 ### Image and web search (optional)
 
@@ -456,7 +464,7 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 python3 -m unittest discover -s tests
 ```
 
-628 tests cover the offline logic directly, every online service through canned responses in
+647 tests cover the offline logic directly, every online service through canned responses in
 `tests/mock_services.py`, how accounts are joined, and regression cases for false positives (innocent chat messages,
 accented names, foreign phone numbers, common job titles). `tests/test_whole.py` runs the whole program on a made-up scammer
 with 44 planted clues, which all have to reach the page, and on six honest people, who have to come out clean. They don't prove the live services still answer in that format.

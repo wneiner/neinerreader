@@ -67,6 +67,9 @@ def _blocks():
     return {code: {name: re.compile(rf"(?<!\w)(?:{rx})(?!\w)", re.S) for name, rx in here.items()} for code, here in out.items()}
 
 
+OWN_JOB = re.compile(r"\b(?:my|our|mein\w*|unser\w*|mis?|nuestr[oa]s?|meus?|minhas?|noss[oa]s?|mon|ma|mes|notre|nos|mi[oae]i?|miei|nostr[oaie]|mijn|ons|onze) (?:\w+ )?$")
+
+
 def parts(text, codes, theirs=True):
     """{block: match} for one message."""
     plain, out = tongues.bare(text.replace("\u2019", "'"))[:3000], {}
@@ -74,7 +77,11 @@ def parts(text, codes, theirs=True):
         return {}
     for code in codes:
         for name, rx in _blocks().get(code, {}).items():
-            if name not in out and (theirs or name in READER_TOO) and (hit := rx.search(plain)):
+            if name in out or not (theirs or name in READER_TOO) or not (hit := rx.search(plain)):
+                continue
+            if name in ("job", "job costs"):   # "I just finished my shift" and "they hold my equipment" offer nobody a job
+                hit = next((h for h in rx.finditer(plain) if not OWN_JOB.search(plain[:h.start()])), None)
+            if hit:
                 out[name] = hit
     if {"digits", "pin"} & set(out) and tongues.YOURS_ALONE.search(plain):
         out = {name: hit for name, hit in out.items() if name not in ("digits", "pin", "card in")}

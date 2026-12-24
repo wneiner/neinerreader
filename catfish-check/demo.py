@@ -191,6 +191,8 @@ def build_sam(home):
     return d
 
 
+READER = {"verdict": "scam", "sure": True, "certainty": 21.0, "says": "A petroleum engineer on an oil rig", "wants": "$2,000 in gift cards, and later the code from a text message.", "line": 70,
+          "quote": "My bank account is frozen while I am offshore. I need you to send $2,000 by gift cards today, I will pay you back double when I land", "model": "example text, written for this demo", "read": 131}
 REVIEW = {
     "risk_level": "very_high", "model": "example text, written for this demo",
     "summary": "This conversation follows a romance-scam script closely. Mark declared love on the second day, has a reason why he can never appear on "
@@ -270,7 +272,7 @@ def main():
         path = os.path.join(folders[0], "results", "chat.json")
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
-        put_json(path, dict(data, review=REVIEW))
+        put_json(path, dict(data, review=REVIEW, reader=READER))
         sys.argv = ["", "--all", home]
         dashboard.main()
     finally:

@@ -261,7 +261,7 @@ def parcels(theirs):
             if any(number in s["text"] for s in out):
                 continue
             out.append({"level": "info", "text": f"They sent the parcel number {number} ({when(m, i)}). It has the form that {who} uses. Look it up on the carrier's own site, not through a link they send"} if fits else
-                       {"level": "warn", "tag": "story", "text": f"The parcel number {number} ({when(m, i)}) looks like one of {who}, but it can't be real: the last digit doesn't fit the others. Made-up parcels are used to ask for customs or delivery fees. A typing mistake does the same"})
+                       {"level": "warn", "tag": "story", "n": i + 1, "short": "Sends a parcel number that can't be real", "text": f"The parcel number {number} ({when(m, i)}) looks like one of {who}, but it can't be real: the last digit doesn't fit the others. Made-up parcels are used to ask for customs or delivery fees. A typing mistake does the same"})
     return out[:4]
 
 
@@ -320,7 +320,7 @@ CLOCK_HERE = re.compile(r"\b(?:it'?s|it is|its)\s+(?:already |now |just |almost 
 
 
 def clock_statements(theirs, their_tz, my_tz):
-    """[(hours from UTC, the same where they say they live, their words, day, time there)] for every "it's 10 pm here"."""
+    """[(hours from UTC, the same where they say they live, their words, day, time there, number of the message)] for every "it's 10 pm here"."""
     seen = []
     for i, m in theirs:
         hit = CLOCK_HERE.search(m["text"]) if m["at"] and len(m["text"]) < 400 else None
@@ -338,7 +338,7 @@ def clock_statements(theirs, their_tz, my_tz):
         off = (hour - utc + 12) % 24 - 12
         off = round(off * 2) / 2 if (hit.group(2) or hit.group(5)) else round(off + 0.2)   # "it's 6 pm" is mostly said a little after six
         claimed = here.astimezone(their_tz).utcoffset().total_seconds() / 3600 if their_tz else None
-        seen.append((off, claimed, quote(m["text"], hit, 20), when(m, i), here.astimezone(their_tz) if their_tz else None))
+        seen.append((off, claimed, quote(m["text"], hit, 20), when(m, i), here.astimezone(their_tz) if their_tz else None, i + 1))
     return seen
 
 
@@ -348,7 +348,7 @@ def clock_here(theirs, their_tz, my_tz):
     if not seen:
         return []
     apart = [s for s in seen if s[1] is not None and abs((s[0] - s[1] + 12) % 24 - 12) >= 2]
-    off, claimed, text, day, there = (apart or seen)[0]
+    off, claimed, text, day, there, place = (apart or seen)[0]
     zone = f"UTC{'+' if off >= 0 else '−'}{abs(off):g}"
     if claimed is None:
         return [{"level": "info", "text": f"They wrote \"{text}\" ({day}). That puts them in a time zone around {zone}"}]
@@ -356,7 +356,7 @@ def clock_here(theirs, their_tz, my_tz):
         return [{"level": "info", "text": f"They wrote \"{text}\" ({day}), which fits the time where they say they live"}]
     if len(apart) * 2 <= len(seen) and len(seen) > 2:
         return [{"level": "info", "text": f"{len(seen) - len(apart)} of the {len(seen)} times they said what time it was, it fits where they say they live. On {day} they wrote \"{text}\", which fits a place around {zone}. A trip explains that"}]
-    return [{"level": "bad" if len(apart) >= 2 else "warn", "tag": "hours", "text": f"They wrote \"{text}\" ({day}), when it was {there:%H:%M} where they say they live. That fits a place around {zone}" + (f". It happened {len(apart)} times" if len(apart) > 1 else ". A trip, a joke or a typing mistake explains one of these")}]
+    return [{"level": "bad" if len(apart) >= 2 else "warn", "tag": "hours", "n": place, "short": f"Writes \"{text}\" when it's {there:%H:%M} where they say they live", "text": f"They wrote \"{text}\" ({day}), when it was {there:%H:%M} where they say they live. That fits a place around {zone}" + (f". It happened {len(apart)} times" if len(apart) > 1 else ". A trip, a joke or a typing mistake explains one of these")}]
 
 
 # ---- money of another country
@@ -692,12 +692,12 @@ def scripts(theirs):
     for i, m in theirs:
         found = scamlist.script(quote_words(m["text"][:6000]))
         if found:
-            hits.append((found[1], " ".join(m["text"].split())[:140], when(m, i), found[2]))
+            hits.append((found[1], " ".join(m["text"].split())[:140], when(m, i), found[2], i + 1))
     if not hits:
         return []
-    length, text, day, post = max(hits, key=lambda h: h[0])
+    length, text, day, post, place = max(hits, key=lambda h: h[0])
     many = f"{len(hits)} of their messages go" if len(hits) > 1 else "A message of theirs goes"
-    return [{"level": "bad" if len(hits) > 1 or length >= 16 else "warn", "tag": "script", "url": post["url"], "label": "Read the post",
+    return [{"level": "bad" if len(hits) > 1 or length >= 16 else "warn", "tag": "script", "url": post["url"], "label": "Read the post", "n": place, "short": "Sends a letter that a scammer used before",
              "text": f"{many} word for word like a letter that a scammer sent to somebody else, for at least {length} words in a row: \"{text}\" ({day}). {'That letter was already going round before 2008' if post['url'] == scamlist.CLAIR else 'That letter is in a post of ' + post['day'] + ' on Scamhaters United'}. People don't write the same long sentence by chance"}]
 
 
@@ -777,15 +777,16 @@ def read_chat(messages, them, case, their_tz, my_tz, stamp):
     # Another person's name. Yours comes from the chat itself, so without it nothing is said.
     first = fold(re.split(r"[\s_]+", mine.strip())[0]) if mine else ""
     if first in names()["first"]:
-        called = Counter()
-        for _, m in theirs:
+        called, place = Counter(), 0
+        for i, m in theirs:
             for n in VOCATIVE.findall(m["text"]):
                 n = fold(n)
                 if n in names()["first"] and n not in NOT_NAMES and n[:3] != first[:3] and n not in fold(mine) and n not in fold(case.get("name")) and n not in fold(them):
                     called[n] += 1
+                    place = place or i + 1
         if called and sum(called.values()) <= 5:   # more than that is a nickname
             who = " and ".join(f"\"{n.title()}\"" for n, _ in called.most_common(2))
-            signals.append({"level": "warn", "tag": "script", "text": f"They called you {who}, which isn't your name in this chat ({mine}). People who write to many others at once mix them up. Ignore this if it's a nickname"})
+            signals.append({"level": "warn", "tag": "script", "n": place, "short": f"Calls you {who}", "text": f"They called you {who}, which isn't your name in this chat ({mine}). People who write to many others at once mix them up. Ignore this if it's a nickname"})
 
     # Long messages that came faster than anyone types. Only exports that keep the seconds can show this.
     if messages[0]["at"] and sum(1 for m in messages if m["at"].second) > len(messages) * 0.3:
@@ -821,16 +822,17 @@ def read_chat(messages, them, case, their_tz, my_tz, stamp):
         year = m["at"].year if m["at"] else None
         for n in ages(m["text"]):
             if 18 <= n <= 90:
-                given.setdefault(n, when(m, i))
+                given.setdefault(n, (when(m, i), i + 1))
         for hit in BORN.finditer(m["text"]):
             if year:
-                given.setdefault(year - int(hit.group(1)), when(m, i))
+                given.setdefault(year - int(hit.group(1)), (when(m, i), i + 1))
     if spread(given) >= 2 + (messages[-1]["at"].year - messages[0]["at"].year if messages[0]["at"] else 0):
-        signals.append({"level": "warn", "tag": "story", "text": f"They gave different ages: {', '.join(f'{a} ({day})' for a, day in sorted(given.items()))}. Check the quotes below"})
+        place, now = max((n, a) for a, (_, n) in given.items())
+        signals.append({"level": "warn", "tag": "story", "n": place, "short": f"Says they are {now}, and gave another age before", "text": f"They gave different ages: {', '.join(f'{a} ({day})' for a, (day, _) in sorted(given.items()))}. Check the quotes below"})
     for one, rx1, other, rx2 in OPPOSITES:
-        a, b = (next(((quote(m["text"], hit, 30), when(m, i)) for i, m in theirs if (hit := re.search(rx, m["text"], re.I)) and not re.search(r"\b(?:said|says|told me|asked)\b[^.!?]{0,20}$", m["text"][:hit.start()], re.I)), None) for rx in (rx1, rx2))
+        a, b = (next(((quote(m["text"], hit, 30), when(m, i), i + 1) for i, m in theirs if (hit := re.search(rx, m["text"], re.I)) and not re.search(r"\b(?:said|says|told me|asked)\b[^.!?]{0,20}$", m["text"][:hit.start()], re.I)), None) for rx in (rx1, rx2))
         if a and b:
-            signals.append({"level": "warn", "tag": "story", "text": f"Two things they wrote don't go together: {one} (\"{a[0]}\", {a[1]}) and {other} (\"{b[0]}\", {b[1]}). Both can be true, for example in a second marriage or after a joke, so ask"})
+            signals.append({"level": "warn", "tag": "story", "n": max(a[2], b[2]), "short": f"First {other if a[2] > b[2] else one}, now {one if a[2] > b[2] else other}", "text": f"Two things they wrote don't go together: {one} (\"{a[0]}\", {a[1]}) and {other} (\"{b[0]}\", {b[1]}). Both can be true, for example in a second marriage or after a joke, so ask"})
     return signals, told, weather
 
 

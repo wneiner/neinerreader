@@ -142,7 +142,7 @@ class WithOllama(unittest.TestCase):
 
     def test_the_model_is_missing(self):
         self.fake(models=[{"name": "something-else:latest"}])
-        self.assertIn("ollama pull " + reader.MODEL, reader.read(rows(), "Sam")["error"])
+        self.assertIn("catfish-check.sh reader", reader.read(rows(), "Sam")["error"])
         self.assertEqual(Fake.seen, [])
 
     def test_whole_chat_check(self):
