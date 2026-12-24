@@ -300,6 +300,7 @@ storage between local files. Firefox may not, so scores can show "Not scored" th
   stretch of 16 messages for some 90 small signs, in what they wrote and in what you wrote ("the agent says it is 450 and he wants bitcoin", "my son thinks this is a scam"), and adds up what each of them weighs. A story that is complete within a few
   messages counts extra. Meeting each other, sharing a cost and being paid take weight off, and a chat of thousands of messages needs more than a short one. The page names the signs and quotes the messages.
   The weights are in `signs.py`, where you can read them. They were worked out once, from chats written for it and ordinary conversations. Countries, faith and names are not among the signs, and a test makes sure of that.
+  Spanish, Portuguese, French, German, Italian and Dutch have their own words for the same signs, in `abroad.txt`. A message in one of those languages is read with its own list, short forms and missing accents included ("vc", "nao", "ueberweis").
 - **Whole chats it had never seen.** AI writers that were not shown the program wrote 280 chats in seven languages for it. Half of them stayed closed until the program was finished, and were opened once:
 
   | Out of | Version before | Now |
@@ -311,7 +312,20 @@ storage between local files. Firefox may not, so scores can show "Not scored" th
   | 13 honest chats, a friend asks for money: any warning | 9 | 9 |
 
   40 of the 75 follow real reports to the Better Business Bureau, and it warned of 31 of those. The signs were made with such reports at hand. Of the 35 that were made up freely it warned of 20. So expect it to miss one scam in three, or more, and take a clean page for what it is.
+- **The same in six other languages.** Another 168 chats were written the same way, 28 in each of Spanish, Portuguese, French, German, Italian and Dutch. They are in `training/six`. Again half stayed closed until the end and was scored once:
+
+  | Out of | Version before | Now |
+  |---|---|---|
+  | 42 scam chats: any warning | 10 | 28 |
+  | 42 scam chats: a serious one | 5 | 17 |
+  | 36 honest chats, nobody asks for money: any warning | 0 | 2 |
+  | 36 honest chats, nobody asks for money: a serious one | 0 | 0 |
+  | 6 honest chats, a friend asks for money: any warning | 0 | 4 |
+
+  By language it warned of 6 of 7 in Portuguese and Dutch, 5 of 7 in Spanish, French and Italian, and only 1 of 7 in German. After that the German ones were read, and rules were added for the tricks in them: an "officer" who fetches the valuables, a "cancellation" to approve
+  in the app, a card that is needed "to receive money", a loan that costs money first, what to tell the bank. That brings German to 5 of 7, but on chats it has now seen. How well it does on new German ones hasn't been measured.
 - **Ordinary conversations.** In 19,007 that the weights were not made from (small talk, customer service, text messages, office emails) the signs together gave 12 cautions and 2 serious warnings.
+  In 7,000 in the six other languages (small talk and film scenes) the whole chat page gave 11 cautions and 2 serious warnings. Before those languages had their own words it was 8 and 2.
   A random stream of 5,000 text messages by other people got one in 1 of 8 tries. In the version before it was all 8, so long chats with people you know should be much quieter now. A scam between 2,000 ordinary messages is still found nearly as often as one by itself.
 - **Wording.** Rules only find what somebody thought of. So `wording.gz` holds words and pairs of words with weights, worked out once from thousands of letters that scammers really sent and
   several hundred thousand ordinary messages and office emails. It isn't sent anywhere and doesn't change. Names, countries, peoples, faith, family, illness and mistakes in English are not in it: a test swaps the names in a message and wants the same result.
@@ -409,7 +423,7 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 python3 -m unittest discover -s tests
 ```
 
-562 tests cover the offline logic directly, every online service through canned responses in
+586 tests cover the offline logic directly, every online service through canned responses in
 `tests/mock_services.py`, how accounts are joined, and regression cases for false positives (innocent chat messages,
 accented names, foreign phone numbers, common job titles). `tests/test_whole.py` runs the whole program on a made-up scammer
 with 44 planted clues, which all have to reach the page, and on six honest people, who have to come out clean. They don't prove the live services still answer in that format.
@@ -513,7 +527,7 @@ page before deleting.
 The biggest first:
 
 1. One in three of the scam chats it had never seen got no warning, see "Whole chats" above, and those were written for the test. Nobody has measured it on real ones from beginning to end.
-   The languages besides English are the weak spot: of the chats it learned from it finds 56 of 63 in English and 5 of 12 in the others.
+   In Spanish, Portuguese, French, German, Italian and Dutch it is about the same, on fewer chats (7 for each), with German the least certain. In any other language only times, links, numbers and accounts are read, and the page says so.
 2. The honest chats it was tried on are between friends and families. No real chats between honest couples who met online were available.
 3. The points of the checklist are estimates. They haven't been set from real cases.
 4. Photos have no free automatic reverse search. The fingerprints come from one volunteer site, and the AI detector is weak.
