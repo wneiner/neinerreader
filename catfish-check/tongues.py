@@ -261,6 +261,17 @@ def speaks_to_you(text):
     return bool(_YOURS.search(bare(text)) or re.search(r"\b(?:hospital|hopital|krankenhaus|ospedale|ziekenhuis|billete|passagem|billet|flug\w*|ticket|biglietto|vlucht|vlieg\w*|visa\w*|visum|visto|aduana|alfandega|douane|zoll|dogana|por favor|s'il (?:te|vous) plait|bitte|per favore|alsjeblieft|amor|cheri\w*|schatz|amore|schat|lieb\w*)\b", bare(text)))
 
 
+# "You type the code in yourself, we don't need it": the opposite of asking for it.
+YOURS_ALONE = re.compile(
+    r"\b(?:(?:you|u) (?:won't|don't|do not|wont|dont) (?:need|have) to (?:give|send|tell|share|show) (?:me|us|anyone)|(?:i|we) (?:don't|do not|dont|won't) need (?:it|the code|your (?:password|pin|code|login))|(?:enter|type) it (?:in )?yourself|no need (?:to (?:give|send|tell) me|for (?:me|us) to have)"
+    r"|no (?:hace falta|necesitas|tienes) (?:que )?(?:me )?(?:pas|d|mand|envi|dig)\w* .{0,20}(?:clave|contrasena|codigo|pin)|(?:nosotros|yo) no (?:lo |la )?necesit\w+|lo (?:pones|introduces|ingresas|pone|introduce|ingresa) (?:tu|usted) (?:mism\w)?"
+    r"|nao (?:precisas?|e preciso|tens de) (?:de )?(?:me )?(?:pass|mand|envi|dar|dizer)\w* .{0,20}(?:senha|codigo|pin)|(?:nos|eu) nao precis\w+ (?:dele|disso|da senha|do codigo)|(?:voce mesm\w|tu mesm\w) (?:digita|coloca|poe)"
+    r"|pas besoin de (?:me |nous )?(?:donner|envoyer|dire|passer)|(?:je|on|nous) (?:n'?)?(?:en ai|en a|en avons) pas besoin|(?:tu|vous) (?:le|les) (?:rentres?|rentrez|tapes?|tapez|saisissez|mets|mettez) (?:toi|vous)-?meme"
+    r"|(?:brauchst|brauchen sie|musst|mussen sie) (?:mir |uns )?(?:das |den |die |kein\w* )?.{0,20}nicht (?:geben|schicken|sagen|nennen)|(?:ich|wir) brauch\w* (?:den|das|ihn|es|die) (?:code |passwort |pin )?nicht|(?:gibst|geben sie|tippst|tippen sie) (?:du )?(?:ihn|es|das|den code) selbst"
+    r"|(?:a (?:noi|me) non serv\w+|non (?:ci|mi) serv\w+|non (?:serve|devi|deve|c'e bisogno) (?:che )?(?:mi |ci )?(?:dar|mandar|dir|dia|dai|mand)\w*)|(?:lo|li|la) (?:inserisc\w+|digit\w+|mett\w+) (?:lei|tu)"
+    r"|(?:hoef|hoeft) (?:je|jij|u)? ?(?:me |mij |ons )?(?:niet|geen).{0,25}(?:geven|sturen|zeggen|door te)|(?:ik|wij|we) (?:heb|hebben) (?:die|dat|hem|de code|je wachtwoord) niet nodig|(?:vul|voer|typ|toets) (?:je|u|jij) (?:die |hem |dat )?zelf)\b", re.S)
+
+
 def refused(kind, code, plain, hit):
     """Whether the words around it make a phrase harmless: a refusal, somebody else's business, the code of a front door."""
     before, group = _ANEW.split(plain[max(0, hit.start() - 90):hit.start()])[-1], hit.group()
@@ -275,7 +286,7 @@ def refused(kind, code, plain, hit):
             return True
     if kind == "secrecy" and (re.search(r"\b(?:je|ich|ik|io|eu|yo) (?:\w+ |n'|l')?(?:\w+ )?$", before) or _I_TELL.search(before[-20:] + group)):   # it is they who tell nobody
         return True
-    if kind == "codes" and DOOR.search(plain[max(0, hit.start() - 60):hit.end() + 40]):
+    if kind == "codes" and (DOOR.search(plain[max(0, hit.start() - 60):hit.end() + 40]) or YOURS_ALONE.search(plain[max(0, hit.start() - 90):hit.end() + 110])):
         return True
     if kind not in ("money", "codes", "remote", "identity", "mule"):
         return False

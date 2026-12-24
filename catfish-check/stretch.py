@@ -102,6 +102,15 @@ def whole(rows):
     return out, every
 
 
+REQUESTS = ASKS | {"send it", "code wanted", "deposit", "wall", "press ok"}
+
+
+def asked(part):
+    """Whether they want something that has to do with money or codes. Without that it isn't a serious warning, however many of the words are there: two people can talk about a scholarship or their taxes."""
+    said = [set(signs) if theirs else set() for _, _, theirs, signs, _ in part]
+    return any(found & REQUESTS and any(near & (ABOUT_MONEY | {"code", "login"}) for near in said[max(0, i - 2):i + 3]) for i, found in enumerate(said))
+
+
 def story(every, extra):
     """Which story it is: one that is complete, the one with the most signs first, or what it looks most like."""
     done = [kind for kind in STORIES if f"rare {kind}" in extra] or [kind for kind in STORIES if f"story {kind}" in extra]
@@ -138,6 +147,8 @@ def look(messages, them):
             for name, rx in words(m["text"], spoken):
                 if name not in seen and SIGNS[name][3] in ("both", "them" if theirs else "me") and (hit := rx.search(text)):
                     seen[name] = hit
+            if {"code", "login", "code wanted"} & set(seen) and tongues.YOURS_ALONE.search(text):   # "then you don't need to give me your password"
+                seen = {name: hit for name, hit in seen.items() if name not in ("code", "login", "code wanted", "send it", "press ok", "astray")}
             rows.append((place, m["at"], theirs, seen, len(text)))
     more = 0.6 * math.log(max(len(rows), SHORT) / SHORT)   # ten times as many messages, 1.4 points more
     found = {}   # kind: (points, the stretch)
@@ -162,6 +173,6 @@ def look(messages, them):
                 if weight >= 0.15 or name in tells and name not in TAKES_OFF:
                     seen.setdefault(said, (name in tells, weight, place, hit))
         best = sorted(sorted(seen.items(), key=lambda x: (-x[1][0], -x[1][1]))[:9], key=lambda x: (x[1][2], x[1][3].start()))
-        out.append({"kind": kind, "key": KEYS.get(kind, kind), "points": round(points, 2), "level": "bad" if points >= SERIOUS else "warn", "first": best[0][1][2],
+        out.append({"kind": kind, "key": KEYS.get(kind, kind), "points": round(points, 2), "level": "bad" if points >= SERIOUS and asked(part) else "warn", "first": best[0][1][2],
                     "signs": [(said, place, hit) for said, (_, _, place, hit) in best]})
     return out

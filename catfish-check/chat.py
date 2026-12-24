@@ -26,6 +26,7 @@ from urllib.parse import quote_plus
 
 import aliases
 import clues
+import plots
 import stretch
 import tongues
 import tricks
@@ -319,6 +320,7 @@ A_FORTUNE = re.compile(r"(?:[$€£]\s?|\b)\d{3}[,.]?\d{3}\b|\b(?:million|billio
 YOU = re.compile(r"\b(?:you|your|yours|u|ur)\b", re.I)
 
 
+GROUP_GIFT = re.compile(r"\b(?:chip(?:ped|ping)? in|put (?:me )?(?:in|down for) \W?\d+|whip-?round|collect(?:ing|ion) for|we're (?:at|up to) \W?\d+|everyone's (?:in|put)|pitch(?:ed|ing)? in|leaving (?:do|gift|present|card))\b", re.I)
 _PAY = r"\b(?:gehalt\w*|lohn\w*|nomina|salario|sueldo|ordenado|salaire|paie|stipendio|salaris\w*|loon\w*)\b"
 FOR_YOUR_PAY = re.compile(rf"\biban\b.{{0,25}}{_PAY}|{_PAY}.{{0,25}}\biban\b", re.S)
 
@@ -327,6 +329,8 @@ def weight(key, text, hit, around=""):
     near = text[max(0, hit.start() - 90):hit.end() + 70]
     foreign = tongues.language(text) not in ("en", "")
     if key == "money" and foreign and FOR_YOUR_PAY.search(tongues.bare(near)):   # your account, for the salary. Fake jobs ask that too, so a caution
+        return 1
+    if key == "money" and re.search(r"gift ?card", near, re.I) and GROUP_GIFT.search(around + near):   # colleagues who collect for somebody
         return 1
     if key == "money":
         big = HEAVY.search(near) or max([int((a or b).replace(",", "") or 0) for a, b in AMOUNT.findall(near)] + [int(n.replace(",", "")) for n in re.findall(r"(?<![\d,.])\d{1,3}(?:,\d{3})+(?!\d)|(?<![\d,.])\d{3,6}(?!\d)", hit.group())] + [0]) >= 100
@@ -920,6 +924,28 @@ def read_tricks(messages, extra, start, out, paid=False):
         out["signals"].append({"level": level, "tag": f"trick {name}", "text": f"{label}: \"{clues.quote(hits[0][1], hits[0][2], 40)}\" ({f'day {day}' if day else f'message {hits[0][0] + 1}'}). {advice}"})
 
 
+SAME_STORY = {"home nobody can see": "keys after payment", "job that costs": "job costs first", "leave to pay for": "asks for leave", "account for them": "what to tell the bank"}   # a plot that says what this trick says, and more
+
+
+def read_plots(messages, start, out):
+    """Well-known scams whose parts stand in different messages."""
+    found = plots.look(messages, out["them"], [code for code, _ in tongues.of_chat(m["text"] for m in messages)] or ["en"])
+    if len(found) > 1:   # that the money goes to somebody else is part of the other plot then
+        found = [x for x in found if x[0] != "somebody else's account"]
+    for name, level, hits in sorted(found, key=lambda x: (-LEVELS.index(x[1]), x[2][0][0])):
+        _, key, label, advice, _, _ = plots.PLOTS[name]
+        places = {i + 1 for i, _ in hits}
+        for p in [p for p in out["patterns"] if p["key"] == key and LEVELS.index(p["level"]) <= LEVELS.index(level) and (p.get("trick") == SAME_STORY.get(name, "-") or p["count"] <= len(p["examples"]) and {e["n"] for e in p["examples"]} <= places)]:
+            out["patterns"].remove(p)   # the plot says it, and more
+            out["signals"] = [s for s in out["signals"] if s.get("tag") != (f"trick {p['trick']}" if "trick" in p else key)]
+        first = messages[hits[0][0]]
+        day = (first["at"].date() - start.date()).days + 1 if start else None
+        examples = [{"at": stamp(messages[i]), "text": " ".join(messages[i]["text"].split())[:300] + ("…" if len(messages[i]["text"]) > 300 else ""), "n": i + 1} for i in sorted({i for i, _ in hits})]
+        out["patterns"].append({"key": key, "trick": name, "level": level, "label": label, "count": len(examples), "first_day": day, "examples": examples})
+        quotes = "; ".join(f'"{clues.quote(messages[i]["text"], hit, 25)}"' for i, hit in hits[:4])
+        out["signals"].append({"level": level, "tag": f"trick {name}", "text": f"{label}, told over {len(examples)} message{'s' if len(examples) > 1 else ''} from {f'day {day}' if day else f'message {hits[0][0] + 1}'} on: {quotes}. {advice}"})
+
+
 def read_stretches(messages, start, out):
     """Requests that are spread over several messages, so that no single one shows them."""
     for x in stretch.look(messages, out["them"]):
@@ -1010,6 +1036,7 @@ def read_words(theirs, messages, out):
             out["signals"].append({"level": "warn" if just_met else "info", "tag": "love", "text": f"Declarations of love by day {day} of the chat" + ("" if just_met else ". That says little if you knew each other before this chat began")})
 
     read_tricks(messages, extra, start, out)
+    read_plots(messages, start, out)
     read_stretches(messages, start, out)
     if any(p["level"] != "info" for p in out["patterns"]):   # "I sent you 40 for the pizza" is nobody's business
         read_tricks(messages, extra, start, out, paid=True)

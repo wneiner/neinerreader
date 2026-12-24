@@ -63,6 +63,11 @@ def _lists():
     return out
 
 
+def warns(plain, codes):
+    """Whether a message warns of a trick or tells what happened to somebody else."""
+    return any(name == "not" and rx.search(plain) for code in {"en", *codes} for name, rx in _lists().get(code, ()))
+
+
 def find(text, codes=(), mine=False):
     """[(name, match)] for every trick in a message, each once. codes: the languages of the chat besides English. mine: the reader wrote it."""
     plain, out = tongues.bare(text.replace("\u2019", "'")), {}
@@ -77,7 +82,7 @@ def find(text, codes=(), mine=False):
                 about = any(n == "not" and r.search(plain) for n, r in _lists()[code])
             if about:
                 break
-            if name == "read the code" and (_CODE_FOR.search(plain) or tongues.DOOR.search(plain) or code == "en" and _FRONT_DOOR.search(plain)):
+            if name == "read the code" and (tongues.YOURS_ALONE.search(plain) or _CODE_FOR.search(plain) or tongues.DOOR.search(plain) or code == "en" and _FRONT_DOOR.search(plain)):
                 continue
             out[name] = hit
     return list(out.items())

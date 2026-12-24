@@ -434,6 +434,8 @@ const DATA = /*__CATFISH_DATA__*/null;
   const reachNote = (o) => { const a = answered(o); return a.total ? fmtNum(a.answered) + " of " + fmtNum(a.total) + " site checks got an answer." : "Many sites didn't answer."; };
   const RANK = { info: 0, warn: 1, bad: 2 };
   const pat = (key) => chat && (chat.patterns || []).filter((p) => p.key === key).sort((a, b) => RANK[b.level] - RANK[a.level])[0];   // the most serious one of its kind
+  // Somebody who says they are your bank, the police, your child or your boss: a video call settles nothing, a call to the real one does.
+  const POSING = Boolean(chat) && (chat.patterns || []).some((p) => ["bank on the line", "police on the line", "new number", "boss with vouchers", "safe account", "police fetch it", "approve to cancel"].includes(p.trick));
   const asks = (key) => { const p = pat(key); return p && p.level !== "info" ? p : null; };   // "info" only mentions such a thing
   const sentAll = [...sentLinks, ...wallets, ...ibans, ...documents, ...(mrz ? [mrz] : [])];
   const aiFlagged = images.filter((im) => im.ai_level === "bad");
@@ -568,6 +570,7 @@ const DATA = /*__CATFISH_DATA__*/null;
     const v = verdict(s, ticked.some((c) => c.w >= 2), ticked.length, pending.length, Boolean(state.checks.threat || (asks("threat") || {}).level === "bad"));
     $("threat-help").hidden = !threatened();
     $("ask-video").hidden = threatened();   // nobody should talk to a blackmailer
+    if (POSING) $("ask-video").textContent = "Stop answering, and call the bank, the police or the person yourself, on a number you already had. Not on one from this chat.";
     if (gaps.length && v.key === "none" && !pending.length) v.sub = "Nothing stood out, but some checks didn't get an answer. This is not an all-clear.";
     if (gaps.length && v.key === "low") Object.assign(v, { level: "info", sub: "Nothing strong so far, but some checks didn't get an answer. Keep verifying." });
     $("summary-card").dataset.level = v.level;
