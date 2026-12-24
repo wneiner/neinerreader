@@ -135,8 +135,13 @@ ACCOUNTS.update({
     "Instructables": {"https://www.instructables.com/": page('<meta property="og:title" content="markw"/><meta property="og:description" content="Hiker"/><script>{"socialHandles":[{"handle":"mw","title":"Instagram"}],"location":"Leeds, UK","followersCount":1}</script>')},
     "Strava": {"https://www.strava.com/": page('<script id="__NEXT_DATA__">{"props":{"pageProps":{"athlete":{"id":"3002368","firstName":"mark","lastName":"webb","profileImageUrl":"https://d.example/large.png","hasDefaultProfileImage":true,"badge":{"badgeType":"Free"},"location":{"city":"Leeds","country":"United Kingdom"}},"x":1}}}</script>')},
 })
-NO_NAME = {"OpenStreetMap", "Instructables", "WordPress", "Imgur", "DeviantArt", "osu!", "TradingView", "Hacker News", "Reddit archive", "Speedrun", "Twitch", "DateInAsia", "Kick", "Earlier X names"}
-NO_DATE = {"Bio Site", "Matrix", "Fansly", "Myspace", "Instructables", "Strava", "Tumblr", "Untappd", "Farcaster", "InterPals", "DateInAsia", "Threads", "Letterboxd", "Clubhouse", "Spotify", "GitLab", "Earlier X names", "Gravatar", "SoundCloud", "about.me", "Calendly", "eToro", "Vivino", "Pinterest", "PayPal.Me"}   # these don't say when the account was made
+ACCOUNTS.update({
+    "crates.io": {"https://crates.io/": page({"user": {"id": 1, "login": "markw", "name": "Mark Webb", "avatar": "https://avatars.githubusercontent.com/u/1", "url": "https://github.com/markw", "created_at": "2015-07-09T03:55:40Z"}})},
+    "RubyGems": {"https://rubygems.org/": page([{"name": "a-gem"}]), "https://rubygems.org/api/v1/profiles/": page({"id": 1, "handle": "markw", "email": "mark@rig-co.example"})},
+    "npm": {"https://registry.npmjs.org/": page({"objects": [{"package": {"name": "a-package", "maintainers": [{"username": "markw", "email": "mark@rig-co.example"}, {"username": "other", "email": "other@else.example"}]}}], "total": 3})},
+})
+NO_NAME = {"RubyGems", "npm", "OpenStreetMap", "Instructables", "WordPress", "Imgur", "DeviantArt", "osu!", "TradingView", "Hacker News", "Reddit archive", "Speedrun", "Twitch", "DateInAsia", "Kick", "Earlier X names"}
+NO_DATE = {"RubyGems", "npm", "Bio Site", "Matrix", "Fansly", "Myspace", "Instructables", "Strava", "Tumblr", "Untappd", "Farcaster", "InterPals", "DateInAsia", "Threads", "Letterboxd", "Clubhouse", "Spotify", "GitLab", "Earlier X names", "Gravatar", "SoundCloud", "about.me", "Calendly", "eToro", "Vivino", "Pinterest", "PayPal.Me"}   # these don't say when the account was made
 
 
 class Profiles(unittest.TestCase):

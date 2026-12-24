@@ -121,7 +121,12 @@ MAJOR_SITES = {"instagram.com", "facebook.com", "fb.com", "twitter.com", "x.com"
 
 # Links that hide where they go.
 SHORTENERS = {"bit.ly", "tinyurl.com", "t.co", "goo.gl", "maps.app.goo.gl", "ow.ly", "is.gd", "buff.ly", "rebrand.ly", "cutt.ly",
-              "shorturl.at", "rb.gy", "t.ly", "tiny.cc", "lnkd.in", "s.id", "v.gd", "bitly.com", "tr.ee", "linktr.ee", "amzn.to", "tiny.one", "shorturl.gg", "gofund.me"}
+              "shorturl.at", "rb.gy", "t.ly", "tiny.cc", "lnkd.in", "s.id", "v.gd", "bitly.com", "tr.ee", "linktr.ee", "amzn.to", "tiny.one", "shorturl.gg", "gofund.me",
+              "wa.link", "j.mp", "dub.sh", "bl.ink", "short.gy", "b.link", "kutt.it", "snip.ly", "clck.ru", "vk.cc", "goo.su", "u.to", "x.gd", "surl.li", "n9.cl", "acortar.link", "urlz.fr", "lc.cx", "t1p.de", "tiny.pl", "1url.cz",
+              "reurl.cc", "ppt.cc", "lurl.cc", "pse.is", "lihi.cc", "lihi1.com", "myppt.cc", "t.cn", "qrco.de", "qrs.ly", "smarturl.it", "geni.us", "urlgeni.us", "okt.to", "ln.run", "urlr.me", "hubs.ly", "hubs.la", "hubs.li", "ift.tt", "dlvr.it",
+              "trib.al", "spr.ly", "flip.it", "alturl.com", "shorl.com", "budurl.com", "shorturl.com", "shorturl.asia", "shorten.asia", "abre.ai", "migre.me", "dy.fi", "goo.by", "t2m.io", "loom.ly", "ibit.ly", "vo.la", "da.gd", "2u.pw", "zurl.co", "s.ee",
+              "swiy.co", "lnk.ua", "cli.re", "tidd.ly", "onelink.to", "eepurl.com", "conta.cc", "shp.ee", "shope.ee", "temu.to", "a.co", "amzn.asia", "ebay.to", "etsy.me", "fb.me", "fb.watch", "pin.it", "redd.it", "spoti.fi", "spotify.link",
+              "wp.me", "flic.kr", "aka.ms", "1drv.ms", "abnb.me", "yelp.to", "lin.ee"}
 
 # Shops, forms and pages that anyone can open under one address. A scam page there says nothing about the site itself.
 SHARED_SITES = {"gumroad.com", "medium.com", "notion.so", "linktr.ee", "ko-fi.com", "patreon.com", "etsy.com", "ebay.com", "eventbrite.com", "calendly.com",

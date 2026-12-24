@@ -31,6 +31,7 @@ KNOWN = {
     "TikTok": ("tiktok", "2015-02-28"), "YouTube": ("nasa", "2008-06-03"), "SoundCloud": ("diplo", ""), "Linktree": ("linktree", "2021-08-25"), "about.me": ("tony", ""), "Reddit archive": ("spez", ""), "Tinder": ("john", ""), "InterPals": ("alex", ""), "DateInAsia": ("shime", ""), "Threads": ("nasa", "NASA"),
     "Flickr": ("nasacommons", "2009-11-10"), "Letterboxd": ("dave", ""), "Clubhouse": ("paul", ""), "Kick": ("xqc", "2022-10-22"), "Spotify": ("spotify", ""), "GitLab": ("sytses", ""), "Earlier X names": ("libsoftiktok", ""), "Disqus": ("disqus", "2007-10-16"), "Gettr": ("support", "2021-07-01"),
     "WordPress": ("matt", "2005-08-15"), "Imgur": ("sarah", "2010-01-09"), "DeviantArt": ("spyed", "2000-07-15"), "Tumblr": ("staff", "Tumblr Staff"), "osu!": ("peppy", "2007-08-28"), "Untappd": ("greg", ""), "TradingView": ("tradingview", "2011-09-10"), "Farcaster": ("dwr", ""),
+    "crates.io": ("dtolnay", "2012-07-09"), "RubyGems": ("tenderlove", ""), "npm": ("sindresorhus", ""),
     "AllMyLinks": ("mark", "2018-05-20"), "Bio Site": ("mark", "MOODSBYMARK"), "Matrix": ("matthew", ""),
     "BandLab": ("meng", "2016-10-06"), "Fansly": ("amouranth", ""), "Audiomack": ("burna-boy", "2019-03-01"), "Myspace": ("tom", "Tom Anderson"), "OpenStreetMap": ("SomeoneElse", "2008-08-24"), "Lemmy": ("ruud", "2023-06-01"), "Fandom": ("Mira84", "2012-09-01"), "Instructables": ("randofo", ""), "Strava": ("kilian", ""),
 }
@@ -83,10 +84,30 @@ def others():
         ("Scamhaters United", lambda: told(lambda item: traces.scam_haters({}, "Michael", "Fischer", item)), "scamhatersunited"),
         ("Offline list of what scammers used", lambda: str(scamlist.contact("doctormike4556@gmail.com")), "scamhatersunited"), ("Earlier Bluesky names", lambda: str(sources.bluesky_names("did:plc:ragtjsm2j2vknwkz3zp4oxrd")), "paul"),
         ("WhatsApp business names", lambda: answered(traces.whatsapp({}, {"phones": ["+41798931892"]}, "")), "World Health"), ("British number register", lambda: entry(lambda o: sources.uk_block("7400012345", o), {}), "Hutchison"),
+        ("Bank codes of 45 countries", lambda: str(len(traces.bank_codes()["where"])) + entry(traces.bank, {"iban": "PL61 1090 1014 0000 0712 1981 2874"}), "Bank"), ("ZIP codes", lambda: str(traces.zip_codes().get("90210")), "Beverly Hills"),
+        ("Sucuri SiteCheck", lambda: entry(lambda r: sites.sitecheck("malware.wicar.org", r), {}), "blacklist"), ("DexScreener", lambda: entry(money.market, {"address": "0x6982508145454Ce325dDbE47a25d4ec3d2311933"}), "2023-04-14"),
+        ("Earthquakes", quake, "Magnitude 7.1"), ("Arquivo.pt", lambda: str(enrich.look("https://arquivo.pt/wayback/cdx?output=json&limit=1&fl=timestamp&url=houston.com")[1]), "2008"),
+        ("Throwaway numbers in use now", lambda: str(len(sources.kept_list("throwaway-now.txt")) > 500), "True"),
+        ("New York notaries", lambda: work("John Smith", "Buffalo, NY", "notary"), "Smith"), ("Texas notaries", lambda: work("John Smith", "Houston, TX", "notary"), "Smith"), ("Colorado notaries", lambda: work("John Allen", "Denver, CO", "notary"), "Allen"),
+        ("Oregon building trades", lambda: work("John Smith", "Portland, OR", "electrician"), "Smith"), ("Vermont building trades", lambda: work("John Smith", "Burlington, VT", "electrician"), "Smith"),
+        ("New York firms by owner", lambda: work("John Smith", "Buffalo, NY", "business owner"), "head of a corporation"), ("Texas firms by owner", lambda: work("John Smith", "Houston, TX", "business owner"), "sales tax"),
+        ("New York model agencies", lambda: work("Anna Lee", "New York, NY", "model scout", "Ford Models"), "Ford Models, Inc"),
         ("Bank card numbers", lambda: entry(money.card, {"iban": "", "bin": "45717360"}, ""), "Denmark"),
         ("US charities", lambda: told(lambda item: [j for j in sources.story_jobs({"employer": "American Red Cross", "location": "Houston, TX"}, [], "", "", item) if j[0] == "US charity register"]), "'found'"),
         ("US hospitals", lambda: told(lambda item: [j for j in sources.story_jobs({"employer": "Houston Methodist", "location": "Houston, TX"}, ["medical"], "", "", item) if "health register" in j[0]]), "'found'"),
     )
+
+
+def work(name, place, job, employer=""):
+    first, last = name.split()
+    return told(lambda item: [j for j in sources.story_jobs({"name": name, "location": place, "occupation": job, "employer": employer}, [], first, last, item) if j[0] != "Company register"])
+
+
+def quake():
+    """Southern California, July 2019."""
+    out = {"signals": [], "rows": []}
+    traces.quakes({"location": "Los Angeles, CA"}, [{"at": "2019-07-05T21:00", "utc": "2019-07-06T04:00:00+00:00", "text": "x", "n": 1}], (34.05, -118.24, "Los Angeles"), out)
+    return str(out)
 
 
 def told(make):

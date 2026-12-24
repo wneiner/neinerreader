@@ -5,10 +5,13 @@ enrich.py runs these, with the same rules as sources.py: no answer raises, so it
 Each was tried against the live service in December 2026, except where SOURCES.md says otherwise.
 """
 
+import bz2
 import csv
 import io
 import json
+import math
 import re
+import tarfile
 import urllib.parse
 import urllib.request
 import zipfile
@@ -275,13 +278,52 @@ BANKS = {   # the four letters in a British, Irish or Dutch IBAN, for the ones t
 ONLINE_BANK = re.compile(r"revolut|monzo|starling|wise|modulr|clearbank|prepaid|bunq|equals|n26|solaris|paysera|pfs|payoneer|vivid|sumup|fire financial|swan|treezor|olky|satispay|lunar|qonto|fidor|c24|trade republic|holvi", re.I)
 
 
+SCHWIFTY = "https://files.pythonhosted.org/packages/a9/0e/919e6dd22cb322cfd3519dbc989e0d5f2a10bfc0a4e88f349463f37aa789/schwifty-2026.11.4-py3-none-any.whl"
+
+
+def bank_codes():
+    """{"banks": {country and bank code: name}, "where": {country: [from, to]}} for the banks of 45 countries, out of the free library schwifty. With it an IBAN doesn't have to be sent to anyone."""
+    def tidy(body):
+        banks, where = {}, {}
+        with zipfile.ZipFile(io.BytesIO(body)) as z:
+            files = [i for i in z.infolist() if re.fullmatch(r"schwifty/(?:bank|iban)_registry/\w+(?:\.v2)?\.json", i.filename) and i.file_size < 20 << 20]
+            for i in sorted(files, key=lambda i: "manual" not in i.filename):   # what people added by hand has the better names
+                d = json.loads(z.read(i))
+                if "iban_registry" in i.filename:
+                    for cc, x in d.items():
+                        spot = (x.get("positions") or {}).get("bank_code")
+                        if isinstance(spot, list) and len(spot) == 2 and spot[1] > spot[0]:
+                            where.setdefault(cc, spot)
+                    continue
+                for x in d if isinstance(d, list) else d.get("entries") or []:
+                    for code in x.get("bank_codes") or [x.get("bank_code")]:
+                        if code and x.get("name"):
+                            banks.setdefault(x["country_code"] + code, " ".join(str(x["name"]).split())[:80] + (" (closed)" if x.get("status") == "closed" else ""))
+        if len(banks) < 10_000 or len(where) < 50:
+            raise RuntimeError("the list has a new layout, so it wasn't used")
+        return json.dumps({"banks": banks, "where": where}, ensure_ascii=False)
+    with open(kept("bank-codes.json", SCHWIFTY, tidy), encoding="utf-8") as f:
+        return json.load(f)
+
+
 def bank(r):
     """Which bank an IBAN belongs to."""
     iban = r["iban"].replace(" ", "")
-    name = BANKS.get(iban[4:8], "") if iban[:2] in ("GB", "IE", "NL") else ""
+    name, failed = BANKS.get(iban[4:8], "") if iban[:2] in ("GB", "IE", "NL") else "", None
+    if not name:
+        try:
+            codes = bank_codes()
+            a, b = codes["where"].get(iban[:2]) or (0, 0)
+            name = codes["banks"].get(iban[:2] + iban[4 + a:4 + b], "") if b else ""
+        except E.Offline:
+            raise
+        except Exception as exc:   # openIBAN may still know it
+            failed = exc
     if not name and iban[:2] in ("DE", "AT", "CH", "LI", "BE", "LU", "NL"):
         d = got(f"https://openiban.com/validate/{iban}?getBIC=true&validateBankCode=true")
         name = str(((d or {}).get("bankData") or {}).get("name") or "")
+    if failed and not name:
+        raise failed
     if name:
         r["bank"] = name
         r["signals"].append(E.sig("info", f"The account is at {name}" + (". That is an account someone can open online in minutes, also from abroad" if ONLINE_BANK.search(name) else "")))
@@ -579,6 +621,7 @@ OFFICIAL = (("CERT Polska, Poland's national computer security team", "official-
             ("Russia's central bank, as a pyramid scheme or a firm without a licence", "official-russia.txt", "https://www.cbr.ru/inside/warning-list/black-list-json"),
             ("Lithuania's central bank, as an illegal financial service", "official-lithuania.txt", "https://data.opensanctions.org/datasets/latest/lt_illegal_websites/entities.ftm.json"),
             ("Turkey's cyber security agency", "official-turkey.txt", "https://raw.githubusercontent.com/elliotwutingfeng/USOM-Blocklists/main/urls.txt"),   # through a copy made every day
+            ("Britain's financial regulator (FCA), as a firm without a licence (list of November 2026)", "official-fca-2026-11.txt", "https://huggingface.co/datasets/ocodata/fca-warning-list-2026-11/resolve/main/fca-warning-list-2026-11.csv"),
             ("Hong Kong's bank regulator (HKMA), as a fake bank site", "official-hkma.txt", "https://api.hkma.gov.hk/public/bank-svf-info/fraudulent-bank-scams?lang=en&pagesize=1000"))
 FDIC = "https://api.fdic.gov/banks/institutions?filters=ACTIVE:1&fields=NAME,WEBADDR&limit=10000&format=json"
 
@@ -605,6 +648,8 @@ def official_lists(targets):
             found = {h for row in csv.DictReader(io.StringIO(text.lstrip("\ufeff"))) for h in hosts_in(row.get("ae_website"))} - MAJOR_SITES - SHARED_SITES
         elif '"ftm' in text[:400] or '"schema":' in text[:2000]:   # a list by OpenSanctions, one record per line
             found = {h for line in text.splitlines() if '"website"' in line for x in json.loads(line)["properties"].get("website") or [] for h in hosts_in(x)} - MAJOR_SITES - SHARED_SITES - E.FREE_MAIL - NOT_THEIRS   # the French one has email addresses too
+        elif ",fca_url," in text[:400]:   # Britain: everything the FCA warned about in three months, as published by OCODATA
+            found = {h for row in csv.DictReader(io.StringIO(text)) for h in hosts_in(row.get("site")) if "*" not in h} - MAJOR_SITES - SHARED_SITES - E.FREE_MAIL - NOT_THEIRS
         elif text.lstrip("\ufeff").startswith(("網站名稱", "民國年月")):   # Taiwan: the address is in the second column
             found = {h for row in csv.reader(io.StringIO(text.lstrip("\ufeff"))) if len(row) > 1 for h in hosts_in(row[1])} - MAJOR_SITES - SHARED_SITES
         elif text.lstrip().startswith('{"RC"'):   # Russia: one firm can have many sites
@@ -1179,6 +1224,58 @@ PLACES = {"post_office": "a post office", "parcel_locker": "a parcel locker", "s
           "coworking_space": "a shared office", "bank": "a bank", "embassy": "an embassy", "hospital": "a hospital", "airport": "an airport", "aerodrome": "an airport"}
 
 
+ZIPCODES = "https://files.pythonhosted.org/packages/2f/85/07fcdff10102d240b0df9ca2cae2768ee889eb87594a5c4cf8e8c4805f94/zipcodes-3.0.1.tar.gz"
+
+
+def zip_codes():
+    """{ZIP code: [town, state, latitude, longitude, other names of the town]} for the US, out of the free library zipcodes."""
+    def tidy(body):
+        with tarfile.open(fileobj=io.BytesIO(body), mode="r:gz") as t:
+            m = next(m for m in t.getmembers() if m.isfile() and m.name.endswith("/zips.json.bz2") and m.size < 20 << 20)
+            rows = json.loads(bz2.BZ2Decompressor().decompress(t.extractfile(m).read(), 80 << 20))
+        found = {r["zip_code"]: [r["city"], r["state"], float(r["lat"] or 0), float(r["long"] or 0), (r.get("acceptable_cities") or []) + (r.get("unacceptable_cities") or [])] for r in rows if r.get("country") == "US" and re.fullmatch(r"\d{5}", str(r.get("zip_code")))}
+        if len(found) < 30_000:
+            raise RuntimeError("the list has a new layout, so it wasn't used")
+        return json.dumps(found)
+    with open(kept("zip-codes.json", ZIPCODES, tidy), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def zip_code(case, item):
+    """Whether the ZIP code in an address they gave exists, and whether it lies in the town and state they named."""
+    where, home = (case.get("address") or "").strip(), case.get("location") or ""
+    m = re.search(r"(?:\b([A-Z]{2})\.?,? +)?\b(\d{5})(?:-\d{4})?(?:,? *(?:USA?|United States(?: of America)?)\.?)?\s*$", where)
+    if not m or country_of(where) not in ("US", "") or not (m.group(1) in US_STATE_NAMES.values() or us_state(where) or us_state(home)):   # five digits at the end are a postal code in many countries
+        return []
+
+    def one():
+        codes, code = zip_codes(), m.group(2)
+        hit, said = codes.get(code), m.group(1) if m.group(1) in US_STATE_NAMES.values() else us_state(where)
+        look_up = [{"label": "Look it up at the post office", "url": "https://tools.usps.com/zip-code-lookup.htm?citybyzipcode"}]
+        if not hit:
+            item("The ZIP code they gave", "not_found", f"The US has no ZIP code {code}. A slip while typing can explain that, and so can an address that was made up.", links=look_up, level="warn")
+            return
+        town, state, lat, lon, also = hit
+        if said and said not in ("US", state):
+            item("The ZIP code they gave", "found", f"{code} is in {town}, {state}, but the address says {said}. The two don't go together, so ask about it.", links=look_up, level="warn", badge="Doesn't fit")
+            return
+        names, live, st = [fold(x) for x in (town, *also)], fold(re.split(r"[,(]", home)[0].strip()), us_state(home)
+        spots = [v for v in codes.values() if st == v[1] and live and live in (fold(v[0]), *map(fold, v[4]))]
+        far = min((km(lat, lon, v[2], v[3]) for v in spots if v[2]), default=None) if lat else None
+        if far is not None and far > 80:
+            item("The ZIP code they gave", "found", f"{code} is in {town}, {state}. That is about {round(far, -1):.0f} km ({round(far * 0.621, -1):.0f} miles) from {home.strip()}, where they say they live. People do have addresses elsewhere, for work or for family.", links=look_up, level="warn", badge="Far from home")
+        elif far is not None or any(n and n in fold(where) for n in names):
+            item("The ZIP code they gave", "found", f"{code} is in {town}, {state}, which fits " + ("where they say they live." if far is not None else "the town in the address."), links=look_up, badge="Fits")
+        else:
+            item("The ZIP code they gave", "found", f"{code} is in {town}, {state}. Compare that with the town in the address.", links=look_up)
+    return [("ZIP code", one)]
+
+
+def km(lat1, lon1, lat2, lon2):
+    a, b, c, d = map(math.radians, (lat1, lon1, lat2, lon2))
+    return 12742 * math.asin(min(1, math.sqrt(math.sin((c - a) / 2) ** 2 + math.cos(a) * math.cos(c) * math.sin((d - b) / 2) ** 2)))
+
+
 def address(case, item):
     """Whether an address they gave exists, and what is there. US addresses go to the Census Bureau, others to OpenStreetMap."""
     where = (case.get("address") or "").strip()
@@ -1285,6 +1382,27 @@ def holidays(case, said, out):
         out["signals"].append(E.sig("warn", f"On {when.day} {when:%b %Y} they wrote \"{s['text']}\". {was}. Holidays of a single state, town or religion can be missing, so ask which one it was", "weather"))
 
 
+def quakes(case, said, spot, out):
+    """"We just had an earthquake", against the catalogue of the US Geological Survey, which is told the town and the day."""
+    us, felt = country_of(case.get("location", "")) == "US", lambda m: 60 * 2.2 ** (m - 2.5)   # noqa: E731  roughly how many km away people still notice one
+    for s in said[:3]:
+        moment = datetime.fromisoformat(s["utc"])
+        d = got("https://earthquake.usgs.gov/fdsnws/event/1/query?" + urllib.parse.urlencode({"format": "geojson", "latitude": f"{spot[0]:.2f}", "longitude": f"{spot[1]:.2f}", "maxradiuskm": 900, "minmagnitude": 2.5 if us else 4,
+                "starttime": f"{moment - timedelta(hours=48):%Y-%m-%dT%H:%M:%S}", "endtime": f"{moment + timedelta(hours=2):%Y-%m-%dT%H:%M:%S}", "orderby": "magnitude", "limit": 200}), timeout=25)
+        if not isinstance(d, dict) or not isinstance(d.get("features"), list):
+            raise RuntimeError("the service didn't give an answer")
+        on, best = date.fromisoformat(s["at"][:10]), None
+        for x in d["features"]:
+            at, about = (x.get("geometry") or {}).get("coordinates") or [], x.get("properties") or {}
+            if len(at) >= 2 and isinstance(about.get("mag"), (int, float)) and km(spot[0], spot[1], at[1], at[0]) <= felt(about["mag"]):
+                best = about
+                break
+        was = f"Magnitude {best.get('mag')}, {best.get('place')}" if best else "No earthquake people there could have felt in the two days before"
+        out["rows"].append({"at": s["at"][:10], "text": s["text"], "was": was, "fits": bool(best), "n": s["n"]})
+        if not best:
+            out["signals"].append(E.sig("warn" if us else "info", f"On {on.day} {on:%b %Y} they wrote \"{s['text']}\". The US Geological Survey lists none then that people in {spot[2]} could have felt" + ("" if us else ", though it misses small ones outside the US") + ". Ask where they were that day", "weather"))
+
+
 def weather(case, said, seen=()):
     """Compares what they wrote about the weather, the sun and holidays with what it was where they say they live. Open-Meteo is told the town and the dates."""
     if not said and not seen:
@@ -1294,7 +1412,8 @@ def weather(case, said, seen=()):
     spot = home_spot(case.get("location", "")) if said or any(s["kind"] != "holiday" for s in seen) else None
     if not spot:
         return out if out["rows"] else None
-    sky([s for s in seen if s["kind"] != "holiday"], spot, out)
+    E.check("Earthquakes", quakes, case, [s for s in seen if s["kind"] == "earthquake"], spot, out)
+    sky([s for s in seen if s["kind"] not in ("holiday", "earthquake")], spot, out)
     if not said:
         return out
     try:

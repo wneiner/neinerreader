@@ -18,6 +18,7 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | Bluesky, Mastodon, Keybase, Duolingo, Steam, Chess.com, Lichess, Docker Hub, Hacker News, dev.to, Codeforces, Gravatar, Freelancer, Calendly, HackerRank, Mixcloud, Dailymotion, Wattpad, Minds, eToro, Vivino, Speedrun, Trello, Substack, Hugging Face, iNaturalist, GitLab, Kick | Age of the account, name, place, bio, picture and links, as far as each site has them | Username |
 | TikTok, YouTube, SoundCloud, Linktree, about.me, Pinterest, Flickr, Letterboxd, Clubhouse, Spotify | The same, read from the public page | Username |
 | Disqus, Gettr, WordPress blogs, Imgur, DeviantArt, Tumblr, osu!, Untappd, TradingView, Farcaster | What each shows: name, place, age, picture, start date or first post. Farcaster also shows the X account and wallets they proved to own | Username |
+| crates.io, RubyGems, npm | For people who say they write programs: name and proven GitHub account, or the email address they publish there, which becomes a new lead | Username |
 | BandLab, Audiomack, Myspace, Lemmy, Fandom, Instructables, Strava, Fansly | The same. Strava shows a full name, Audiomack mostly has people in Nigeria and Ghana, Myspace has pages from fifteen years ago, and pictures on Fansly are often stolen for fake profiles | Username |
 | OpenStreetMap | Since when somebody draws the map, and where. People do that mostly where they live | Username, and the spot to about a kilometre |
 | AllMyLinks, Bio Site | Name, picture, links, and for the first the start date | Username |
@@ -70,6 +71,7 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | Fragment | Whether a +888 number, the anonymous kind that Telegram sells, was sold, when, and to which wallet | Number |
 | Numbers kept free for films, by the phone authorities of the US, Canada, the UK and Australia | Whether the number was made up | Nothing |
 | Throwaway number list | Whether it is one of the public numbers anyone can read messages on | Nothing |
+| Castle's list of throwaway numbers | The thousand public numbers used most for signing up right now, renewed every day | Nothing |
 
 ### Links they sent
 
@@ -82,6 +84,7 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | Safety filters of Cisco OpenDNS, Control D, Cloudflare, Norton Safe Web and SURBL | Whether they block it as malware or phishing. One is a caution, two are serious | Site name |
 | Google Safe Browsing, through its public safety page | Whether Chrome shows a red warning | Domain |
 | Tranco | Whether it is one of the million most visited sites | Domain |
+| Sucuri SiteCheck | Whether virus scanners have the site on a blacklist, whether it is switched off or sends visitors to another site, and whether it is built with the ready-made kit for "daily profit" schemes. Sucuri's scanner opens the site for this, so its owner may see a visit from Sucuri | Domain |
 | Brand names, compared on this computer | Whether the address imitates one of 50 brands | Nothing |
 | CoinGecko | Whether a trading site is one of the exchanges people really use | Nothing |
 | urlscan.io | Earlier scans and the page title | Domain |
@@ -92,6 +95,7 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | France's AMF again | 420 email addresses of people who sold loans and investments under false names, compared with every address they used | Nothing |
 | The FBI's list of sites run through Funnull | 332,696 sites of a network that ran investment scams | Nothing |
 | Taiwan's police | 30,000 fake investment and betting sites, and 105,000 scam sites they had blocked | Nothing |
+| Britain's FCA, through the open OCODATA list | 1,900 sites of firms without permission and copies of real ones, up to November 2026 | Nothing |
 | Russia's central bank | 61,000 sites of pyramid schemes and firms without a licence. Brokers with a licence elsewhere are on it too, so a well-known site is only a caution | Nothing |
 | GoFundMe | Who runs a campaign, for whom, from where and since when | Campaign |
 | OpenStreetMap, for map links | The town a map link points to | The position, to about a kilometre |
@@ -105,7 +109,7 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | App Store, Google Play | Who made an app, since when, and how many people use it | App ID |
 | PayPal.Me | Whose name is on the page they want you to pay | Page name |
 | Numbers in the address of a post on X, TikTok, Instagram, LinkedIn or Discord | The day it was put online | Nothing |
-| MetaMask, ScamSniffer, PhishDestroy, Jarelllama, Global Anti-Scam Org, DurableNapkin, Crypto Scam Feed, Spam404, OpenPhish, Polkadot, CryptoScamDB, Watchlist Internet, Vietnam's Chống Lừa Đảo | Thirteen scam lists run by volunteers. One is a caution, two or more are serious | Nothing |
+| MetaMask, ScamSniffer, PhishDestroy, Jarelllama, Global Anti-Scam Org, DurableNapkin, Crypto Scam Feed, Spam404, OpenPhish, Polkadot, CryptoScamDB, Watchlist Internet, Vietnam's Chống Lừa Đảo, The DSP Project, SCAMA.NET | Fifteen scam lists run by volunteers. One is a caution, two or more are serious | Nothing |
 
 ### Crypto wallets
 
@@ -123,6 +127,7 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | WalletExplorer | Which exchange a Bitcoin address belongs to, or the one the money went to | Address |
 | Solana's public node, XRPScan, Litecoin Space | Balance, age and owner of Solana, XRP and Litecoin wallets | Address |
 | GoPlus, for coins | Whether the address is a coin, whether it can be sold again, what selling costs, and whether it only pretends to be USDT or USDC | Address |
+| DexScreener | How much money is in the markets of a coin and since when it is traded. A coin nobody trades can't be sold, whatever the page with the "profit" says | Address |
 | RugCheck | Whether a Solana address is a coin, and its serious risks | Address |
 | Bitcoin Who's Who | How often visitors reported a Bitcoin address. Anyone can, so it is a caution | Address |
 | Stellar's public node, Koios, Blockchair again | Balance of Stellar, Cardano and Dogecoin wallets | Address |
@@ -136,16 +141,20 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | FINRA BrokerCheck | US brokers and advisers | Name |
 | Licence registers of Colorado, Connecticut, Delaware, Illinois, Texas (trades) and Washington (health) | Licence, status, town and first year | Name |
 | Texas boards of nursing, medicine, real estate and insurance; New York real estate and hairdressing; Colorado real estate; Washington contractors and accountants; Oregon contractors | Licence, status, town and first year. The gender, race and birth year some of them publish aren't asked for | Name |
+| New York registers of notaries, crane operators, blasters, pyrotechnicians, elevator, asbestos and mold workers, home inspectors, appraisers, outdoor guides and horse racing; Texas notaries, home inspectors and horse racing; Colorado notaries; Delaware notaries and ambulance crews; Oregon and Vermont building trades; Oregon notaries | Licence, status, town and first year, only when they say they do that work there. Home addresses, numbers and birth dates some of them publish aren't asked for | Name |
+| New York corporations by their chairman, Texas sales tax permits, Colorado and Oregon firms by the people named in them | Firms in their name, when they say they run one, and whether their employer is among them | Name |
+| New York's register of model agencies | Whether the agency that wants to "sign" somebody there is registered, which the law asks of it | Name of the agency |
 | Texas roster of professional engineers | Branch, employer and year of the licence, when they say they are an engineer in Texas | Name |
 | New York attorney register | Lawyers registered in New York | Name |
 | ORCID, OpenAlex | Published research and where they work | Name |
-| Company registers of New York, Texas, Colorado, Connecticut, the UK, Australia, Singapore, Estonia, Norway, Finland, Czechia and France, and GLEIF | Whether their employer exists, and since when | Company name |
+| Company registers of New York, Texas, Colorado, Connecticut, Oregon, the UK, Australia, Singapore, Estonia, Norway, Finland, Czechia and France, and GLEIF | Whether their employer exists, and since when | Company name |
 | ProPublica | Whether an American charity of that name files with the tax office | Name of the charity |
 | NPI Registry, for employers | Whether a hospital or clinic of that name exists, and its phone number | Its name, state |
 | Open list of card numbers | Which bank gave out a card they sent the number of, in which country, and whether it is prepaid. Only the first eight and the last four digits are kept, and the number, its code and any password are blanked in every quote | Nothing |
 | Census and Social Security name counts | How many Americans share the name, so you know what a record under it is worth | Nothing |
 | Wikipedia, and IMDb when it has nothing | Whether someone well known has the name, which fake profiles borrow | Name |
 | US Census address file, OpenStreetMap | Whether an address they gave exists, and what is there | Address |
+| US ZIP codes, from the open library zipcodes | Whether the ZIP code of an address exists, belongs to that town, and how far that is from where they say they live | Nothing |
 | Reddit archives (Arctic Shift, PullPush) | Posts on r/Scams that mention their number, email, unusual username or wallet | Those |
 | Scamhaters United | Posts since 2016 with fake profiles, stolen photos, numbers and email addresses | Name, number, email, unusual username, wallet |
 | Lyzem | Public Telegram groups and posts that mention them | Number, email, unusual username, wallet |
@@ -153,13 +162,16 @@ A source that refuses, breaks or is over its limit shows as "couldn't be checked
 | US Justice Department (`--records`) | Whether the name is in one of 340 announcements about romance scams and money mules | Nothing |
 | Texas state prisons (`--records`) | Whether someone of that name is there now, when they say they live in Texas. Race and sex are in the answer and aren't used | Name |
 | VesselFinder | Whether a ship they named exists, its kind, age and flag | Ship name |
+| Check digits of ship numbers (IMO), containers and air freight | Whether a number they gave can be real, and which airline's freight it is | Nothing |
 | ADSBdb | Where a flight they named goes | Flight number |
-| openIBAN, bank codes | Which bank an account is at (Germany, Austria, Switzerland, Belgium, Netherlands, Luxembourg, UK, Ireland) | IBAN |
+| Bank codes of 45 countries, from the open library schwifty | Which bank an account is at, without asking anyone | Nothing |
+| openIBAN | The same for Germany, Austria, Switzerland, Belgium, the Netherlands, Luxembourg and Liechtenstein, only when that list couldn't be fetched | IBAN |
 | Razorpay's list of Indian bank codes | Bank, branch and town | Bank code |
 | Federal Reserve routing directory of 2018 (the last one open to everyone), a SWIFT list, UK sort codes | Which bank a number in the chat belongs to, and whether that bank stands behind money apps | Nothing |
 | Position of the sun, worked out here | Whether "watching the sunset" can be true where they say they live | Nothing |
 | Nager.Date | Whether "it's a public holiday here" is true in their country, and in which one it is | Country, year |
 | Open-Meteo | What the weather was where they say they live, on the days they described it | Town, dates |
+| US Geological Survey | Whether there was an earthquake people could feel where they say they live, when they wrote about one | Position of the town, dates |
 
 ### Photos, emails and chat
 
@@ -232,7 +244,7 @@ of the UK, Australia and IOSCO, and where to report.
 | Number registers of France, Poland, Germany and Switzerland, and payment pages of bunq and monobank | Couldn't be tried yet. The offline list covers those countries |
 | Romance scam letters of Aston University, and collections of made-up scam chats | On request only, or not real |
 | Instagram, Facebook, Snapchat, LinkedIn | Need a login or refuse automatic lookups. Linked instead |
-| Reddit's own search, Wayback Machine | Often refuse. Reddit account age and saved profile pages are still tried |
+| Reddit's own search, Wayback Machine | Often refuse. Reddit account age and saved profile pages are still tried, and Arquivo.pt, Portugal's web archive, is asked when the Wayback Machine doesn't answer |
 | Venmo, Cash App, Vimeo | Their public profile pages no longer answer |
 | Roblox, Scratch | Mostly children |
 | Medium, Behance, Patreon, Gab, Ko-fi, Beacons, bio.link, Goodreads, Revolut, Wise, Kik | Turn away programs, or no longer say whether an account exists |
@@ -292,3 +304,10 @@ of the UK, Australia and IOSCO, and where to report.
 | Hagezi, Phantom and other block lists | Adverts and trackers, copies of lists already in, or no longer there |
 | OpenCorporates | Needs a key. Linked instead |
 | Canada's company register | Didn't answer |
+| Programs that try an email address in sign-up forms, such as user-scanner | One of the dating sites then sends the person a password mail, others get a half-made account, and it gives away who is on a dating site |
+| Dating site block lists such as AntiSocial UK | Closed in 2025, and real companies were on it |
+| ShadowWhisperer, Infinitytec, Dandelion Sprout, IP logger lists, discord-phishing-links | Ordinary, well-known sites on them, copies of lists already in, or no longer looked after |
+| Honeypot.is | Calls the real USDT a high risk |
+| Wikimedia Commons, for the exact same picture | Apps change every picture they send, so it is never the exact same file |
+| Iowa's and Connecticut's lists of firms by person | Changed its pages, and has home addresses |
+| Ukraine's list of scam numbers, the Philippines' warnings | 82 numbers, and warnings without site addresses |

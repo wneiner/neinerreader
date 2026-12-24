@@ -18,7 +18,7 @@ contact the person. Use it on profiles that are talking to you, not to track peo
 |---|---|---|
 | Claim by claim | Everything they told you (name, age, place, time zone, work, photos, phone, email, family) with each finding that fits it and each one that doesn't. A claim is only called contradicted when independent sources say so, and what somebody typed in on their own profile never counts as proof | Free, offline |
 | Username footprint | Sherlock, WhatsMyName and Maigret, several handles per case, optional spelling variants | Free |
-| Profile details | Age, name, place, bio and picture from 70 sites, such as X, TikTok, Threads, YouTube, Pinterest, Flickr, Tumblr, Steam, Freelancer, Strava, Audiomack, Myspace, OpenStreetMap, AllMyLinks, PayPal.Me and Telegram | Free |
+| Profile details | Age, name, place, bio and picture from 72 sites, such as X, TikTok, Threads, YouTube, Pinterest, Flickr, Tumblr, Steam, Freelancer, Strava, Audiomack, Myspace, OpenStreetMap, AllMyLinks, PayPal.Me and Telegram | Free |
 | Dating profiles | Age, photo, job, place and start date from the public pages of Tinder, InterPals and DateInAsia, compared with what they told you. Twelve dating sites are searched for the username | Free |
 | Every name that came up | One table of all names from the chat, accounts, WhatsApp, email, papers and the phone, each compared with the one they gave you. Short forms (Mike), other spellings (Kathryn, Mohammed, O'Brien), swapped order and other alphabets count as the same name, one wrong letter as an open question, a new surname as a possible marriage | Free, offline |
 | Earlier names | What accounts on X, Bluesky, Steam and osu! were called before | Free |
@@ -40,11 +40,11 @@ contact the person. Use it on profiles that are talking to you, not to track peo
 | Email services | Holehe, password-reset modules disabled | Free, opt-in |
 | Cross-case matching | Same photo (even resized, re-saved or mirrored), phone, email, handle, profile URL, wallet, bank account, name on the account, Cash App name, parcel number, ship or link | Free |
 | Evidence | SHA-256 of every image and result file | Free |
-| Their job | NPI Registry (doctors, nurses), FINRA BrokerCheck (brokers), ORCID and OpenAlex (academics), New York lawyers, licence registers of six states, and of nurses, doctors, insurance and real-estate agents, contractors, accountants and hairdressers in Texas, New York, Colorado, Washington and Oregon, and professional engineers in Texas; links for military, pilots, lawyers, engineers, companies, ships | Free |
-| Their employer | Company registers of New York, Texas, Colorado, Connecticut, the UK, Australia, Singapore, Estonia, Norway, Finland, Czechia and France, the international one (GLEIF), and the US registers of charities and of hospitals | Free |
+| Their job | NPI Registry (doctors, nurses), FINRA BrokerCheck (brokers), ORCID and OpenAlex (academics), New York lawyers, licence registers of six states, and of nurses, doctors, insurance and real-estate agents, contractors, accountants, hairdressers, notaries, crane operators, electricians, inspectors, appraisers, guides and jockeys in Texas, New York, Colorado, Washington, Oregon, Delaware and Vermont, and professional engineers in Texas; links for military, pilots, lawyers, engineers, companies, ships | Free |
+| Their employer | Company registers of New York, Texas, Colorado, Connecticut, Oregon, the UK, Australia, Singapore, Estonia, Norway, Finland, Czechia and France, the international one (GLEIF), firms in their own name in New York, Texas, Colorado and Oregon, New York's model agencies, and the US registers of charities and of hospitals | Free |
 | Court and prison records | US federal prisons, Texas state prisons, and Justice Department cases about romance scams, under their name, with `--records`. Leads only, never a red flag | Free, opt-in |
 | Flights and ships they named | Where that flight number really goes, and whether a ship of that name exists and what kind it is | Free |
-| Links they send | Short-link expansion, IP-logger detection, domain age, hosting country, urlscan.io, regulator scam lists (DFPI, CFTC, SEC), official lists of the EU, Poland, Singapore, Hong Kong, Switzerland, France, Belgium, Malaysia, Taiwan, Turkey, Lithuania and Russia, 332,000 sites the FBI tied to investment scams, a picture of the site made by somebody else, fake banks and couriers (Artists Against 419), real US banks (FDIC), thirteen volunteer scam lists, copies of the same site, the safety filters of Cisco, Control D, Cloudflare, Norton and SURBL, Google's safety page, how well known the site is, names that imitate a brand, whether a trading site is a known exchange or a licensed crypto firm, first security certificate, the day a linked post was made. The link is never opened | Free |
+| Links they send | Short-link expansion, IP-logger detection, domain age, hosting country, urlscan.io, regulator scam lists (DFPI, CFTC, SEC), official lists of the EU, Poland, Singapore, Hong Kong, Switzerland, France, Belgium, Malaysia, Taiwan, Turkey, Lithuania, Russia and the UK, 332,000 sites the FBI tied to investment scams, a picture of the site made by somebody else, Sucuri SiteCheck (blacklists, sites that are switched off or built with a ready-made profit-scheme kit), fake banks and couriers (Artists Against 419), real US banks (FDIC), thirteen volunteer scam lists, copies of the same site, the safety filters of Cisco, Control D, Cloudflare, Norton and SURBL, Google's safety page, how well known the site is, names that imitate a brand, whether a trading site is a known exchange or a licensed crypto firm, first security certificate, the day a linked post was made. The link is never opened | Free |
 | Invite and app links | What is behind Discord, Telegram, WhatsApp, Viber, KakaoTalk and LINE invites, App Store and Google Play apps, TestFlight, PayPal.Me and Monzo links, who runs a GoFundMe campaign, the place on a map link, and payment pages that only pay out in some countries | Free |
 | Crypto wallets | Where the money went next and which exchange can name the owner, wallets frozen by Tether or Circle, activity on Ethereum, BNB Chain, Tron, Bitcoin and seven others, fake dollars and coins that can be bought but not sold, total received, collection-wallet pattern, US sanctions list, wallets seized by Israel or named by the FBI, ransom wallets, scam-wallet lists, GoPlus, names and accounts tied to it | Free |
 | Bank accounts | The bank behind an IBAN, US routing number, SWIFT code, UK sort code, Indian bank code or card number, also when it is only written in the chat, whether the account is in somebody else's name, and whether it is one that opens accounts online in minutes | Free |
@@ -57,7 +57,7 @@ contact the person. Use it on profiles that are talking to you, not to track peo
 | Email extras | How long it has been in known data leaks, code published with it, Gravatar name, photo and accounts, throwaway providers, domain age, mail servers, whether an Outlook or Hotmail address exists, which university it belongs to, Proton creation date, StopForumSpam | Free |
 | Email headers | Real sending server, IP location, Tor, VPN and hosting addresses, spoofing checks, sender's clock | Free |
 | Chat export or screenshots | Requests for money or login codes, also when they are spread over several messages, blackmail, wanting to get into your phone, wanting your papers, passing on money or parcels, easy-money tasks, offers to get lost money back, promises of an inheritance, a prize or a box, pressure with feelings, letters worded like those of scammers, whether the chat goes step by step like a romance scam, active hours, "good morning"s and "it's 6 pm here" against their claimed time zone, amounts and payment services of another country, messages with template blanks or somebody else's name in them, pasted text, copied love quotes, parcel numbers that can't be real, stories that change, reused-script search | Free, offline |
-| The weather, the sun and holidays | "It's snowing", "watching the sunset" and "it's a public holiday here", compared with what it was where they say they live | Free |
+| The weather, the sun, holidays and earthquakes | "It's snowing", "watching the sunset", "it's a public holiday here" and "we just had an earthquake", compared with what it was where they say they live | Free |
 | Fake firms | Their numbers, email addresses and employer, also the ones in the chat and in documents, against 1,756 fake or unregistered firms on the SEC's warning list, and email addresses against 420 on the French regulator's | Free |
 | If they threaten you | When a message reads like blackmail, the top of the page says what helps: not paying, how to keep pictures off the big platforms for free, and where to report it in the US and the UK | Free, offline |
 | Chats in other languages | Spanish, Portuguese, French, German, Italian and Dutch: money, codes, threats, promises of a fortune, investments, moving to WhatsApp, no video, secrecy, and names, ages and places they give. For twenty other languages the page says that only the English phrases were looked for | Free, offline |
@@ -464,7 +464,7 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 python3 -m unittest discover -s tests
 ```
 
-657 tests cover the offline logic directly, every online service through canned responses in
+681 tests cover the offline logic directly, every online service through canned responses in
 `tests/mock_services.py`, how accounts are joined, and regression cases for false positives (innocent chat messages,
 accented names, foreign phone numbers, common job titles). `tests/test_whole.py` runs the whole program on a made-up scammer
 with 44 planted clues, which all have to reach the page, and on six honest people, who have to come out clean. They don't prove the live services still answer in that format.
@@ -495,7 +495,7 @@ Set `CATFISH_HOME` to keep cases elsewhere. Case folders are created with `chmod
 ./catfish-check.sh check-sources
 ```
 
-Sites change their pages without telling anyone. This asks 105 sources something with a known answer, such as an old and
+Sites change their pages without telling anyone. This asks 123 sources something with a known answer, such as an old and
 well-known account, and a name nobody has. It takes about a minute, uses nothing from your cases, and lists the ones
 that are silent or wrong. In December 2026, 102 of 105 were right, 3 gave no answer and none was wrong.
 
@@ -542,7 +542,7 @@ They can hold chats, photos and passport details, so delete them when you're don
 
 What leaves your computer: names, usernames, jobs, employers, emails, phone numbers, links and wallet addresses go to the services
 in [SOURCES.md](SOURCES.md). For a photo with a location in it, the position goes to OpenStreetMap, rounded to
-about a kilometre. For weather they described, the town they gave and the dates go to Open-Meteo. Flight numbers go to ADSBdb. An address they gave goes to the US Census
+about a kilometre. For weather they described, the town they gave and the dates go to Open-Meteo, and to the US Geological Survey when they wrote about an earthquake. Sites they sent are opened by Sucuri's scanner, not by you. Flight numbers go to ADSBdb. An address they gave goes to the US Census
 Bureau and OpenStreetMap. The second reader runs on this PC and sends nothing out. The photos, chat and documents themselves stay here unless you use `--image-search` (photos to
 Google) or `--llm` (chat to Anthropic).
 

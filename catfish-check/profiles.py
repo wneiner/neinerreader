@@ -503,11 +503,40 @@ def matrix(u):
     return dict(url=f"https://matrix.to/#/@{u.lower()}:matrix.org", name="" if name.lower() == u.lower() else name)
 
 
-MORE = (("AllMyLinks", allmylinks), ("Bio Site", bio_site), ("Matrix", matrix), ("BandLab", bandlab), ("Fansly", fansly), ("Audiomack", audiomack), ("Myspace", myspace), ("OpenStreetMap", openstreetmap), ("Lemmy", lemmy), ("Fandom", fandom), ("Instructables", instructables), ("Strava", strava),
+def crates(u):
+    """crates.io, where people who program in Rust publish. Everybody signs in there with GitHub, so that link is certain."""
+    who = (got("https://crates.io/api/v1/users/" + urllib.parse.quote(u)) or {}).get("user")
+    if not isinstance(who, dict) or not who.get("login"):
+        return None
+    name = str(who.get("name") or "")
+    return dict(url="https://crates.io/users/" + who["login"], name="" if name.lower() == u.lower() else name, created=sources.E.parse_date(who.get("created_at")), image=who.get("avatar"), proven=[who["url"]] if str(who.get("url")).startswith("https://github.com/") else [])
+
+
+def rubygems(u):
+    d = got("https://rubygems.org/api/v1/profiles/" + urllib.parse.quote(u) + ".json")
+    if not isinstance(d, dict) or not d.get("handle"):
+        return None
+    gems = [x for x in got(f"https://rubygems.org/api/v1/owners/{urllib.parse.quote(u)}/gems.json") or [] if isinstance(x, dict)]
+    return dict(url="https://rubygems.org/profiles/" + d["handle"], bio=str(d.get("email") or ""), facts=[("Programs published", len(gems) or "")])
+
+
+def npm(u):
+    """npm, where people who program in JavaScript publish. Its search only knows people with at least one package, and shows the address they publish with."""
+    d = got("https://registry.npmjs.org/-/v1/search?size=20&text=" + urllib.parse.quote("maintainer:" + u.lower()))
+    if not isinstance(d, dict) or not isinstance(d.get("objects"), list):
+        raise RuntimeError("the answer couldn't be read")
+    rows = [x["package"] for x in d["objects"] if isinstance(x, dict) and isinstance(x.get("package"), dict)]
+    mails = {str(m.get("email")) for p in rows for m in p.get("maintainers") or [] if isinstance(m, dict) and str(m.get("username")).lower() == u.lower() and m.get("email")}
+    if not any(str(m.get("username")).lower() == u.lower() for p in rows for m in p.get("maintainers") or [] if isinstance(m, dict)):
+        return None
+    return dict(url="https://www.npmjs.com/~" + u.lower(), bio=", ".join(sorted(mails)[:2]), facts=[("Programs published", d.get("total")), ("One of them", rows[0].get("name"))])
+
+
+MORE = (("crates.io", crates), ("RubyGems", rubygems), ("npm", npm), ("AllMyLinks", allmylinks), ("Bio Site", bio_site), ("Matrix", matrix), ("BandLab", bandlab), ("Fansly", fansly), ("Audiomack", audiomack), ("Myspace", myspace), ("OpenStreetMap", openstreetmap), ("Lemmy", lemmy), ("Fandom", fandom), ("Instructables", instructables), ("Strava", strava),
         ("Disqus", disqus), ("Gettr", gettr), ("WordPress", wordpress), ("Imgur", imgur), ("DeviantArt", deviantart), ("Tumblr", tumblr), ("osu!", osu), ("Untappd", untappd), ("TradingView", tradingview), ("Farcaster", farcaster),
         ("Tinder", tinder), ("InterPals", interpals), ("DateInAsia", date_in_asia), ("Threads", threads), ("Flickr", flickr), ("Letterboxd", letterboxd), ("Clubhouse", clubhouse), ("Kick", kick), ("Spotify", spotify),
         ("GitLab", gitlab), ("Earlier X names", x_names))
-ALPHABET = {"AllMyLinks": r"[a-z0-9_.-]{3,40}", "Bio Site": r"[a-z0-9_-]{3,40}", "Matrix": r"[a-z0-9_.=/-]{3,60}", "Tinder": r"[a-z0-9._-]{3,30}", "InterPals": r"[a-z0-9_-]{2,30}", "DateInAsia": r"[a-z0-9_-]{2,30}", "Threads": r"[a-z0-9_.]{1,30}", "Flickr": r"[a-z0-9_-]{3,40}", "Letterboxd": r"[a-z0-9_]{2,15}", "Clubhouse": r"[a-z0-9_.]{2,20}",
+ALPHABET = {"crates.io": r"[a-z0-9-]{1,39}", "RubyGems": r"[a-z0-9_-]{2,40}", "npm": r"[a-z0-9._-]{2,40}", "AllMyLinks": r"[a-z0-9_.-]{3,40}", "Bio Site": r"[a-z0-9_-]{3,40}", "Matrix": r"[a-z0-9_.=/-]{3,60}", "Tinder": r"[a-z0-9._-]{3,30}", "InterPals": r"[a-z0-9_-]{2,30}", "DateInAsia": r"[a-z0-9_-]{2,30}", "Threads": r"[a-z0-9_.]{1,30}", "Flickr": r"[a-z0-9_-]{3,40}", "Letterboxd": r"[a-z0-9_]{2,15}", "Clubhouse": r"[a-z0-9_.]{2,20}",
             "Kick": r"[a-z0-9_-]{3,25}", "Spotify": r"[a-z0-9_.-]{3,30}", "GitLab": r"[a-z0-9_.-]{2,60}", "Disqus": r"[a-z0-9_-]{2,40}", "Gettr": r"[a-z0-9_]{3,30}", "WordPress": r"[a-z0-9]{4,50}", "Imgur": r"[a-z0-9]{4,63}", "DeviantArt": r"[a-z0-9-]{3,20}", "Tumblr": r"[a-z0-9-]{1,32}",
             "osu!": r"[a-z0-9_\[\]-]{3,15}", "Untappd": r"[a-z0-9_.-]{3,30}", "TradingView": r"[a-z0-9_-]{3,30}", "Farcaster": r"[a-z0-9.-]{1,20}", "Earlier X names": r"[a-z0-9_]{1,15}",
             "BandLab": r"[a-z0-9_.-]{3,40}", "Fansly": r"[a-z0-9_-]{4,30}", "Audiomack": r"[a-z0-9_-]{3,50}", "Myspace": r"[a-z0-9_.-]{3,40}", "OpenStreetMap": r"[^/;?#]{3,60}", "Lemmy": r"[a-z0-9_]{3,20}", "Fandom": r"[a-z0-9_.-]{3,40}",

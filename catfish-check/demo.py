@@ -225,6 +225,7 @@ def services(case_id):
         "https://api.github.com/users/": (200, {"html_url": "https://github.com/markw_rig99", "name": "Peter Lindqvist", "location": "Malmo, Sweden",
                                                           "created_at": ago(30), "public_repos": 0, "followers": 1,
                                                           "avatar_url": "https://avatars.githubusercontent.com/u/1"}, {}),
+        "https://api.github.com/users/markw_rig99/events": (200, [], {}),
         "https://t.me/markw_rig99": mock_services.ROUTES["https://t.me/markw_rig99"],
         "https://www.tiktok.com/@markw_rig99": (200, '<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">' + json.dumps({"__DEFAULT_SCOPE__": {"webapp.user-detail": {
             "statusCode": 0, "userInfo": {"user": {"nickname": "Peter Lindqvist", "createTime": int((datetime.now() - timedelta(days=2400)).timestamp()), "signature": "Sailing, Malmo. ig: peter.lindqvist.sail",
@@ -242,6 +243,7 @@ def services(case_id):
         "https://api.adsbdb.com/": (200, {"response": {"flightroute": {"callsign_icao": "BAW283", "airline": {"name": "British Airways"}, "origin": {"municipality": "London", "iata_code": "LHR"}, "destination": {"municipality": "Los Angeles", "iata_code": "LAX"}}}}, {}),
         "https://archive-api.open-meteo.com/": (200, {"daily": weather}, {}),
         "https://www.usacallerlookup.com/": (200, {"complaints": {"total": 7, "first_seen": ago(300)[:10], "last_seen": ago(12)[:10], "top_subjects": [{"subject": "Impersonation"}]}}, {}),
+        "https://sitecheck.sucuri.net/api/v3/?scan=quantum-fx-pro.com": (200, {"site": {"final_url": "https://www.quantum-fx-pro.com/"}, "scan": {"duration": 2}, "links": {"urls": ["/", "/?a=signup", "/?a=login", "/?a=faq"]}}, {}),
         "list:MetaMask/": {"blacklist": [f"fake-wallet-{i}.example" for i in range(200)] + ["quantum-fx-pro.com"]},
         "list:phishdestroy/": "\n".join([f"known-scam-{i}.example" for i in range(200)] + ["quantum-fx-pro.com"]),
         "https://wa.me/": (200, '<meta property="og:title" content="David Cole"><meta property="og:description" content="Business Account"><meta property="og:image" content="https://pps.whatsapp.net/v/x.jpg">', {}), "https://pps.whatsapp.net/": (404, b"", {}),

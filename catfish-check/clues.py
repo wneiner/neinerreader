@@ -218,6 +218,7 @@ WEATHER = (("snow", r"\b(?:it'?s|it is|still|been|we have|so much|heavy) (?:snow
 SUN = (("sunset", r"\b(?:watching|enjoying|look at|such a beautiful|beautiful|lovely) (?:the |this |a )?sunset\b|\bthe sun is (?:just |already )?(?:setting|going down)\b"), ("sunrise", r"\b(?:watching|enjoying|beautiful|lovely) (?:the |this |a )?sunrise\b|\bthe sun is (?:just |already )?(?:rising|coming up)\b"),
        ("dark", r"\bit'?s already (?:so |very |pitch )?dark(?: here| outside| out)?\b|\bit'?s (?:pitch )?dark outside\b"), ("bright", r"\bthe sun is (?:shining|out)\b(?! (?:in|on|when|for|from) (?:my|your|me|you|us|we))"))
 HOLIDAY = re.compile(r"\b(?:today|it)(?:'s| is) (?:a |our )?(?:public|national|bank) holiday\b|\b(?:public|national|bank) holiday (?:here )?today\b|\btoday is (?:a )?holiday (?:here|in my country)\b", re.I)
+QUAKE = re.compile(r"\b(?:we|i|there|here)(?:'ve| have|'s| is| was)? (?:just )?(?:had|felt|been|got|was|is)? ?(?:a |an |another )?(?:big |small |strong |huge |massive |little |real )?(?:earthquake|earth quake|tremors?)\b(?! (?:proof|insurance|drill|relief|victims?|zone|area|survivors?))|\bearthquake (?:just now|right now|here)\b", re.I)
 NOT_THIS_MOMENT = re.compile(r"\b(?:earlier|this morning|later|could|would|should|let'?s|we go|after|tonight we|miss|remember|love (?:to|watching)|want to|wish|imagine|with you|you sent|on my|my favou?rite|pictures?|photos?|videos?|song|movie|cinema|theat(?:er|re)|room|tunnel|storm|rain\w*|cloud\w*|heart|soul|life|we had|had|was|when we|one day|someday)\b", re.I)
 # A house number, a street and what follows it, as people write them in the US, the UK, Canada and Australia.
 STREET = re.compile(r"\b\d{1,6}[A-Za-z]? (?:[NSEW]\.? |North |South |East |West )?(?:[A-Z0-9][\w.'-]*\.? ){1,4}(?:Street|St|Avenue|Ave|Road|Rd|Drive|Dr|Lane|Ln|Boulevard|Blvd|Court|Ct|Way|Place|Pl|Terrace|Parkway|Pkwy|Highway|Hwy|Circle|Cir)\b\.?[^\n!?]{0,60}")
@@ -226,12 +227,22 @@ NOT_NOW = re.compile(r"\b(?:yesterday|tomorrow|last (?:night|week|year)|when i|u
 
 # ---- parcels and flights
 
-CARGO = re.compile(r"\b(parcel|package|track\w*|ship\w*|deliver\w*|courier|consignment|customs|box|mail(?:ed)?|sent you)\b", re.I)
+CARGO = re.compile(r"\b(parcel|package|track\w*|ship\w*|deliver\w*|courier|consignment|customs|box|mail(?:ed)?|sent you|containers?|way ?bills?|awb|freight)\b", re.I)
 UPS, POST, USPS = re.compile(r"\b1Z[0-9A-Z]{16}\b", re.I), re.compile(r"\b([A-Z]{2})(\d{8})(\d)([A-Z]{2})\b"), re.compile(r"(?<!\d)9[1-5]\d{2}(?:[ -]?\d{4}){4}[ -]?\d{2}(?!\d)")
 AIRLINES = set("AA DL UA WN B6 AS NK F9 HA G4 SY MX AC WS PD TS F8 AM Y4 VB CM AV LA AR G3 AD JA BA VS LH AF KL EI IB VY UX I2 TP AZ LX OS SN SK AY DY D8 FR U2 W6 W9 LS BY X3 DE EW LO OK RO BT PS SU S7 U6 TK PC XQ JU OU A3 LG FI WK HV TO"
                " EK QR EY FZ G9 WY GF KU SV XY RJ ME LY IZ MS AT TU AH ET KQ SA FA WB TC DT W3 P4 QI AW VK AI IX 6E SG QP UK PK PA PF UL BG BS 8M SQ TR CX UO HX KA MH AK D7 OD TG FD PG VZ VN VJ QH GA QZ ID JT PR 5J Z2 CA MU CZ HU ZH MF 3U 9C HO FM CI BR IT JL NH MM GK KE OZ 7C LJ TW BX ZE QF VA JQ NZ FJ SB PX MK MD UU HM".split())
 FLIGHT = re.compile(r"\b([A-Z]{2}|[A-Z]\d|\d[A-Z])[ -]?(\d{2,4})\b(?!\s?(?:st|nd|rd|th|[ap]\.?m|%|min|hour|hrs?|days?|weeks?|months?|years?|km|miles|usd|dollars|euros?|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b|\s?(?:january|february|march|april|june|july|august|september|october|november|december)\b)", re.I)
 FLYING = re.compile(r"\b(flight|fly(?:ing)?|boarding|plane|airport|gate|landed|landing|departure|layover)\b", re.I)
+
+
+AIR_WAYBILL, WAYBILL = re.compile(r"(?<![\d-])(\d{3})[- ](\d{4}) ?(\d{3})(\d)(?![\d-])"), re.compile(r"\b(?:air ?way ?bills?|awb|way ?bills?|air ?(?:freight|cargo))\b", re.I)
+AIR_FREIGHT = {"001": "American Airlines", "006": "Delta", "014": "Air Canada", "016": "United Airlines", "020": "Lufthansa", "023": "FedEx", "045": "LATAM", "057": "Air France", "065": "Saudia", "071": "Ethiopian Airlines", "074": "KLM", "077": "EgyptAir",
+               "083": "South African Airways", "098": "Air India", "112": "China Eastern", "117": "SAS", "125": "British Airways", "131": "Japan Airlines", "157": "Qatar Airways", "160": "Cathay Pacific", "172": "Cargolux", "176": "Emirates",
+               "180": "Korean Air", "205": "ANA", "217": "Thai Airways", "232": "Malaysia Airlines", "235": "Turkish Airlines", "297": "China Airlines", "406": "UPS", "607": "Etihad", "618": "Singapore Airlines", "695": "EVA Air", "706": "Kenya Airways",
+               "724": "Swiss", "784": "China Southern", "988": "Asiana", "999": "Air China"}
+CONTAINER = re.compile(r"\b([A-Z]{3}[UJZ])[ -]?(\d{6})[ -]?(\d)\b")
+IMO = re.compile(r"\bIMO(?: ?(?:number|no\.?|nr\.?|#))?(?: is)?[ :#.-]{0,3}(\d{7})(?!\d)", re.I)
+LETTERS = dict(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ", (n for n in range(10, 39) if n % 11)))   # what the letters of a container number count for
 
 
 def tracking(text):
@@ -249,6 +260,11 @@ def tracking(text):
         country = country_name(m.group(4))
         if country and country != m.group(4):
             out.append((m.group(0), f"the post office of {the_country(m.group(4))}", {10: 0, 11: 5}.get(s, s) == int(m.group(3)), m.group(4)))
+    for m in AIR_WAYBILL.finditer(text) if WAYBILL.search(text) else ():
+        out.append((f"{m.group(1)}-{m.group(2)}{m.group(3)}{m.group(4)}", f"the air freight of {AIR_FREIGHT[m.group(1)]}" if m.group(1) in AIR_FREIGHT else "air freight", int(m.group(2) + m.group(3)) % 7 == int(m.group(4)), ""))
+    for m in CONTAINER.finditer(text):
+        total = sum((LETTERS[c] if c.isalpha() else int(c)) << i for i, c in enumerate(m.group(1) + m.group(2)))
+        out.append((m.group(1) + m.group(2) + m.group(3), "a shipping container", total % 11 % 10 == int(m.group(3)), ""))
     return out
 
 
@@ -260,9 +276,23 @@ def parcels(theirs):
         for number, who, fits, _ in tracking(m["text"]):
             if any(number in s["text"] for s in out):
                 continue
-            out.append({"level": "info", "text": f"They sent the parcel number {number} ({when(m, i)}). It has the form that {who} uses. Look it up on the carrier's own site, not through a link they send"} if fits else
-                       {"level": "warn", "tag": "story", "n": i + 1, "short": "Sends a parcel number that can't be real", "text": f"The parcel number {number} ({when(m, i)}) looks like one of {who}, but it can't be real: the last digit doesn't fit the others. Made-up parcels are used to ask for customs or delivery fees. A typing mistake does the same"})
+            kind = "container" if who == "a shipping container" else "parcel"
+            form = f"a real one of {who}" if "freight" in who or kind == "container" else f"the numbers of {who}"
+            out.append({"level": "info", "text": f"They sent the {kind} number {number} ({when(m, i)}). It has the form of {form}. Look it up on the carrier's own site, not through a link they send"} if fits else
+                       {"level": "warn", "tag": "story", "n": i + 1, "short": f"Sends a {kind} number that can't be real", "text": f"The {kind} number {number} ({when(m, i)}) looks like {'the number' if 'freight' in who or kind == 'container' else 'one'} of {who}, but it can't be real: the last digit doesn't fit the others. Made-up parcels are used to ask for customs or delivery fees. A typing mistake does the same"})
     return out[:4]
+
+
+def ship_numbers(theirs):
+    """Every big ship has a number for life, whose last digit is worked out from the others."""
+    out = {}
+    for i, m in theirs:
+        for d in IMO.findall(m["text"]) if AT_SEA.search(m["text"]) else ():
+            if sum(int(c) * w for c, w in zip(d, range(7, 1, -1))) % 10 == int(d[6]):
+                out.setdefault(d, {"level": "info", "text": f"They sent the ship number IMO {d} ({when(m, i)}). It has the form of a real one. vesselfinder.com shows which ship it belongs to and where it is"})
+            else:
+                out.setdefault(d, {"level": "warn", "tag": "story", "n": i + 1, "short": "Gives a ship number that can't be real", "text": f"The ship number IMO {d} ({when(m, i)}) can't be real: the last digit doesn't fit the others. Someone who works on a ship has it on their papers. A typing mistake does the same"})
+    return list(out.values())[:2]
 
 
 # "vessel" alone is not enough: "the vessel I'll join" and "I joined the vessel Monday" name nothing.
@@ -815,7 +845,7 @@ def read_chat(messages, them, case, their_tz, my_tz, stamp):
         if len(uk) >= 3:
             signals.append({"level": "info", "text": "They say they live in the United States but use British spelling and words (" + ", ".join(w for w, _ in uk.most_common(4)) + "). That is what schools teach in the UK and in many countries of Africa, Asia and Oceania. Ask where they grew up"})
 
-    signals += parcels(theirs) + scripts(theirs) + copied(theirs) + clock_here(theirs, their_tz, my_tz) + other_money(theirs, country_of(case.get("location", ""))) + local_services(theirs, country_of(case.get("location", "")))
+    signals += parcels(theirs) + ship_numbers(theirs) + scripts(theirs) + copied(theirs) + clock_here(theirs, their_tz, my_tz) + other_money(theirs, country_of(case.get("location", ""))) + local_services(theirs, country_of(case.get("location", "")))
     told, weather = tell(theirs, stamp)
     given = {}
     for i, m in theirs:
@@ -869,10 +899,18 @@ HEARSAY = re.compile(r"\b(?:says?|said|saying|told|tells|heard|texted|when(?:eve
 HERE_NOW = re.compile(r"\b(?:here|outside|out there|my (?:window|street|yard|garden|town|city|place|area))\b", re.I)
 
 
+# "There was an earthquake last night" counts, one of long ago, somewhere else or in a manner of speaking doesn't.
+NO_QUAKE = re.compile(r"\?|\b(?:says?|said|saying|told|tells|heard|news|when|if|because|movie|film|series|show|song|remember|imagine|dream\w*|like|years?|weeks?|months?|ago|once|before|never|always|often|sometimes|used to|would|could|might|will|your|you|heart|soul|life|love"
+                      r"|my (?:mom|mum|mother|dad|father|parents|brother|sister|son|daughter|friend|cousin|aunt|uncle))\b", re.I)
+
+
 def the_sky(theirs, my_tz):
-    """What they wrote about the sun and about holidays, with the exact moment, for enrich.py to compare with the place they say they live."""
+    """What they wrote about the sun, about holidays and earthquakes, with the exact moment, for enrich.py to compare with the place they say they live."""
     out = []
     for i, m in theirs:
+        if m["at"] and len(m["text"]) < 200 and (hit := QUAKE.search(m["text"])) and not ELSEWHERE.search(m["text"]) and not NO_QUAKE.search(m["text"]):
+            out.append({"at": m["at"].isoformat(), "utc": m["at"].replace(tzinfo=my_tz).astimezone(timezone.utc).isoformat(), "kind": "earthquake", "text": quote(m["text"], hit, 25), "n": i + 1})
+            continue
         if m["at"] and len(m["text"]) < 200 and not NOT_NOW.search(m["text"]) and not ELSEWHERE.search(m["text"]) and not HEARSAY.search(m["text"]):
             for kind, rx in (*SUN, ("holiday", HOLIDAY)):
                 hit = re.search(rx, m["text"], 0 if kind == "holiday" else re.I)

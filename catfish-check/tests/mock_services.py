@@ -4,10 +4,15 @@ install(enrich) replaces enrich.http and enrich.fetch_list so no test touches th
 one of the lists that are kept on this computer.
 """
 
+import bz2
+import functools
+import io
 import json
 import struct
+import tarfile
 import tempfile
 import time
+import zipfile
 
 NOW = int(time.time())
 
@@ -42,6 +47,7 @@ def install(enrich, overrides=None):
             if part in url:
                 if isinstance(body, Exception):
                     raise body
+                body = body() if callable(body) else body
                 return body if isinstance(body, bytes) else body.encode() if isinstance(body, str) else json.dumps(body).encode()
         raise OSError("unmocked list: " + url)
 
@@ -49,6 +55,36 @@ def install(enrich, overrides=None):
     enrich.fetch_list = fake_list
     enrich.OFFLINE = False
     enrich.CHECKS.clear()
+
+
+@functools.lru_cache(None)
+def bank_codes():
+    """A small copy of the library schwifty: 10,020 made-up banks and a few with a name."""
+    named = [("DE", "37040044", "Commerzbank"), ("PL", "10901014", "Bank of Testing"), ("LT", "32500", "Revolut Bank UAB")]
+    data = {"schwifty/bank_registry/generated_xx.json": [{"country_code": "XX", "bank_code": f"{i:06d}", "name": f"Bank {i}"} for i in range(10_020)],
+            "schwifty/bank_registry/generated_pl.v2.json": {"entries": [{"country_code": c, "bank_codes": [n], "name": name} for c, n, name in named]},
+            "schwifty/bank_registry/manual_ua.json": [{"country_code": "UA", "bank_code": "300012", "name": "Old Bank", "status": "closed"}],
+            "schwifty/iban_registry/generated.json": {**{f"{a}{b}": {"positions": {"bank_code": [0, 4]}} for a in "ABCDEF" for b in "ABCDEFGHIJ"}, "DE": {"positions": {"bank_code": [0, 8]}}, "PL": {"positions": {"bank_code": [0, 8]}},
+                                                      "LT": {"positions": {"bank_code": [0, 5]}}, "UA": {"positions": {"bank_code": [0, 6]}}, "GB": {"positions": {"bank_code": [0, 4]}}}}
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, body in data.items():
+            z.writestr(name, json.dumps(body))
+    return out.getvalue()
+
+
+@functools.lru_cache(None)
+def zip_codes():
+    """A small copy of the library zipcodes: three real places and 30,000 made-up ones."""
+    rows = [{"zip_code": z, "city": c, "state": s, "lat": a, "long": b, "country": "US", "acceptable_cities": [], "unacceptable_cities": more} for z, c, s, a, b, more in (
+        ("77002", "Houston", "TX", "29.75", "-95.37", []), ("77450", "Katy", "TX", "29.75", "-95.74", []), ("90210", "Beverly Hills", "CA", "34.10", "-118.42", []), ("10001", "New York", "NY", "40.75", "-73.99", ["Manhattan"]),
+        *((f"{n:05d}", "Nowhere", "ZZ", "0", "0", []) for n in range(20_000, 50_100)))]
+    body, out = bz2.compress(json.dumps(rows).encode(), 1), io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w:gz") as t:
+        info = tarfile.TarInfo("zipcodes-1/src/zips.json.bz2")
+        info.size = len(body)
+        t.addfile(info, io.BytesIO(body))
+    return out.getvalue()
 
 
 def dns_reply(code, *ips):
@@ -237,6 +273,12 @@ ROUTES = {
     "list:ofac-sanctioned": "0x8589427373D6D84E98730D7795D8f6f8731FDA16\n1P5ZEDWTKTFGxQjZphgWPQUpe554WKDfHQ\n",
     "list:tor-exit-nodes": "198.51.100.7\n", "list:output/vpn/": "192.0.2.0/24\n", "list:output/datacenter/": "198.18.0.0/15\n",
     "list:": "".join(f"known-scam-{i}.example\n" for i in range(200)),
+    # round sixteen
+    "https://crates.io/": (404, "", {}), "https://rubygems.org/": (404, {"error": "Not Found"}, {}), "https://registry.npmjs.org/": (200, {"objects": [], "total": 0}, {}), "https://data.vermont.gov/": (200, [], {}),
+    "https://sitecheck.sucuri.net/": (200, {"site": {"input": "http://shop.example/", "final_url": "https://www.shop.example/"}, "scan": {"duration": 1}, "links": {"urls": ["/", "/about"]}}, {}),
+    "https://api.dexscreener.com/": (200, {"pairs": [{"baseToken": {"address": "0x742d35Cc6634C0532925a3b844Bc454e4438f44e"}, "liquidity": {"usd": 5000000.5}, "pairCreatedAt": 1681492871000}]}, {}), "https://arquivo.pt/": (200, "", {}), "https://earthquake.usgs.gov/": (200, {"type": "FeatureCollection", "features": []}, {}),
+    "list:/schwifty-": bank_codes, "list:/zipcodes-": zip_codes, "list:disposable-phone-numbers.txt": "+15005550007\n+15005550008\n",
+    "list:fca-warning-list": "added,status,type,clone_of,name,site,fca_url,state\n" + "\n".join(f"2026-11-01,live,unauthorised,,Firm {i},uk-warned-{i}.example,https://www.fca.org.uk/x,page" for i in range(120)) + "\n2026-11-01,live,clone,Real Bank,Fake,hid***.example,https://www.fca.org.uk/y,page\n",
     "https://t.me/markw_rig99": (200, '<div class="tgme_page_title">x</div><meta property="og:title" content="Engr Mark W.">'
                                       '<meta property="og:description" content="Offshore engineer. God first.">'
                                       '<meta property="og:image" content="https://cdn4.telesco.pe/file/abc.jpg">', {}),

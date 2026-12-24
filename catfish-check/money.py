@@ -7,6 +7,7 @@ import csv
 import io
 import json
 import re
+from datetime import datetime, timezone
 
 from common import country_name, country_of, plural, the_country
 from sources import got, kept
@@ -179,7 +180,29 @@ def token(w):
         t = (d.get("result") or {}).get(w["address"].lower()) if isinstance(d.get("result"), dict) else None
         if isinstance(t, dict) and t.get("token_symbol"):
             judge(w, t, name)
+            if not any(w["address"].lower() in a for a in REAL.values()):
+                E.check("Market of the coin", market, w)
             return
+
+
+def market(w):
+    """How old a coin is and how much money is in its markets, from DexScreener. A coin nobody can be paid out for is worth nothing, whatever its price says."""
+    d = got("https://api.dexscreener.com/latest/dex/tokens/" + w["address"])
+    if not isinstance(d, dict) or "pairs" not in d:
+        raise RuntimeError("the service didn't give an answer")
+    pairs = [p for p in d["pairs"] or [] if isinstance(p, dict) and str((p.get("baseToken") or {}).get("address") or "").lower() == w["address"].lower()]
+    if not pairs:
+        w["signals"].append(E.sig("warn", "No market DexScreener follows trades this coin, so there may be nobody to sell it to"))
+        return
+    pool, first = sum(share((p.get("liquidity") or {}).get("usd")) for p in pairs), min((share(p.get("pairCreatedAt")) for p in pairs if p.get("pairCreatedAt")), default=0)
+    since = datetime.fromtimestamp(first / 1000, timezone.utc) if first else None
+    w["facts"].append(E.fact("Money in its markets", f"${pool:,.0f}"))
+    if since:
+        w["facts"].append(E.fact("Traded since", f"{E.iso_day(since)} ({E.age_text(since)})"))
+        if E.days_since(since) < 60:
+            w["signals"].append(E.sig("warn", f"This coin has only been traded since {E.iso_day(since)}. Most coins that new are worth nothing a few months later"))
+    if pool < 20_000:
+        w["signals"].append(E.sig("warn", f"Only about ${pool:,.0f} is in the markets of this coin. That is all its owners together could get out, whatever the price says"))
 
 
 def share(value):
@@ -220,6 +243,7 @@ def solana_coin(w):
     if not isinstance(d, dict) or "risks" not in d:
         raise RuntimeError("the service didn't give an answer")
     w["facts"].append(E.fact("This is a coin, not a wallet", "on Solana"))
+    E.check("Market of the coin", market, w)
     grave = [str(x.get("name")) for x in d.get("risks") or [] if isinstance(x, dict) and x.get("level") == "danger"]
     if grave:
         w["signals"].append(E.sig("warn", f"The checking service RugCheck sees serious risks in this coin: {', '.join(grave[:3]).lower()}. New coins are often made to take people's money", "reports"))

@@ -922,7 +922,7 @@ const DATA = /*__CATFISH_DATA__*/null;
     $("accounts").append(el("div", { class: "sub-title", text: "Profile details" }), el("div", { class: "items" }, ranked.map(card),
       rest.length ? el("details", { class: "more" }, el("summary", { text: "Show " + plural(rest.length, "more profile") + " (" + rest.slice(0, 3).map((p) => p.platform).join(", ") + (rest.length > 3 ? "…" : "") + ")" }), el("div", { class: "items", style: "margin-top:12px" }, rest.map(card))) : null,
       pw.map((w) => el("div", { class: "item" }, el("div", { class: "head" }, el("span", { class: "title", text: "Dating profile history" })),
-        el("p", { class: "detail", text: w.first ? "First saved by the Wayback Machine on " + fmtDay(w.first) + " (" + w.age + ")." : "The Wayback Machine has never saved this profile. That is normal for app profiles." }),
+        el("p", { class: "detail", text: w.first ? "First saved by " + (w.by || "the Wayback Machine") + " on " + fmtDay(w.first) + " (" + w.age + ")." : "The Wayback Machine has never saved this profile. That is normal for app profiles." }),
         w.link ? pills([{ label: "Open the oldest copy", url: w.link }]) : null))),
       el("p", { class: "caution", text: "Accounts found by username may belong to someone else who uses the same handle. Don't contact them." }));
   }
@@ -1163,7 +1163,7 @@ const DATA = /*__CATFISH_DATA__*/null;
     const wb = Object.fromEntries((D.wayback || []).map((w) => [w.url, w]));
     group("Links", sentLinks.map((l) => {
       const w = wb[l.domain];
-      const o = Object.assign({}, l, { facts: (l.facts || []).concat(w ? [{ label: "First saved by the Wayback Machine", value: w.first ? fmtDay(w.first) + " (" + w.age + ")" : "Never" }] : []) });
+      const o = Object.assign({}, l, { facts: (l.facts || []).concat(w ? [{ label: "First saved by " + (w.by || "the Wayback Machine"), value: w.first ? fmtDay(w.first) + " (" + w.age + ")" : "Never" }] : []) });
       return sentItem(l.domain || l.input, l.hops && l.hops.length > 1 ? "Short link" : "", o,
         l.input !== l.domain ? el("p", { class: "detail", text: l.input + (l.final !== l.input && l.hops.length > 1 ? " → " + l.final : "") }) : null, null,
         l.shot ? el("figure", { class: "shot" }, el("a", { href: l.shot, target: "_blank", rel: "noopener" }, el("img", { src: l.shot, loading: "lazy", alt: "Picture of " + l.domain })),

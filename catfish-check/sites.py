@@ -107,6 +107,31 @@ def google_page(domain, r):
         r["signals"].append(E.sig("warn", "Google marks some pages on this site as dangerous", "reports"))
 
 
+HYIP = re.compile(r"[/?&]a=(signup|login|cust|support|faq|rules|forgot_password)\b")   # pages of GoldCoders HYIP Manager
+
+
+def sitecheck(domain, r):
+    """What the security company Sucuri sees when its own scanner opens the site: whether it is on a blacklist, where it leads, and what it is built with."""
+    d = got("https://sitecheck.sucuri.net/api/v3/?scan=" + urllib.parse.quote(domain), timeout=35)
+    if not isinstance(d, dict) or not isinstance(d.get("site"), dict) or "scan" not in d:
+        raise RuntimeError("the service didn't give an answer")
+    lists = sorted({str(b.get("vendor")) for b in d.get("blacklists") or [] if isinstance(b, dict) and b.get("vendor")})
+    if lists:
+        r["signals"].append(E.sig("bad", f"{', '.join(lists)} {'has' if len(lists) == 1 else 'have'} this site on {'its' if len(lists) == 1 else 'their'} blacklist, says the security company Sucuri", "reports"))
+    elif any(isinstance(x, dict) and x.get("type") for x in ((d.get("warnings") or {}).get("security") or {}).get("malware") or []):
+        r["signals"].append(E.sig("warn", "The security company Sucuri found harmful code on this site", "reports"))
+    failed = bool((d.get("warnings") or {}).get("scan_failed"))
+    r["facts"].append(E.fact("Sucuri SiteCheck", ", ".join(lists) if lists else "Couldn't be opened" if failed else "No warning"))
+    final = str(d["site"].get("final_url") or "")
+    if "suspendedpage" in final:
+        r["signals"].append(E.sig("info", "The company that hosts this site has switched it off. That happens after complaints, and also when a bill isn't paid"))
+    elif host_of(final) and E.registrable(host_of(final)) != E.registrable(domain):
+        r["signals"].append(E.sig("info", f"Whoever opens this site is sent on to {host_of(final)}. Check that one too"))
+    pages = {m for u in (d.get("links") or {}).get("urls") or [] for m in HYIP.findall(str(u))}
+    if len(pages) >= 2 and pages & {"signup", "cust"}:
+        r["signals"].append(E.sig("bad", "This site is built with a ready-made kit for \"high yield investment\" sites. Those promise daily profit and pay the first people with the money of the next ones, until they close"))
+
+
 def visits(domain, r):
     """How well known a site is, from the Tranco list of the million most visited ones."""
     d = got("https://tranco-list.eu/api/ranks/domain/" + urllib.parse.quote(domain))

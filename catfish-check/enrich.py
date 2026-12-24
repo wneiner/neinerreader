@@ -861,6 +861,19 @@ def wayback_checks(case, links):
     out = []
 
     def first_capture(target):
+        try:
+            return at_wayback(target)
+        except Offline:
+            raise
+        except Exception as exc:   # the Wayback Machine turns many away. Portugal's archive keeps sites from all over the world too, but far fewer, so only what it has says something
+            status, d, _ = look("https://arquivo.pt/wayback/cdx?output=json&limit=1&fl=timestamp&url=" + urllib.parse.quote(target, safe=""), timeout=20)
+            ts = str((d or {}).get("timestamp") or "") if status == 200 and isinstance(d, dict) else ""
+            if not re.fullmatch(r"\d{14}", ts):
+                raise exc
+            when = datetime.strptime(ts[:8], "%Y%m%d").replace(tzinfo=timezone.utc)
+            out.append({"url": target, "first": iso_day(when), "age": age_text(when), "by": "Arquivo.pt, Portugal's web archive", "link": f"https://arquivo.pt/wayback/{ts}/{target}"})
+
+    def at_wayback(target):
         status, d, _ = look("https://web.archive.org/cdx/search/cdx?output=json&limit=1&fl=timestamp&url="
                             + urllib.parse.quote(target, safe=""), timeout=20)
         if status != 200:
@@ -1065,7 +1078,7 @@ def story_checks(case, flights=(), ships=()):
         item("Occupation", "manual", "There is no automatic registry for this job. Look for them on the employer's site and on LinkedIn.", links=[
             {"label": "Search name + job", "url": "https://www.google.com/search?q=" + q(f'"{full}" {case.get("occupation", "")}')}])
     jobs += sources.story_jobs(case, kinds, first, last, item)
-    jobs += traces.name_jobs(case, first, last, kinds, item) + traces.foreign_register(case, item) + traces.address(case, item) + traces.reddit_reports(case, item)
+    jobs += traces.name_jobs(case, first, last, kinds, item) + traces.foreign_register(case, item) + traces.address(case, item) + traces.zip_code(case, item) + traces.reddit_reports(case, item)
     jobs += traces.scam_haters(case, first, last, item) + traces.telegram_posts(case, item) + traces.flights(flights, item) + traces.ships(ships, item) + traces.fake_firm(case, item) + records.jobs(case, first, last, item)
     run_parallel(jobs)
     order = {"found": 0, "not_found": 0, "manual": 1}
@@ -1301,7 +1314,7 @@ def link_checks(case, extra=(), pictured=(), case_dir="", mailed=()):
             elif bad:
                 r["signals"].append(sig("warn", f"{plural(bad, 'security vendor')} flag this site", "reports"))
 
-        jobs = [(f"Domain age {domain}", age), (f"Hosting {domain}", hosting), (f"urlscan {domain}", urlscan),
+        jobs = [(f"Domain age {domain}", age), (f"Hosting {domain}", hosting), (f"urlscan {domain}", urlscan), (f"Sucuri SiteCheck {domain}", lambda: sites.sitecheck(domain, r)),
                 (f"Cloudflare safety filter {domain}", lambda: blocked("Cloudflare", lambda: sources.security_dns(host))), (f"Google safety page {domain}", lambda: sites.google_page(domain, r)),
                 (f"Popularity {domain}", lambda: sites.visits(domain, r)), (f"Artists Against 419 {domain}", lambda: traces.fake_site(domain, r))]
         if os.environ.get("VT_API_KEY"):

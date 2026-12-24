@@ -721,8 +721,19 @@ def spam_calls(digits, out):
 
 
 def throwaway(digits, out):
+    try:
+        if "+" + digits in kept_list("throwaway-now.txt"):
+            out["signals"].append(E.sig("bad", "This number is one of the 1,000 throwaway numbers used most at the moment, on a list by the security company Castle. Anyone can read the messages sent to those, so nobody really owns it", "reports"))
+            return
+        missing = False
+    except E.Offline:
+        raise
+    except Exception:   # the bigger list may still know it
+        missing = True
     seen = kept_list("throwaway-numbers.json").get(digits)
     if not seen:
+        if missing:
+            raise RuntimeError("one of the two lists couldn't be read")
         return
     when = E.parse_date(seen)
     if when and E.days_since(when) > 730:   # long enough for the number to have been given to someone else
@@ -789,9 +800,10 @@ SCAM_LISTS = (   # run by volunteers. Each has mistakes, so one alone is a cauti
     ("PhishDestroy", "phishdestroy/destroylist/main/list.txt"), ("Jarelllama", "jarelllama/Scam-Blocklist/main/lists/wildcard_domains/scams.txt"),
     ("Global Anti-Scam Org", "elliotwutingfeng/GlobalAntiScamOrg-blocklist/main/global-anti-scam-org-scam-urls.txt"), ("DurableNapkin", "durablenapkin/scamblocklist/master/hosts.txt"),
     ("Crypto Scam Feed", "spmedia/Crypto-Scam-and-Crypto-Phishing-Threat-Intel-Feed/main/detected_urls.txt"), ("Spam404", "Spam404/lists/master/main-blacklist.txt"), ("Chống Lừa Đảo, Vietnam's anti-scam project", "elliotwutingfeng/ChongLuaDao-Phishing-Blocklist/main/urls.txt"),
-    ("OpenPhish", "openphish/public_feed/refs/heads/main/feed.txt"), ("Watchlist Internet, Austria's list of fake shops", "nice42q/watchlist-internet/main/blocklist-domains.txt"), ("Polkadot", "polkadot-js/phishing/master/all.json"), ("CryptoScamDB", "CryptoScamDB/blacklist/master/data/urls.yaml"))
+    ("OpenPhish", "openphish/public_feed/refs/heads/main/feed.txt"), ("Watchlist Internet, Austria's list of fake shops", "nice42q/watchlist-internet/main/blocklist-domains.txt"), ("Polkadot", "polkadot-js/phishing/master/all.json"), ("CryptoScamDB", "CryptoScamDB/blacklist/master/data/urls.yaml"),
+    ("The DSP Project, sites found by Discord communities", "Discord-AntiScam/scam-links/main/list.txt"), ("SCAMA.NET", "scamaNet/blocklist/main/blocklist.txt"))
 OFAC = "0xB10C/ofac-sanctioned-digital-currency-addresses/lists/sanctioned_addresses_"
-OTHER_LISTS = {"throwaway-numbers.json": "iP1SMS/disposable-phone-numbers/master/number-list.json", "wallets-scamsniffer.json": "scamsniffer/scam-database/main/blacklist/address.json",
+OTHER_LISTS = {"throwaway-numbers.json": "iP1SMS/disposable-phone-numbers/master/number-list.json", "throwaway-now.txt": "castle/disposable-phone-numbers/main/disposable-phone-numbers.txt", "wallets-scamsniffer.json": "scamsniffer/scam-database/main/blacklist/address.json",
                "wallets-mew.json": "MyEtherWallet/ethereum-lists/master/src/addresses/addresses-darklist.json", "tor.txt": "SecOps-Institute/Tor-IP-Addresses/master/tor-exit-nodes.lst",
                "wallets-etherscan.csv": "forta-network/labelled-datasets/main/labels/1/phishing_scams.csv", "wallets-forta.csv": "forta-network/labelled-datasets/main/labels/1/etherscan_malicious_labels.csv",
                "vpn.txt": "X4BNet/lists_vpn/main/output/vpn/ipv4.txt", "hosting.txt": "X4BNet/lists_vpn/main/output/datacenter/ipv4.txt",
@@ -855,8 +867,8 @@ def tidy_domains(body):
         data = json.loads(text)
         rows = data if isinstance(data, list) else data.get("blacklist") or data.get("deny") or []
     else:
-        rows = [re.sub(r"^(?:- name: |0\.0\.0\.0\s+|127\.0\.0\.1\s+|\*\.)", "", line.strip()) for line in text.splitlines() if line.strip() and line[0] not in "#![ "]
-    found = {re.sub(r"^https?://|[/?#:].*$", "", str(r).strip().lower()).removeprefix("www.") for r in rows}
+        rows = [re.sub(r"^(?:- name: |0\.0\.0\.0\s+|127\.0\.0\.1\s+|\|\||\*\.)", "", line.strip()) for line in text.splitlines() if line.strip() and line[0] not in "#![ "]
+    found = {re.sub(r"^https?://|[/?#:^].*$", "", str(r).strip().lower()).removeprefix("www.") for r in rows}
     found = {r for r in found if re.fullmatch(r"[a-z0-9_-]+(\.[a-z0-9_-]+)+", r)}
     if len(found) < 100:
         raise RuntimeError("the list has a new layout, so it wasn't used")
@@ -1090,10 +1102,13 @@ def turned(name):
 def nice(text):
     """Without the shouting that registers are written in."""
     text = " ".join(str(text or "").split())
-    return text.title() if text.isupper() else text
+    if not text.isupper():
+        return text
+    return re.sub(r"\b(?:Llc|Llp|Lp|Pllc|Usa|Ny|Nyc|Ii|Iii)\b", lambda m: m.group(0).upper(), re.sub(r"(?<=[a-z])'S\b", "'s", text.title()))
 
 
-# Registers for one kind of work: (state, what it lists, table, the columns asked for, where(), row() as above, which jobs it fits, page to search by hand). The gender, race and birth year some of them publish aren't asked for.
+NOTARY, RACING = r"\bnotary", r"\b(?:jockey|race ?horses?|horse (?:racing|trainer|breeder|owner)|horse ?racer|exercise rider)\b"
+# Registers for one kind of work: (state, what it lists, table, the columns asked for, where(), row() as above, which jobs it fits, page to search by hand or "" for the table itself). The gender, race and birth year some of them publish aren't asked for.
 WORK = (
     ("TX", "Texas nurses (RN)", "https://data.texas.gov/resource/tgb2-j935.json", "first_name,last_name,license_status,texas_license_issuance_date", by_two("first_name", "last_name"),
      lambda r: (f"{r.get('first_name')} {r.get('last_name')}", "Registered nurse", r.get("license_status"), "", r.get("texas_license_issuance_date")), r"\bnurse|\brn\b", "https://txbn.boardsofnursing.org/licenselookup"),
@@ -1117,7 +1132,50 @@ WORK = (
      lambda r: (f"{r.get('firstname')} {r.get('lastname')}", "Certified public accountant", r.get("status"), r.get("city"), r.get("originalissue")), r"\baccountant|\bcpa\b", "https://acb.wa.gov/licensee-search"),
     ("OR", "Oregon contractors", "https://data.oregon.gov/resource/g77e-6bhs.json", "rmi_name,full_name,license_type,city,lic_exp_date,orig_regis_date", by_name("rmi_name"),
      lambda r: (r.get("rmi_name"), f"Contractor, {nice(r.get('full_name'))}", "expires " + str(r.get("lic_exp_date"))[:10], r.get("city"), r.get("orig_regis_date")), r"\b(contractor|builder|roofer|construction|carpenter|plumber)", "https://search.ccb.state.or.us/search/"),
+    ("OR", "Oregon electricians, plumbers and other building trades", "https://data.oregon.gov/resource/vhbr-cuaq.json", "full_name,lictype,lic_status,city", by_name("full_name"),
+     lambda r: (r.get("full_name"), re.sub(r"^[\w ]{1,4}-", "", str(r.get("lictype") or "")), r.get("lic_status"), r.get("city"), ""), r"\b(electrician|plumber|elevator|boiler|building inspector)", ""),
+    ("OR", "Oregon notaries", "https://data.oregon.gov/resource/j2pk-zk6z.json", "first_name,last_name,city,effective_date,expiration_date", by_two("first_name", "last_name"),
+     lambda r: (f"{r.get('first_name')} {r.get('last_name')}", "Notary", "expires " + str(r.get("expiration_date"))[:10], r.get("city"), r.get("effective_date")), NOTARY, ""),
+    ("VT", "Vermont electricians, plumbers and other building trades", "https://data.vermont.gov/resource/cy8e-89cz.json", "first_name,last_name,type_desc,level_desc,city,license_exp_date", by_two("first_name", "last_name"),
+     lambda r: (f"{r.get('first_name')} {r.get('last_name')}", f"{r.get('type_desc')}, {r.get('level_desc')}", "expires " + str(r.get("license_exp_date"))[:10], r.get("city"), ""), r"\b(electrician|plumber|elevator|boiler|gas (?:fitter|installer|technician))", ""),
+    ("NY", "New York notaries", "https://data.ny.gov/resource/rwbv-mz6z.json", "commission_holder_name,commissioned_county,term_issue_date,term_expiration_date", by_name("commission_holder_name"),
+     lambda r: (r.get("commission_holder_name"), "Notary", "expires " + str(r.get("term_expiration_date"))[:10], r.get("commissioned_county"), ""), NOTARY, "https://appext20.dos.ny.gov/nydos/selSearchType.do"),
+    ("NY", "New York crane operators", "https://data.ny.gov/resource/bu6a-ty84.json", "first_name,last_name,class,certificate_status,issued_date", by_two("first_name", "last_name"),
+     lambda r: (f"{r.get('first_name')} {r.get('last_name')}", f"Crane operator, {r.get('class')}", r.get("certificate_status"), "", ""), r"\bcrane\b", ""),
+    ("NY", "New York blasters", "https://data.ny.gov/resource/65tz-hymq.json", "first_name,last_name,class,certificate_status", by_two("first_name", "last_name"),
+     lambda r: (f"{r.get('first_name')} {r.get('last_name')}", f"Blaster, {r.get('class')}", r.get("certificate_status"), "", ""), r"\bblast(?:er|ing)\b|\bexplosives?\b", ""),
+    ("NY", "New York pyrotechnicians", "https://data.ny.gov/resource/83wd-skw3.json", "first_name,last_name,class,license_status", by_two("first_name", "last_name"),
+     lambda r: (f"{r.get('first_name')} {r.get('last_name')}", f"Pyrotechnician, {r.get('class')}", r.get("license_status"), "", ""), r"\bpyrotech|\bfireworks?\b", ""),
+    ("NY", "New York elevator mechanics and inspectors", "https://data.ny.gov/resource/cxfs-ya8e.json", "first_name,last_name,license_type,license_status", by_two("first_name", "last_name"),
+     lambda r: (f"{r.get('first_name')} {r.get('last_name')}", re.sub(r" License(?: \(\w+\))?$", "", str(r.get("license_type") or "")), r.get("license_status"), "", ""), r"\belevator", ""),
+    ("NY", "New York asbestos workers", "https://data.ny.gov/resource/95bk-87hc.json", "first_name,last_name,endorsement_type,certificate_status", by_two("first_name", "last_name"),
+     lambda r: (f"{r.get('first_name')} {r.get('last_name')}", r.get("endorsement_type"), r.get("certificate_status"), "", ""), r"\basbestos", ""),
+    ("NY", "New York mold assessors and removers", "https://data.ny.gov/resource/h6jr-vxqt.json", "first_name,last_name,license_type,license_status", by_two("first_name", "last_name"),
+     lambda r: (f"{r.get('first_name')} {r.get('last_name')}", re.sub(r" License(?: \(\w+\))?$", "", str(r.get("license_type") or "")), r.get("license_status"), "", ""), r"\bmold\b", ""),
+    ("NY", "New York home inspectors", "https://data.ny.gov/resource/r9fr-48vu.json", "first_name,last_name,hi_business_name,business_city,current_expire_date,original_issue_date", by_two("first_name", "last_name"),
+     lambda r: (f"{r.get('first_name')} {r.get('last_name')}", f"Home inspector, {nice(r.get('hi_business_name'))}", "expires " + str(r.get("current_expire_date"))[:10], r.get("business_city"), r.get("original_issue_date")), r"\b(?:home|house|property) inspect", "https://appext20.dos.ny.gov/nydos/selSearchType.do"),
+    ("NY", "New York appraisers", "https://data.ny.gov/resource/3nr4-s9yt.json", "applicant_name,license_type,business_city,exp_date,org_date", by_last("applicant_name"),
+     lambda r: (turned(r.get("applicant_name")), nice(r.get("license_type")), "expires " + str(r.get("exp_date"))[:10], r.get("business_city"), r.get("org_date")), r"\bappraiser", "https://appext20.dos.ny.gov/nydos/selSearchType.do"),
+    ("NY", "New York licensed guides", "https://data.ny.gov/resource/q9d5-zxbn.json", "last_name,name,activity_type_desc,city,expiration_date", lambda f, l: f"upper(last_name) like {quoted(l + '%')} AND upper(name) like {quoted(f + '%')}",
+     lambda r: (f"{r.get('name')} {re.sub(r',.*$', '', str(r.get('last_name') or ''))}", f"Guide, {r.get('activity_type_desc')}", "expires " + str(r.get("expiration_date"))[:10], r.get("city"), ""), r"\b(?:fishing|hunting|hiking|climbing|rafting|wilderness|outdoors?|river|mountain|camping|adventure) guide", ""),
+    ("NY", "New York horse racing", "https://data.ny.gov/resource/cz9u-yj7m.json", "name,occupation,eligibility,expires", by_name("name"),
+     lambda r: (r.get("name"), nice(r.get("occupation")), str(r.get("eligibility") or ""), "", ""), RACING, ""),
+    ("TX", "Texas notaries", "https://data.texas.gov/resource/gmd3-bnrd.json", "first_name,last_name,effective_date,expire_date", by_two("first_name", "last_name"),
+     lambda r: (f"{r.get('first_name')} {r.get('last_name')}", "Notary", "expires " + str(r.get("expire_date") or ""), "", ""), NOTARY, ""),
+    ("TX", "Texas home inspectors", "https://data.texas.gov/resource/pkr9-9isv.json", "first_name,last_name,license_type,status,county,original_license_date", by_two("first_name", "last_name"),
+     lambda r: (f"{r.get('first_name')} {r.get('last_name')}", f"{r.get('license_type')} inspector", r.get("status"), r.get("county"), r.get("original_license_date")), r"\b(?:home|house|property|real estate) inspect", "https://www.trec.texas.gov/apps/license-holder-search/"),
+    ("TX", "Texas horse and greyhound racing", "https://data.texas.gov/resource/2bw4-yv8x.json", "first_name,last_name,badge_desc,status_code,end_date", by_two("first_name", "last_name"),
+     lambda r: (f"{r.get('first_name')} {r.get('last_name')}", re.sub(r"^\d+ - ", "", str(r.get("badge_desc") or "")), {"ACTV": "active", "EXPD": "expired"}.get(r.get("status_code"), str(r.get("status_code") or "")), "", ""), RACING, ""),
+    ("CO", "Colorado notaries", "https://data.colorado.gov/resource/k4uv-yvnk.json", "firstname,lastname,commissionstart,commissionexpire", by_two("firstname", "lastname"),
+     lambda r: (f"{r.get('firstname')} {r.get('lastname')}", "Notary", "expires " + str(r.get("commissionexpire"))[:10], "", ""), NOTARY, ""),
+    ("DE", "Delaware notaries", "https://data.delaware.gov/resource/q8dr-mj6p.json", "full_name,city,expiration", by_name("full_name"),
+     lambda r: (r.get("full_name"), "Notary", "expires " + str(r.get("expiration"))[:10], r.get("city"), ""), NOTARY, ""),
+    ("DE", "Delaware ambulance crews", "https://data.delaware.gov/resource/ngcw-h7p4.json", "first_name,last_name,emt,emt_status,emr,emr_status", by_two("first_name", "last_name"),
+     lambda r: (f"{r.get('first_name')} {r.get('last_name')}", "Emergency medical technician" if r.get("emt") == "Yes" else "First responder" if r.get("emr") == "Yes" else "Fire school certificate", r.get("emt_status") or r.get("emr_status"), "", ""),
+     r"\bemt\b|\bemergency medical|\bambulance|\bfirst responder", ""),
 )
+WORK_NOTES = {"New York crane operators": "New York City licenses its own.", "New York elevator mechanics and inspectors": "New York City licenses its own.", "Delaware ambulance crews": "Paramedics are on another list.",
+              "New York horse racing": "It has everyone who works with racehorses at a track, and the owners.", "Texas horse and greyhound racing": "It has everyone who works at a track, and the owners."}
 CO_CODES = {"RN": "Registered nurse", "PN": "Practical nurse", "DR": "Physician", "DEN": "Dentist", "PHA": "Pharmacist", "PE": "Professional engineer", "PLS": "Land surveyor", "COS": "Cosmetologist",
             "JW": "Journeyman electrician", "ME": "Master electrician", "CPA": "Accountant", "NA": "Nurse aide", "VET": "Veterinarian", "PSY": "Psychologist", "PA": "Physician assistant"}
 SYNONYMS = ((r"\b(doctor|surgeon|physician|cardiologist|psychiatrist|pediatrician|anesthesiologist)", ("physician", "medical doctor", "surgeon")), (r"\bnurse", ("nurse",)), (r"\breal estate|\brealtor", ("real estate", "broker", "salesperson")),
@@ -1132,7 +1190,21 @@ COMPANIES = {
     "TX": ("Texas", "https://data.texas.gov/resource/9cir-efmm.json", "taxpayer_name", lambda r: (r.get("taxpayer_name"), r.get("taxpayer_city"), r.get("sos_charter_date") or r.get("responsibility_beginning_date"))),
     "CO": ("Colorado", "https://data.colorado.gov/resource/4ykn-tg5h.json", "entityname", lambda r: (r.get("entityname"), r.get("entitystatus"), r.get("entityformdate"))),
     "CT": ("Connecticut", "https://data.ct.gov/resource/n7gp-d28j.json", "name", lambda r: (r.get("name"), r.get("status"), r.get("date_registration"))),
+    "OR": ("Oregon", "https://data.oregon.gov/resource/tckn-sxa6.json", "business_name", lambda r: (r.get("business_name"), nice(r.get("entity_type")), r.get("registry_date"))),
 }
+# The same registers asked the other way round, for people who say they have a firm: (columns, where(), row() giving person, firm, what is known about it, since when). Home addresses some of them publish aren't asked for.
+OWNERS = {
+    "NY": ("https://data.ny.gov/resource/n9v6-gdp6.json", "chairman_name,current_entity_name,location_city,initial_dos_filing_date", by_name("chairman_name"),
+           lambda r: (r.get("chairman_name"), r.get("current_entity_name"), nice(r.get("location_city")), r.get("initial_dos_filing_date")), "head of a corporation"),
+    "TX": ("https://data.texas.gov/resource/jrea-zgmq.json", "taxpayer_name,outlet_name,outlet_city,outlet_permit_issue_date", by_name("taxpayer_name"),
+           lambda r: (r.get("taxpayer_name"), r.get("outlet_name"), nice(r.get("outlet_city")), r.get("outlet_permit_issue_date")), "owner of a shop or business that pays sales tax"),
+    "CO": ("https://data.colorado.gov/resource/4ykn-tg5h.json", "agentfirstname,agentlastname,entityname,entitystatus,entityformdate", by_two("agentfirstname", "agentlastname"),
+           lambda r: (f"{r.get('agentfirstname')} {r.get('agentlastname')}", re.sub(r", (?:Dissolved|Delinquent|Withdrawn|Colorado Authority)\b.*$", "", str(r.get("entityname") or "")), r.get("entitystatus"), r.get("entityformdate")), "contact of a company"),
+    "OR": ("https://data.oregon.gov/resource/tckn-sxa6.json", "first_name,last_name,business_name,city,registry_date", by_two("first_name", "last_name"),
+           lambda r: (f"{r.get('first_name')} {r.get('last_name')}", r.get("business_name"), nice(r.get("city")), r.get("registry_date")), "contact of a company"),
+}
+HAS_A_FIRM = r"\b(?:owner|own (?:a|my|business)|entrepreneur|business ?(?:man|woman|person)|self[- ]employed|founder|co-?founder|ceo|president|proprietor|freelance\w*|contractor|builder|restaurateur|landlord|property developer|trader|importer|exporter|consultant)\b"
+MODELS = "https://data.ny.gov/resource/hder-iq9y.json"
 FINDER = {"CO": "https://apps2.colorado.gov/dora/licensing/lookup/licenselookup.aspx", "CT": "https://www.elicense.ct.gov/Lookup/LicenseLookup.aspx", "DE": "https://delpros.delaware.gov/OH_VerifyLicense",
           "IL": "https://online-dfpr.micropact.com/lookup/licenselookup.aspx", "WA": "https://fortress.wa.gov/doh/providercredentialsearch/", "TX": "https://www.tdlr.texas.gov/LicenseSearch/"}
 
@@ -1182,13 +1254,14 @@ def story_jobs(case, kinds, first, last, item):
             item(f"{name} licence register", "not_found", f"No licence under \"{f} {l}\" in {name}. It covers {scope}, and not everyone needs a licence, so ask which one they have.", links=[{"label": "Search the register", "url": FINDER[state]}])
 
     def work(what, url, columns, where, row, page):
+        page = page or url.replace("/resource/", "/d/").removesuffix(".json")   # the table itself
         rows = [r for r in map(row, register(url, any_form(where, f, l), 100, columns)) if same(r[0])]
         rows.sort(key=lambda r: ("activ" not in fold(str(r[2])) and "current" not in fold(str(r[2])) and "expires" not in str(r[2]), "inactiv" in fold(str(r[2]))))
         if rows:
             item(what, "found", f"{plural(len(rows), 'licence')} under this name. {how_many(first, last)}{E.THIRD_PARTY}.",
                  [{"label": str(r[0]).title(), "sub": " · ".join(str(x) for x in (nice(r[1]), re.sub(r"\s*\([A-Z]\)$", "", str(r[2] or "")).capitalize(), str(r[3] or "").title(), f"since {year(r[4])}" if year(r[4]) else "") if x), "url": page} for r in rows[:6]])
         else:
-            item(what, "not_found", f"Nobody called \"{f} {l}\" is on this list. " + ("It has the owners of licensed firms, not the people who work for them." if "contractors" in what else "Everyone who does this work there has to be, unless they are licensed under another name, like one from before a marriage."), links=[{"label": "Search the register", "url": page}])
+            item(what, "not_found", f"Nobody called \"{f} {l}\" is on this list. " + ("It has the owners of licensed firms, not the people who work for them." if "contractors" in what else "Everyone who does this work there has to be, unless they are licensed under another name, like one from before a marriage.") + (" " + WORK_NOTES[what] if what in WORK_NOTES else ""), links=[{"label": "Search the register", "url": page}])
 
     def lawyers():
         rows = [r for r in register(NY_LAWYERS, any_form(by_two("first_name", "last_name"), f, l)) if same(f"{r.get('first_name')} {r.get('last_name')}")]
@@ -1219,7 +1292,7 @@ def story_jobs(case, kinds, first, last, item):
         rows = []
         if state in COMPANIES and len(key) >= 4:
             _, url, col, row = COMPANIES[state]
-            rows += [(n, f"{COMPANIES[state][0]} register", extra, since) for n, extra, since in map(row, register(url, f"upper({col}) like {quoted(core + '%')}", 40)) if E.company_key(n or "").startswith(key)]
+            rows += [(n, f"{COMPANIES[state][0]} register", extra, since) for n, extra, since in dict.fromkeys(map(row, register(url, f"upper({col}) like {quoted(core + '%')}", 100))) if E.company_key(n or "").startswith(key)]
         status, d, _ = E.look("https://api.gleif.org/api/v1/lei-records?page%5Bsize%5D=25&filter%5Bfulltext%5D=" + urllib.parse.quote(core))
         if status != 200 or not isinstance(d, dict):
             raise RuntimeError(f"HTTP {status}")
@@ -1235,6 +1308,31 @@ def story_jobs(case, kinds, first, last, item):
                  [{"label": str(n), "sub": " · ".join(str(x) for x in (src, extra, f"since {year(since)}" if year(since) else "") if x), "url": "https://www.google.com/search?q=" + urllib.parse.quote_plus(f'"{n}"')} for n, src, extra, since in rows[:6]])
         else:
             item("Their employer", "not_found", f"No company called \"{full}\" in {where}. Small firms and ones registered elsewhere won't be there, so look for a website and a phone number too.")
+
+    def owner():
+        """Firms that have this person as owner, head or contact, for people who say they have one."""
+        url, columns, where, row, part = OWNERS[state]
+        raw = register(url, any_form(where, f, l), 100, columns)
+        rows = list(dict.fromkeys(r for r in map(row, raw) if r[1] and same(r[0])))
+        place, key = STATE_NAMES.get(state, state), E.company_key(case.get("employer") or "")
+        theirs = [r for r in rows if len(key) >= 4 and (E.company_key(r[1]).startswith(key) or key.startswith(E.company_key(r[1])) and len(E.company_key(r[1])) >= 6)]
+        rows.sort(key=lambda r: (r not in theirs, bool(re.search(r"dissol|delinq|withdr|forfeit", str(r[2]), re.I)), -int(year(r[3]) or 0)))
+        if rows:
+            item(f"Firms in their name, {place}", "found", f"{'At least ' if len(raw) >= 100 else ''}{plural(len(rows), 'firm')} in {place} {'has' if len(rows) == 1 else 'have'} someone with this name as {part}. " + ("One of them is the employer they gave, which fits. " if theirs else "The employer they gave isn't among them. " if len(key) >= 4 else "")
+                 + f"{how_many(first, last)}{E.THIRD_PARTY}.",
+                 [{"label": nice(r[1]), "sub": " · ".join(str(x) for x in (str(r[0]).title(), r[2], f"since {year(r[3])}" if year(r[3]) else "") if x), "url": "https://www.google.com/search?q=" + urllib.parse.quote_plus(f'"{r[1]}"')} for r in rows[:6]])
+        else:
+            item(f"Firms in their name, {place}", "not_found", f"No firm in {place} has \"{f} {l}\" as {part}. Many firms are registered in another state or name somebody else there, so ask what theirs is called and look that up.")
+
+    def model_agency():
+        core = re.sub(r"[%_]", "", " ".join(re.sub(r"\b(ltd|limited|llc|inc|incorporated|corp|corporation|co|company|agency|management)\b\.?", " ", case["employer"], flags=re.I).split())).strip(" ,.")
+        rows = register(MODELS, f"upper(business_name) like {quoted(core + '%')} OR upper(dba) like {quoted(core + '%')}", 20, "business_name,dba,city,status") if len(core) >= 3 else []
+        page = [{"label": "Search the register", "url": "https://data.ny.gov/d/hder-iq9y"}]
+        if rows:
+            item("New York model agencies", "found", f"{plural(len(rows), 'agency', 'agencies')} with this name on the state's list. That the agency is real doesn't mean this person works there: call it on a number you find yourself.",
+                 [{"label": str(r.get("dba") or r.get("business_name")), "sub": " · ".join(str(x) for x in (r.get("business_name") if r.get("dba") else "", nice(r.get("city")), r.get("status")) if x), "url": page[0]["url"]} for r in rows[:5]])
+        else:
+            item("New York model agencies", "not_found", f"No agency called \"{case['employer'].strip()}\" is on the state's list. Agencies that manage models in New York have to be on it. Made-up ones ask for photos first and for fees later.", links=page, level="warn")
 
     def charity():
         """Every American charity has to file with the tax office. ProPublica makes those files searchable."""
@@ -1284,6 +1382,10 @@ def story_jobs(case, kinds, first, last, item):
         jobs += [(f"Licence register {what}", lambda a=(what, url, columns, where, row, page): work(*a)) for where_, what, url, columns, where, row, rx, page in WORK if where_ == state and re.search(rx, job)]
     if f and l and "legal" in kinds and state in ("NY", "US"):
         jobs.append(("New York lawyers", lawyers))
+    if f and l and state in OWNERS and ("business" in kinds or re.search(HAS_A_FIRM, job)):
+        jobs.append((f"Firms in their name {state}", owner))
+    if state == "NY" and len(E.company_key(case.get("employer") or "")) >= 4 and re.search(r"\bmodell?(?:ing|s)?\b", f"{job} {fold(case['employer'])}"):
+        jobs.append(("New York model agencies", model_agency))
     if first and last and "academic" in kinds:
         jobs.append(("OpenAlex", scholars))
     if len(E.company_key(case.get("employer") or "")) >= 4:
