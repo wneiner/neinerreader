@@ -519,13 +519,13 @@ class PhotoLookups(unittest.TestCase):
 
     def test_the_town_and_only_a_rough_position(self):
         asked = []
-        self.exif("55 deg 36' 18.00\" N, 13 deg 0' 13.00\" E")
+        self.exif("55 deg 36' 20.00\" N, 13 deg 0' 13.00\" E")
         with mock.patch.object(sources, "got", lambda url, **k: asked.append(url) or {"address": {"city": "Malmo", "country": "Sweden", "country_code": "se"}}):
             self.run_it()
             self.run_it()
         self.assertEqual(len(asked), 1)   # kept, so asked once
         self.assertIn("lat=55.61&lon=13.00", asked[0])
-        self.assertIn("taken: Malmo, Sweden (55.6050, 13.0036)", text_of({"signals": self.picture()["flags"]}))
+        self.assertIn("taken: Malmo, Sweden (55.6056, 13.0036)", text_of({"signals": self.picture()["flags"]}))
         self.exif("")
         self.assertEqual(self.run_it()["towns"], {})   # the photo is gone, so its town goes too
 
