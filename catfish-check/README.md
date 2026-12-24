@@ -61,6 +61,9 @@ contact the person. Use it on profiles that are talking to you, not to track peo
 | Fake firms | Their numbers, email addresses and employer, also the ones in the chat and in documents, against 1,756 fake or unregistered firms on the SEC's warning list, and email addresses against 420 on the French regulator's | Free |
 | If they threaten you | When a message reads like blackmail, the top of the page says what helps: not paying, how to keep pictures off the big platforms for free, and where to report it in the US and the UK | Free, offline |
 | Chats in other languages | Spanish, Portuguese, French, German, Italian and Dutch: money, codes, threats, promises of a fortune, investments, moving to WhatsApp, no video, secrecy, and names, ages and places they give. For twenty other languages the page says that only the English phrases were looked for | Free, offline |
+| Well-known tricks by name | "New number, and soon a bill to pay", "the safe account", "a bank card to give a parcel to", "vouchers for the boss" and 40 more, in seven languages, each with what to do now. Some take one sentence, others two to four parts over several days | Free, offline |
+| A second reader | A small language model on your own PC reads the whole chat and says who they claim to be, what they want, and whether it takes it for a scam. Nothing leaves the PC | Free, offline, opt-in (2.5 GB) |
+| If you already paid | What to do in the first hours, at the top of the page. It opens by itself when you wrote that you sent money | Free, offline |
 | Chat review by Claude | Tactics, contradictions, what counts in their favour, next steps | Opt-in, Anthropic API key |
 
 Without a key, reverse image search can't be automated short of scraping Google, so each photo gets
@@ -101,6 +104,20 @@ twilio.com (trial credit covers a lot of lookups), copy the Account SID and Auth
 console, and run `twilio-setup`. They're saved to `~/.config/catfish-check/twilio.env`, readable
 only by you, and passed to curl via stdin so they never show in the process list. Each `--twilio`
 lookup costs about $0.008 for line type plus $0.01 for caller name.
+
+### A second reader on this PC (optional)
+
+The word rules only find wordings that somebody thought of. A language model reads the chat as a whole, and it does so on your PC: the chat isn't sent anywhere.
+It needs [Ollama](https://ollama.com), which is free, 4 GB of free memory and 2.5 GB of disk:
+
+```bash
+curl -fsSL https://ollama.com/install.sh | sh
+ollama pull hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M
+```
+
+From then on every run with a chat asks it by itself, and `doctor` shows whether it is there. Without a graphics card it takes about half a minute for a short chat and a few minutes for a long one. `--quick` leaves it out.
+Of a very long chat it reads the start and the end. The page warns, as a caution and never more, only when the model is very sure. Otherwise its opinion is there to read but doesn't count.
+If Ollama runs on Windows or another PC at home, set `CATFISH_READER_URL`, for example `http://192.168.1.20:11434`. Addresses on the internet are refused.
 
 ### Image and web search (optional)
 

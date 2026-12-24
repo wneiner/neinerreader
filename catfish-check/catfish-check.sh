@@ -123,7 +123,7 @@ Extra checks
   --llm                have Claude review the chat (sends it to Anthropic; needs ANTHROPIC_API_KEY)
 
 Speed and control
-  --quick              skip Maigret (much faster, fewer sites)
+  --quick              skip Maigret and the language model on this PC (much faster, fewer sites)
   --remove VALUE       take a mistyped username, link, phone, email... out of the case
   --refresh            redo the username and email scans even if nothing changed
   --offline            look nothing up in the extra checks; answers from earlier runs are used
@@ -231,6 +231,8 @@ cmd_doctor() {
     warn "AI detector model not installed (optional: setup --with-ai)"
   fi
   if has_faces; then ok "face comparison"; else warn "Face comparison not installed (optional: setup --with-faces)"; fi
+  local reader_state
+  if reader_state="$(python3 "$SCRIPT_DIR/reader.py" 2>/dev/null)"; then ok "language model for the chat ($reader_state)"; else warn "No language model to read the chat (optional, see \"A second reader\" in the README). ${reader_state:-}"; fi
   if load_twilio 2>/dev/null; then ok "Twilio credentials"; else warn "Twilio not configured (optional: twilio-setup)"; fi
   local k
   for k in ANTHROPIC_API_KEY GOOGLE_VISION_KEY BRAVE_KEY IPQS_KEY VT_API_KEY CHAINABUSE_KEY; do
@@ -970,6 +972,12 @@ cmd_run() {
     info "Reading the chat"
     "$PY" "$SCRIPT_DIR/chat.py" "$CASE_DIR" || skipped+=("chat analysis failed")
     done_steps+=("chat")
+    # A second reader, when Ollama and the model are on this PC. Nothing leaves it.
+    if (( ! quick )) && "$PY" "$SCRIPT_DIR/reader.py" >/dev/null 2>&1; then
+      : >"$R/reader.log"
+      run_step "The language model on this PC reads the chat" "$R/reader.log" "$PY" "$SCRIPT_DIR/chat.py" "$CASE_DIR" --reader
+      (( STEP_RC == 0 )) || skipped+=("the language model's reading of the chat failed; see results/reader.log")
+    fi
   fi
 
   # Extra checks: email, profiles, story, links, wallets, documents, headers

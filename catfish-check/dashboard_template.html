@@ -552,6 +552,7 @@ const DATA = /*__CATFISH_DATA__*/null;
     for (const l of linked) add("bad", "Shares " + l.matches.map((m) => m.kind).filter((v, i, a) => a.indexOf(v) === i).join(", ") + " with your case \"" + l.title + "\"", "linked-card");
     for (const c of cross) if (c.level !== "info") add(c.level, c.mild ? c.text : first(c.text), "cross-card");
     for (const s of (chat ? chat.signals : [])) if (s.level === "bad") add("bad", first(s.text), "chat-card");
+    if (chat && (chat.reader || {}).verdict === "scam" && chat.reader.sure) add("warn", "The language model on this PC takes the chat for a scam", "chat-card");
     for (const o of sentAll) for (const s of o.signals || []) if (s.level === "bad") add("bad", (o.domain || o.file || o.address || o.iban || "Item") + ": " + first(s.text), "sent-card");
     if (aiFlagged.length) add("bad", plural(aiFlagged.length, "photo") + (aiFlagged.length === 1 ? " carries" : " carry") + " a label saying the image is AI-made", "photos-card");
     for (const im of images) for (const f of im.flags) if (f.tag === "stock" || f.tag === "elsewhere" || f.tag === "stolen") add(f.level, im.file + ": " + f.text.split(/ \(|, which|\. /)[0], "photos-card");
@@ -571,7 +572,9 @@ const DATA = /*__CATFISH_DATA__*/null;
     $("threat-help").hidden = !threatened();
     $("ask-video").hidden = threatened();   // nobody should talk to a blackmailer
     if (POSING) $("ask-video").textContent = "Stop answering, and call the bank, the police or the person yourself, on a number you already had. Not on one from this chat.";
-    if (gaps.length && v.key === "none" && !pending.length) v.sub = "Nothing stood out, but some checks didn't get an answer. This is not an all-clear.";
+    const why = reasons();
+    if (v.key === "none" && !pending.length && why.some((x) => x.level !== "info")) v.sub = "Nothing to tick, but the checks have something to say. Look at it before you trust them.";
+    else if (gaps.length && v.key === "none" && !pending.length) v.sub = "Nothing stood out, but some checks didn't get an answer. This is not an all-clear.";
     if (gaps.length && v.key === "low") Object.assign(v, { level: "info", sub: "Nothing strong so far, but some checks didn't get an answer. Keep verifying." });
     $("summary-card").dataset.level = v.level;
     const shown = ticked.length ? s : "–";   // a 0 before anything is reviewed would read as a clean result
@@ -973,7 +976,19 @@ const DATA = /*__CATFISH_DATA__*/null;
     box.append(el("div", { class: "stats" },
       el("span", null, el("b", { text: fmtNum(chat.count) }), " messages"), el("span", null, el("b", { text: fmtNum(chat.their_count) }), " from them"),
       chat.first ? [el("span", null, el("b", { text: fmtNum(chat.days) }), chat.days === 1 ? " day" : " days"), el("span", { text: fmtDay(chat.first) + " to " + fmtDay(chat.last) })] : null));
-    if (chat.signals.length) box.append(signalList(chat.signals, "margin-bottom:16px"));
+    const flagged = chat.signals.filter((x) => x.tag !== "reader");   // that one has its own box
+    if (flagged.length) box.append(signalList(flagged, "margin-bottom:16px"));
+    if (chat.reader) {
+      box.append(el("div", { class: "sub-title", text: "Read by the language model on this PC" }));
+      const r = chat.reader, says = { scam: r.sure ? ["warn", "Takes it for a scam"] : ["info", "Leans towards a scam, but isn't sure"], unclear: ["info", "Can't tell"], ordinary: ["info", "Sees nothing odd"] }[r.verdict];
+      if (!says) box.append(empty("The model didn't read this chat: " + (r.error || "no answer") + "."));
+      else box.append(el("div", { class: "review", style: "margin-bottom:16px" },
+        el("div", { style: "margin-bottom:8px" }, badge(says[0], says[1], "A small model's guess about the whole chat. It can be wrong in both directions"), el("span", { class: "hint xs", text: "  " + r.model })),
+        r.says ? el("p", null, el("b", { text: "Who they say they are: " }), r.says) : null,
+        r.wants ? el("p", null, el("b", { text: "What they seem to want: " }), r.wants) : null,
+        r.quote ? el("blockquote", null, el("span", { class: "when", text: "message " + fmtNum(r.line) + " of " + fmtNum(chat.count) }), r.quote) : null,
+        el("p", { class: "hint", style: "margin-top:8px", text: (r.read < chat.count ? "It read " + fmtNum(r.read) + " of " + fmtNum(chat.count) + " messages, from the start and the end. " : "") + (r.verdict === "scam" ? (r.sure ? "It is wrong now and then, so read the message above yourself." : "It says this easily when honest people talk about money, so it doesn't count as a warning. Read the message above yourself.") : "That doesn't clear them. It misses some scams, and so do the word lists.") })));
+    }
     if (chat.hours && chat.their_count) box.append(hourChart(chat.hours));
 
     if (chat.review) {

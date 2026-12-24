@@ -85,6 +85,8 @@ HONEST = (
     ("en", "I'm in a meeting until three", "me: ok", "We're doing a card for Deb, put me down for 10"),
     ("de", "Neues Handy, neue Nummer, hier ist Uli", "me: hallo Uli", "Kannst du mir die Fotos vom Garten schicken?"),
     ("de", "Ist der Tisch noch da?", "me: ja", "Ich nehme ihn, ich hole ihn am Samstag und zahle bar"),
+    ("de", "Guten Abend, Ihr Paket liegt bei mir im dritten Stock", "me: vielen Dank!", "Gern. Ich bekam heute eine SMS über 2,99 Zollgebühren mit einem Link, die habe ich gleich gelöscht"),
+    ("en", "Your parcel is with me, flat 9", "me: thank you!", "No problem. I got a text about a fee of 1.99 with a link, I deleted it"),
     ("de", "Die Wohnung ist noch frei, Besichtigung ist am Freitag um fünf", "me: ich komme", "Die Kaution zahlen Sie erst nach der Unterschrift"),
     ("es", "Cambié de móvil, este es el número nuevo", "me: guardado", "¿Me puedes mandar la foto de la playa?"),
     ("es", "¿Sigue disponible la mesa?", "me: sí", "Me la quedo, paso mañana y te pago en mano"),

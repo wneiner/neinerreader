@@ -27,6 +27,7 @@ from urllib.parse import quote_plus
 import aliases
 import clues
 import plots
+import reader
 import stretch
 import tongues
 import tricks
@@ -1256,6 +1257,15 @@ def main():
             out["review"] = {"error": "The anthropic package is not installed. Run setup again."}
     elif previous.get("review") and previous.get("count") == out["count"] and previous.get("them") == out["them"]:
         out["review"] = previous["review"]  # keep a paid review when nothing changed
+    if out.get("them"):
+        shown, before = clues.without_secrets(messages), previous.get("reader")
+        if "--reader" in sys.argv:
+            out["reader"] = reader.read(shown, out["them"], before)
+        elif isinstance(before, dict) and before.get("verdict") and before.get("of") == reader.mark(shown, out["them"]):
+            out["reader"] = before
+        found = reader.signal(out.get("reader"))
+        if found:
+            out["signals"].append(found)
     write_atomic(out_path, json.dumps(out, indent=1))
     if out.get("them"):
         print(f"  {out['count']} messages, {out['their_count']} from {out['them']} ({out['them_how']})")

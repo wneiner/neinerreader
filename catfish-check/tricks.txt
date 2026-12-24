@@ -4,7 +4,7 @@
 # Written from general knowledge of these tricks, as police, banks and consumer offices describe them. None of it is copied from a chat.
 
 [en]
-not: (?:banks?|police|they|nobody|no one|companies) (?:will |would )?never ~ ask|(?:it's|its|is|was|are|were) (?:a |an old |such a |all )?(?:scams?|frauds?|fake)|(?:scammers?|fraudsters?|crooks) (?:will |often |always )?(?:ask|say|tell|told|call|pretend|want|got)|(?:fell|fall|falling) for|beware|scam alert
+not: (?:banks?|police|they|nobody|no one|companies) (?:will |would )?never ~ ask|(?:it's|its|is|was|are|were) (?:a |an old |such a |all )?(?:scams?|frauds?|fake)|(?:scammers?|fraudsters?|crooks) (?:will |often |always )?(?:ask|say|tell|told|call|pretend|want|got)|(?:fell|fall|falling) for|beware|scam alert|(?:sms|text|e-?mail|message|link)s? ~~ (?:deleted|ignored|blocked|reported) (?:it|them|that)
 safe account: (?:mov|transfer|put|send|shift|secur)\w* ~ (?:safe|secure|secured|mirror|protected|holding|safeguard\w*) (?:bank )?accounts?
 safe account: (?:safe|secure|mirror|holding|safeguard\w*) account ~ (?:in your name|set up|opened for you|created for you)
 read the code: (?:you|u)(?:'ll| will| should|'re going to| are going to| just| have| must have)? (?:get|got|gotten|receive|received|be sent|be getting) ~ (?:code|text|sms|otp|passcode|digits|numbers) ~ (?:read|tell|send|give|forward|write|type|text) (?:it |them |me |that |those |the code |the numbers |the digits |out )*(?:to me|me|here|back|over|out)
@@ -68,7 +68,7 @@ no protection: (?:(?:pay\w*|paypal|as|via|by|through|using|use|with|do|only|over
 no protection: (?:tickets?|pdfs?|ship\w*|post it|send (?:it|you|them|the)|reserve|hold it|parcel|tracking) ~~ (?:(?:pay\w*|paypal|as|via|by|through|using|use|with|do|only|over)(?: \w+){0,3} (?:friends (?:and|&|n) family|f ?& ?f|family and friends)|(?:pay\w*|paypal)(?: \w+){0,3} (?:a gift))
 
 [es]
-not: (?:bancos?|policia|nadie|ellos) nunca ~ pid\w+|(?:es|era|son|fue) (?:una? |puro |puras )?(?:estafas?|fraudes?|timos?|enganos?)|(?:los )?estafadores? (?:te |os |le |les |nos )?(?:pid|dic|llam)\w+|(?:cai|caer|caiste|cayo) en|ojo con|cuidado con
+not: (?:bancos?|policia|nadie|ellos) nunca ~ pid\w+|(?:es|era|son|fue) (?:una? |puro |puras )?(?:estafas?|fraudes?|timos?|enganos?)|(?:los )?estafadores? (?:te |os |le |les |nos )?(?:pid|dic|llam)\w+|(?:cai|caer|caiste|cayo) en|ojo con|cuidado con|(?:sms|correo|mensaje|enlace|link)s? ~~ (?:(?:lo|la|los|las) )?(?:borre|he borrado|elimine|he eliminado|ignore|bloquee|he bloqueado|denuncie)
 safe account: (?:mover|mueva|muevas|pasar?|pase|pases|transferir|transfiera|traspas\w+|poner|vamos a poner|ponga|enviar|envie|resguardar) ~ cuenta (?:segura|de seguridad|protegida|espejo|de resguardo|puente|temporal)
 safe account: cuenta (?:segura|de seguridad|protegida|espejo|de resguardo) ~ (?:a su nombre|a tu nombre|abiert\w+|creada?)
 read the code: (?:lleg|recib|mand|envi)\w* ~ (?:codigos?|sms|clave|numeros|numeritos) ~ (?:me l[oa]s? (?:lee|lees|dice|dices|pasas?|mandas?|envias?|dictas?|escribes?)|dime\w*|digame\w*|leeme\w*|leame\w*|pasame\w*|paseme\w*|mandame\w*|enviame\w*|dictame\w*|escribame\w*|reenvia\w*)
@@ -124,7 +124,7 @@ no protection: (?:(?:pag\w+|paypal|como|por|via|con|bizum|mand\w+|envi\w+)(?: \w
 no protection: (?:entradas?|boletos?|pdf|(?:te|lo|la|los|las) (?:envio|mando|reservo|aparto|guardo)|reserv\w+|paquete) ~~ (?:(?:pag\w+|paypal|como|por|via|con|bizum|mand\w+|envi\w+)(?: \w+){0,3} (?:amigos y famili\w*|famili\w* y amigos)|(?:pag\w+|paypal)(?: \w+){0,3} (?:regalo))
 
 [pt]
-not: (?:bancos?|policia|ninguem|eles) nunca ~ ped\w+|(?:e|era|sao|foi|isso e) (?:um |uma )?(?:golpes?|fraudes?|burlas?|mentira)|(?:os )?golpistas? (?:te |lhe |nos )?(?:ped|diz|fal|lig)\w+|golpe ~ (?:eles|onde) ped\w+|(?:cai|cair|caiu) (?:no|em|num)|cuidado com
+not: (?:bancos?|policia|ninguem|eles) nunca ~ ped\w+|(?:e|era|sao|foi|isso e) (?:um |uma )?(?:golpes?|fraudes?|burlas?|mentira)|(?:os )?golpistas? (?:te |lhe |nos )?(?:ped|diz|fal|lig)\w+|golpe ~ (?:eles|onde) ped\w+|(?:cai|cair|caiu) (?:no|em|num)|cuidado com|(?:sms|e-?mail|mensagem|link)s? ~~ (?:apaguei|eliminei|ignorei|bloqueei|denunciei)
 safe account: (?:mover|mova|passar?|passe|transfer\w+|transfir\w+|colocar|coloque|mandar|mande|enviar|envie|proteger) ~ conta (?:segura|de seguranca|protegida|cofre|espelho|provisoria|temporaria)
 safe account: conta (?:segura|de seguranca|protegida|cofre|espelho) ~ (?:no seu nome|em seu nome|no teu nome|abert\w+|criada?)
 read the code: (?:cheg|receb|cai|mand|envi)\w* ~ (?:codigos?|sms|token|numeros|numerozinhos) ~ (?:me (?:fal\w+|diz|diga|pass\w+|mand\w+|envi\w+|inform\w+|le|leia)|(?:diga|leia|envie|mande|manda|envia|diz)-me|encaminh\w+)
@@ -178,7 +178,7 @@ no protection: (?:(?:pag\w+|paypal|como|por|via|pelo|mand\w+|envi\w+)(?: \w+){0,
 no protection: (?:ingressos?|bilhetes?|pdf|(?:te|lhe) (?:envio|mando|reservo)|envio|reserv\w+|encomenda) ~~ (?:(?:pag\w+|paypal|como|por|via|pelo|mand\w+|envi\w+)(?: \w+){0,3} (?:amigos e famili\w*|famili\w* e amigos)|(?:pag\w+|paypal)(?: \w+){0,3} (?:presente))
 
 [fr]
-not: (?:banques?|police|personne|ils) (?:ne )?(?:vous |te )?(?:demande\w*|demandera) jamais|jamais (?:une |la |ta |votre )?(?:banque|police) ~ demand\w+|(?:c'est|c'etait|etait|est) (?:une |de l'|une vraie |l')?(?:arnaques?|escroquerie|fraude)|(?:les )?(?:arnaqueurs?|escrocs?) (?:te |vous |nous )?(?:demand|dis|appel)\w+|(?:tombe|tomber|tombee) dans|mefie-toi|attention aux
+not: (?:banques?|police|personne|ils) (?:ne )?(?:vous |te )?(?:demande\w*|demandera) jamais|jamais (?:une |la |ta |votre )?(?:banque|police) ~ demand\w+|(?:c'est|c'etait|etait|est) (?:une |de l'|une vraie |l')?(?:arnaques?|escroquerie|fraude)|(?:les )?(?:arnaqueurs?|escrocs?) (?:te |vous |nous )?(?:demand|dis|appel)\w+|(?:tombe|tomber|tombee) dans|mefie-toi|attention aux|(?:sms|mail|message|lien)s? ~~ (?:supprime|efface|ignore|bloque|signale)
 safe account: (?:vir|transf|mett|deplac|plac|depos|proteg)\w* ~ compte (?:securise|de securite|sur|protege|sequestre|miroir|tampon|provisoire)
 safe account: compte (?:securise|de securite|protege|miroir|tampon) ~ (?:a votre nom|a ton nom|ouvert|cree)
 read the code: (?:recev|recoi|recu|arriv|envo)\w* ~ (?:codes?|sms|chiffres|numeros) ~ (?:(?:donn|lis|dict|communiqu|envo|dit|di|transf|renvo)\w*[- ]?(?:le |les )?[- ]?moi|me (?:le |les )?(?:donn|lir|dict|communiqu|envo|dir|dis|lis|transf|renvo)\w*)
@@ -235,7 +235,7 @@ no protection: (?:(?:entre proches|a un proche|(?:pay\w+|paypal|en|par|via|avec|
 no protection: (?:places?|billets?|pdf|(?:je|j')(?: ?(?:te|vous|t'))? ?(?:envo\w+|expedi\w+|reserv\w+|garde)|reserv\w+|colis) ~~ (?:(?:entre proches|a un proche|(?:pay\w+|paypal|en|par|via|avec|comme)(?: \w+){0,3} (?:amis et (?:la )?famille|proches)))
 
 [de]
-not: (?:banken|bank|polizei|niemand|die) (?:fragt|fragen|würde|würden|wird|verlangt)? ?(?:\w+ ){0,3}(?:nie|niemals) ~ (?:frag\w*|verlang\w*)|(?:ist|war|sind|waren) (?:ein |eine |doch |alles |bestimmt |sicher |ja )*(?:betrug|abzocke|masche|fake|betrüger)|betrüger (?:frag|sag|ruf|woll|bitt|verlang)\w+|(?:reingefallen|darauf reinfallen|drauf reinfallen)|vorsicht vor|achtung vor
+not: (?:banken|bank|polizei|niemand|die) (?:fragt|fragen|würde|würden|wird|verlangt)? ?(?:\w+ ){0,3}(?:nie|niemals) ~ (?:frag\w*|verlang\w*)|(?:ist|war|sind|waren) (?:ein |eine |doch |alles |bestimmt |sicher |ja )*(?:betrug|abzocke|masche|fake|betrüger)|betrüger (?:frag|sag|ruf|woll|bitt|verlang)\w+|(?:reingefallen|darauf reinfallen|drauf reinfallen)|vorsicht vor|achtung vor|(?:sms|mail|nachricht|link)s? ~~ (?:gelöscht|ignoriert|blockiert|gemeldet)
 safe account: (?:überweis\w*|überwiesen|transferier\w*|verschieb\w*|umbuch\w*|bring\w*|schieb\w*|leg\w*|sicher\w*) ~ (?:sicher\w*|geschützt\w*|spiegel|sperr|treuhand|zwischen|not) ?-?konto
 safe account: (?:sicher\w*|geschützt\w*|spiegel|sicherheits|treuhand|sicherungs) ?-?konto ~ (?:überweis\w*|überwiesen|transferier\w*|verschieb\w*|umbuch\w*|gebracht|bringen|buchen|auf (?:ihren|deinen) namen|eröffnet|eingerichtet)
 read the code: (?:bekomm|krieg|erhalt|erhält|kommt|schick)\w* ~ (?:codes?|sms|tan|nummern?|zahlen) ~ (?:(?:lesen|sagen|nennen|geben|schicken|schreiben|leiten) sie (?:ihn |sie |die |den )?(?:mir|uns|hier)|(?:schick|sag|gib|nenn|les|lies|leit|schreib)\w* (?:ihn |sie |die |den |mal |bitte |einfach |kurz )*(?:mir|uns|weiter|hier))
@@ -303,7 +303,7 @@ no protection: (?:(?:zahl\w*|bezahl\w*|paypal|per|als|über|via|mit|an|nur|schic
 no protection: (?:tickets?|karten|pdfs?|(?:schick|verschick|versend|reservier)\w*|versand\w*|paket) ~~ (?:(?:zahl\w*|bezahl\w*|paypal|per|als|über|via|mit|an|nur|schick\w*)(?: \w+){0,3} (?:freunde (?:und|&|u\.?) familie|familie und freunde)|(?:zahl\w*|bezahl\w*|paypal)(?: \w+){0,3} (?:freunde?))
 
 [it]
-not: (?:banche|banca|polizia|nessuno|loro) (?:non )?(?:chiede\w*|ti chiede|chiederebbe\w*)? ?mai ~ chied\w+|(?:non )?chiede\w* mai|(?:e|era|sono|erano) (?:una |tutta una |delle )?(?:truff[ae]|frod[ei]|fregatura|raggiro)|(?:i )?truffatori (?:ti |vi |le |ci )?(?:chied|dic|chiam)\w+|(?:cascat[oa]|cadut[oa]|cascarci|cascare)|attent[oai] (?:a|ai|alle)
+not: (?:banche|banca|polizia|nessuno|loro) (?:non )?(?:chiede\w*|ti chiede|chiederebbe\w*)? ?mai ~ chied\w+|(?:non )?chiede\w* mai|(?:e|era|sono|erano) (?:una |tutta una |delle )?(?:truff[ae]|frod[ei]|fregatura|raggiro)|(?:i )?truffatori (?:ti |vi |le |ci )?(?:chied|dic|chiam)\w+|(?:cascat[oa]|cadut[oa]|cascarci|cascare)|attent[oai] (?:a|ai|alle)|(?:sms|e-?mail|mail|messaggio|messaggi|link) ~~ (?:cancellat[oi]|eliminat[oi]|ignorat[oi]|bloccat[oi]|segnalat[oi])
 safe account: (?:spost|trasfer|vers|mett|bonific|deposit|proteg)\w* ~ conto (?:sicuro|di sicurezza|protetto|specchio|provvisorio|di appoggio|temporaneo)
 safe account: conto (?:sicuro|di sicurezza|protetto|specchio) ~ (?:a suo nome|a tuo nome|apert\w+|intestat\w+|creat\w+)
 read the code: (?:arriv|ricev|mand|invi)\w* ~ (?:codic[ei]|sms|pin|numeri|cifre) ~ (?:me l[oi] (?:legg|dic|dett|mand|invi|gir|comunic|scriv)\w*|mi (?:legg|dica|dici|dett|mand|invi|comunic|scriv|gir)\w*|(?:dimm|leggim|mandam|inviam|dettam|giram|scrivim|inoltram)\w*)
@@ -359,7 +359,7 @@ no protection: (?:(?:pag\w+|paypal|come|per|via|con|tramite|mand\w+)(?: \w+){0,3
 no protection: (?:bigliett[oi]|pdf|(?:ti|le|te li|te lo) (?:mando|spedisco|riservo|tengo)|sped\w+|riserv\w+|pacco) ~~ (?:(?:pag\w+|paypal|come|per|via|con|tramite|mand\w+)(?: \w+){0,3} (?:amici e (?:famiglia|familiari|parenti)|familiari e amici)|(?:pag\w+|paypal)(?: \w+){0,3} (?:regalo))
 
 [nl]
-not: (?:banken|bank|politie|niemand|ze) (?:vraagt|vragen|zal|zou|zullen)? ?(?:\w+ ){0,3}nooit ~ vra\w+|(?:is|was|zijn|waren) (?:een |echt |gewoon |allemaal |zeker )*(?:oplichting|oplichters?|scam|fraude|nep|phishing)|oplichters (?:vra|zeg|bel|doen)\w+|(?:ingetrapt|intrappen|in getrapt)|pas op voor|kijk uit voor|let op voor
+not: (?:banken|bank|politie|niemand|ze) (?:vraagt|vragen|zal|zou|zullen)? ?(?:\w+ ){0,3}nooit ~ vra\w+|(?:is|was|zijn|waren) (?:een |echt |gewoon |allemaal |zeker )*(?:oplichting|oplichters?|scam|fraude|nep|phishing)|oplichters (?:vra|zeg|bel|doen)\w+|(?:ingetrapt|intrappen|in getrapt)|pas op voor|kijk uit voor|let op voor|(?:sms|mail|bericht|berichtje|link|linkje)s? ~~ (?:verwijderd|gewist|genegeerd|geblokkeerd|gemeld)
 safe account: (?:overmak|overgemaakt|overboek|overgeboekt|maak|boek|zet|verplaats|stort|breng|beveilig)\w* ~ (?:(?:veilige|beveiligde|tijdelijke|beschermde) (?:bank)?rekening|kluisrekening|veiligheidsrekening|spiegelrekening)
 safe account: (?:(?:veilige|beveiligde|beschermde) (?:bank)?rekening|kluisrekening|veiligheidsrekening|spiegelrekening) ~ (?:overmak\w*|overboek\w*|overzet\w*|zetten|storten|overgemaakt|op uw naam|op jouw naam|geopend|aangemaakt)
 read the code: (?:krijg|ontvang|komt|stuur)\w* ~ (?:codes?|sms\w*|cijfers|nummers) ~ (?:(?:lees|geef|stuur|zeg|noem|app|typ|tik)\w* (?:u |je |hem |die |dat |deze |maar |even |ff |het |ze )*(?:me|mij|aan mij|door|voor|hier|terug)|(?:mij|me) (?:\w+ )?(?:geven|sturen|doorgeven|voorlezen|doorsturen))
