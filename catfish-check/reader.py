@@ -115,6 +115,7 @@ def ready():
 def _clean(value, limit):
     """What the model wrote, for the page: one line, no links and no control characters."""
     text = " ".join(re.sub(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]", " ", str(value or "")).split())
+    text = re.sub(r"\bTHEM\b", "them", re.sub(r"\bME\b", "you", re.sub(r"\bME's\b", "your", text)))   # its names for the two
     return re.sub(r"(?:https?://|www\.)\S+", "(link)", text)[:limit]
 
 

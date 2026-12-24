@@ -125,6 +125,10 @@ class WithOllama(unittest.TestCase):
         self.assertNotIn("\x1b", out["wants"])
         self.assertLessEqual(len(out["wants"]), 200)
 
+    def test_it_says_you(self):
+        self.fake(answer=json.dumps({**SCAM, "they_want": "ME to send ME's card number to THEM. Some of it"}))
+        self.assertEqual(reader.read(rows(), "Sam")["wants"], "you to send your card number to them. Some of it")
+
     def test_errors_are_said(self):
         self.fake(status=500)
         self.assertIn("isn't running", reader.read(rows(), "Sam")["error"])

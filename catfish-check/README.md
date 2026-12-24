@@ -115,7 +115,7 @@ curl -fsSL https://ollama.com/install.sh | sh
 ollama pull hf.co/Qwen/Qwen3-4B-GGUF:Q4_K_M
 ```
 
-From then on every run with a chat asks it by itself, and `doctor` shows whether it is there. Without a graphics card it takes about half a minute for a short chat and a few minutes for a long one. `--quick` leaves it out.
+From then on every run with a chat asks it by itself, and `doctor` shows whether it is there. On four processor cores without a graphics card it took 10 to 30 seconds for a short chat and about a minute for a long one. An older PC needs longer. `--quick` leaves it out.
 Of a very long chat it reads the start and the end. The page warns, as a caution and never more, only when the model is very sure. Otherwise its opinion is there to read but doesn't count.
 If Ollama runs on Windows or another PC at home, set `CATFISH_READER_URL`, for example `http://192.168.1.20:11434`. Addresses on the internet are refused.
 
@@ -341,6 +341,22 @@ storage between local files. Firefox may not, so scores can show "Not scored" th
 
   By language it warned of 6 of 7 in Portuguese and Dutch, 5 of 7 in Spanish, French and Italian, and only 1 of 7 in German. After that the German ones were read, and rules were added for the tricks in them: an "officer" who fetches the valuables, a "cancellation" to approve
   in the app, a card that is needed "to receive money", a loan that costs money first, what to tell the bank. That brings German to 5 of 7, but on chats it has now seen. How well it does on new German ones hasn't been measured.
+- **Tricks by name.** `tricks.txt` has 29 tricks that show in one sentence, `plots.txt` 16 that take two to four parts over up to two weeks, both in seven languages. The page names the trick, quotes the messages and says what to do now.
+  In 2.6 million ordinary lines no such sentence was found, and in 7,145 ordinary and honest chats no such plot. A message that warns of a trick doesn't count.
+- **A new exam, and what it showed.** 228 more chats in seven languages were written by AI writers that were not shown the program, in two sets (`training/seven`). The first set was scored once with the tricks, then read, and the plots were built with it. The second was scored once after that:
+
+  | Second set, out of | Version before | Word rules now | With the second reader |
+  |---|---|---|---|
+  | 49 scam chats: any warning | 16 | 19 | 42 |
+  | 49 scam chats: a serious one | 14 | 14 | 14 |
+  | 49 honest chats, nobody asks for a loan: any warning | 3 | 3 | 8 |
+  | 49 honest chats, nobody asks for a loan: a serious one | 1 | 1 | 1 |
+  | 7 honest chats, a friend asks for a loan: any warning | 0 | 0 | 1 |
+
+  So 46 more tricks gave 3 more scams. On the first set the same rules now find 62 of 62, because they have seen it: word rules learn the chats they were made from and little more. Without the second reader expect the program to miss more than half of all scams that are told in new words.
+- **The second reader** read both sets: it warned of 92 of 111 scams and of 14 of 96 honest chats, and of 3 of 21 where a friend asks for a loan. Its question and the point where it counts as sure were set on the older practice chats, but some of the new ones had been read by then, so take the numbers as a little flattering.
+  By language it found 22 of 23 in English, 12 of 13 in Portuguese and French, 19 of 23 in German, 10 of 13 in Spanish and Italian, and 7 of 13 in Dutch. The honest ones it gets wrong are nearly all about somebody who wants to be paid: a plumber, a guesthouse, a betting pool. That is why it is only a caution.
+  Together with the word rules, 23 of these 96 honest chats get at least a caution. All of them are about money, codes or papers on purpose. Of 48 everyday conversations that weren't written for it (small talk and film scenes in six languages) it warned of 2.
 - **Ordinary conversations.** In 19,007 that the weights were not made from (small talk, customer service, text messages, office emails) the signs together gave 12 cautions and 2 serious warnings.
   In 7,000 in the six other languages (small talk and film scenes) the whole chat page gave 11 cautions and 2 serious warnings. Before those languages had their own words it was 8 and 2.
   A random stream of 5,000 text messages by other people got one in 1 of 8 tries. In the version before it was all 8, so long chats with people you know should be much quieter now. A scam between 2,000 ordinary messages is still found nearly as often as one by itself.
@@ -440,7 +456,7 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 python3 -m unittest discover -s tests
 ```
 
-586 tests cover the offline logic directly, every online service through canned responses in
+628 tests cover the offline logic directly, every online service through canned responses in
 `tests/mock_services.py`, how accounts are joined, and regression cases for false positives (innocent chat messages,
 accented names, foreign phone numbers, common job titles). `tests/test_whole.py` runs the whole program on a made-up scammer
 with 44 planted clues, which all have to reach the page, and on six honest people, who have to come out clean. They don't prove the live services still answer in that format.
@@ -519,7 +535,7 @@ They can hold chats, photos and passport details, so delete them when you're don
 What leaves your computer: names, usernames, jobs, employers, emails, phone numbers, links and wallet addresses go to the services
 in [SOURCES.md](SOURCES.md). For a photo with a location in it, the position goes to OpenStreetMap, rounded to
 about a kilometre. For weather they described, the town they gave and the dates go to Open-Meteo. Flight numbers go to ADSBdb. An address they gave goes to the US Census
-Bureau and OpenStreetMap. The photos, chat and documents themselves stay here unless you use `--image-search` (photos to
+Bureau and OpenStreetMap. The second reader runs on this PC and sends nothing out. The photos, chat and documents themselves stay here unless you use `--image-search` (photos to
 Google) or `--llm` (chat to Anthropic).
 
 Ticks and notes live in your browser, not in the case. Use "Erase my ticks and notes" on the
@@ -543,8 +559,8 @@ page before deleting.
 
 The biggest first:
 
-1. One in three of the scam chats it had never seen got no warning, see "Whole chats" above, and those were written for the test. Nobody has measured it on real ones from beginning to end.
-   In Spanish, Portuguese, French, German, Italian and Dutch it is about the same, on fewer chats (7 for each), with German the least certain. In any other language only times, links, numbers and accounts are read, and the page says so.
+1. Without the second reader, 30 of the last 49 scam chats it had never seen got no warning, see "A new exam" above. With it 7 of 49 did. All of them were written for the test. Nobody has measured it on real ones from beginning to end.
+   Dutch is the weakest. In any language besides the seven only times, links, numbers and accounts are read by the rules, and the page says so. The second reader knows more languages, but that hasn't been measured.
 2. The honest chats it was tried on are between friends and families. No real chats between honest couples who met online were available.
 3. The points of the checklist are estimates. They haven't been set from real cases.
 4. Photos have no free automatic reverse search. The fingerprints come from one volunteer site, and the AI detector is weak.
