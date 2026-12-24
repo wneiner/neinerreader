@@ -28,6 +28,7 @@ import aliases
 import clues
 import stretch
 import tongues
+import tricks
 import wording
 from common import COUNTRY, fold, home_zone, load_case, name_relation, name_tokens, plural, true_iban, write_atomic
 
@@ -318,9 +319,15 @@ A_FORTUNE = re.compile(r"(?:[$€£]\s?|\b)\d{3}[,.]?\d{3}\b|\b(?:million|billio
 YOU = re.compile(r"\b(?:you|your|yours|u|ur)\b", re.I)
 
 
+_PAY = r"\b(?:gehalt\w*|lohn\w*|nomina|salario|sueldo|ordenado|salaire|paie|stipendio|salaris\w*|loon\w*)\b"
+FOR_YOUR_PAY = re.compile(rf"\biban\b.{{0,25}}{_PAY}|{_PAY}.{{0,25}}\biban\b", re.S)
+
+
 def weight(key, text, hit, around=""):
     near = text[max(0, hit.start() - 90):hit.end() + 70]
     foreign = tongues.language(text) not in ("en", "")
+    if key == "money" and foreign and FOR_YOUR_PAY.search(tongues.bare(near)):   # your account, for the salary. Fake jobs ask that too, so a caution
+        return 1
     if key == "money":
         big = HEAVY.search(near) or max([int((a or b).replace(",", "") or 0) for a, b in AMOUNT.findall(near)] + [int(n.replace(",", "")) for n in re.findall(r"(?<![\d,.])\d{1,3}(?:,\d{3})+(?!\d)|(?<![\d,.])\d{3,6}(?!\d)", hit.group())] + [0]) >= 100
         if foreign and not TO_READER.search(near) and re.match(r"(?:\w+ )?(?:frais|gebuhr\w*|\w*gebuhr\w*|\w*kosten|tasas?|gastos|tarifas?|taxas?|spese|tasse|kosten)\b", tongues.bare(hit.group())) and not tongues.speaks_to_you(near):   # what a notary costs all of them
@@ -879,13 +886,47 @@ TOGETHER = {   # what several messages in a row can add up to: (what it reads li
     "blackmail": ("blackmail", "Don't pay, and stop answering. What helps is under \"What to do now\"")}
 
 
+def read_tricks(messages, extra, start, out, paid=False):
+    """Well-known tricks by name: said in one message, or in two they sent right after each other. paid: only what the reader wrote about money already sent."""
+    seen = {}   # {name: [(place, text, match)]}
+    for i, m in enumerate(messages):
+        mine, after = m["sender"] != out["them"], messages[i + 1] if i + 1 < len(messages) else None
+        if m.get("passed") and fold(m["passed"]) != fold(m["sender"]):
+            continue
+        here = tricks.find(m["text"], extra, mine)
+        if after and after["sender"] == m["sender"] and max(len(m["text"]), len(after["text"])) <= 300 and not (m["at"] and after["at"] and (after["at"] - m["at"]).total_seconds() > 600):
+            end = len(m["text"])
+            here += [(name, hit) for name, hit in tricks.find(m["text"] + "\n" + after["text"], extra, mine) if hit.start() < end < hit.end() and name not in {n for n, _ in here}]
+        for name, hit in here:
+            text = m["text"] if hit.end() <= len(m["text"]) else m["text"] + "\n" + after["text"]
+            seen.setdefault(name, []).append((i, text, hit))
+    if "police fetch it" in seen:
+        seen.pop("courier fetches it", None)
+    for name, hits in sorted(seen.items(), key=lambda x: (-LEVELS.index(tricks.TRICKS[x[0]][0]), x[1][0][0])):
+        if (name == "you paid") != paid:
+            continue
+        level, key, label, advice = tricks.TRICKS[name]
+        ex = []
+        for i, text, hit in hits[:3]:
+            lo = max(0, hit.start() - 70)
+            ex.append({"at": stamp(messages[i]), "text": ("…" if lo else "") + text[lo:hit.end() + 90].replace("\n", " ") + ("…" if hit.end() + 90 < len(text) else ""), "n": i + 1})
+        same = next((p for p in out["patterns"] if p["key"] == key and "trick" not in p), None)   # the same messages under a general name
+        if same and same["count"] <= len(same["examples"]) and {e["n"] for e in same["examples"]} <= {i + 1 for i, _, _ in hits} and LEVELS.index(same["level"]) <= LEVELS.index(level):
+            out["patterns"].remove(same)
+            out["signals"] = [s for s in out["signals"] if s.get("tag") != key]
+        first = messages[hits[0][0]]
+        day = (first["at"].date() - start.date()).days + 1 if start else None
+        out["patterns"].append({"key": key, "trick": name, "level": level, "label": label, "count": len(hits), "first_day": day, "examples": ex})
+        out["signals"].append({"level": level, "tag": f"trick {name}", "text": f"{label}: \"{clues.quote(hits[0][1], hits[0][2], 40)}\" ({f'day {day}' if day else f'message {hits[0][0] + 1}'}). {advice}"})
+
+
 def read_stretches(messages, start, out):
     """Requests that are spread over several messages, so that no single one shows them."""
     for x in stretch.look(messages, out["them"]):
         reads_like, know = TOGETHER[x["kind"]]
-        known = next((p for p in out["patterns"] if p["key"] == x["key"]), None)
-        if known and LEVELS.index(known["level"]) >= LEVELS.index(x["level"]):
+        if any(p["key"] == x["key"] and LEVELS.index(p["level"]) >= LEVELS.index(x["level"]) for p in out["patterns"]):
             continue
+        known = next((p for p in out["patterns"] if p["key"] == x["key"] and "trick" not in p), None)
         first = messages[x["first"]]
         day = (first["at"].date() - start.date()).days + 1 if start else None
         examples = []
@@ -968,7 +1009,10 @@ def read_words(theirs, messages, out):
             just_met = any(JUST_MET.search(m["text"]) for m in out.pop("beginning", []))
             out["signals"].append({"level": "warn" if just_met else "info", "tag": "love", "text": f"Declarations of love by day {day} of the chat" + ("" if just_met else ". That says little if you knew each other before this chat began")})
 
+    read_tricks(messages, extra, start, out)
     read_stretches(messages, start, out)
+    if any(p["level"] != "info" for p in out["patterns"]):   # "I sent you 40 for the pizza" is nobody's business
+        read_tricks(messages, extra, start, out, paid=True)
 
     # --- wording: letters that promise strangers money sound alike, also where no rule fits. Only English ones were learned
     letters = [(i, m, level) for i, m in theirs if (level := wording.odd(m["text"])) and tongues.language(m["text"]) in ("en", "")]

@@ -12,6 +12,7 @@ from pathlib import Path
 LANGUAGES = ("es", "pt", "fr", "de", "it", "nl")
 # How people shorten the small words in chats
 _SHORT = {
+    "en": {"you": "u", "your": "ur", "please": "pls|plz", "tomorrow": "tmrw", "because": "bc|cuz"},
     "es": {"que": "q|k", "por": "x", "porque": "xq|pq|xk", "te": "t", "tambien": "tb"},
     "pt": {"que": "q", "voce": "vc|ce|oce", "voces": "vcs", "nao": "n|num", "para": "p|pra", "pra": "p", "esta": "ta", "hoje": "hj", "porque": "pq", "por que": "pq"},
     "fr": {"que": "q|ke", "vous": "vs", "pour": "pr", "pas": "pa", "ca": "sa", "c'est": "ct|cest", "je suis": "chui|jsuis|chuis", "tu es": "tes", "quand": "qd", "beaucoup": "bcp"},
@@ -21,7 +22,7 @@ _SHORT = {
 }
 
 
-def _plain(rx, code):
+def plain(rx, code):
     """The words as tongues.bare() leaves a text, in every way people type them: ae for a with dots, ss for a sharp s, no apostrophes, "vc" for "voce"."""
     if code == "de":
         rx = re.sub("\u00df|ss", "(?:\u00df|ss)", rx).replace("\u00e4", "ae?").replace("\u00f6", "oe?").replace("\u00fc", "ue?")
@@ -49,4 +50,4 @@ def _words():
 @functools.lru_cache(maxsize=None)
 def signs(code):
     """{name of the sign: pattern} for a language, or nothing for one that has no list."""
-    return {name: re.compile(rf"(?<!\w)(?:{_plain(rx, code)})(?:(?<=\s)|(?!\w))") for name, rx in _words().get(code, {}).items()}
+    return {name: re.compile(rf"(?<!\w)(?:{plain(rx, code)})(?:(?<=\s)|(?!\w))") for name, rx in _words().get(code, {}).items()}

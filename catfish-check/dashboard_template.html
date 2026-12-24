@@ -253,6 +253,7 @@ ul.why { margin: 0 0 var(--s3); padding-left: 18px; font-size: var(--fs-md); }
         <li id="ask-video">Ask for a live video call. Repeated excuses are an answer.</li>
         <li>Don't confront or accuse them, and don't contact anyone whose name these checks turned up. If you're worried, stop replying and report the profile to the app.</li>
       </ol>
+      <details class="more" id="paid-help" style="margin-top:10px"><summary>Already sent money, card numbers or codes?</summary></details>
       <p class="hint xs" style="margin:8px 0 0">These checks give you leads to weigh, not proof. They can be wrong in both directions.</p>
     </div>
   </section>
@@ -431,7 +432,8 @@ const DATA = /*__CATFISH_DATA__*/null;
   // A tool that was blocked says nothing either way, so its silence is never shown as "none found".
   const answered = (o) => Object.values((o && o.coverage) || {}).filter((c) => !c.percent).reduce((a, c) => ({ answered: a.answered + c.answered, total: a.total + c.total }), { answered: 0, total: 0 });
   const reachNote = (o) => { const a = answered(o); return a.total ? fmtNum(a.answered) + " of " + fmtNum(a.total) + " site checks got an answer." : "Many sites didn't answer."; };
-  const pat = (key) => chat && (chat.patterns || []).find((p) => p.key === key);
+  const RANK = { info: 0, warn: 1, bad: 2 };
+  const pat = (key) => chat && (chat.patterns || []).filter((p) => p.key === key).sort((a, b) => RANK[b.level] - RANK[a.level])[0];   // the most serious one of its kind
   const asks = (key) => { const p = pat(key); return p && p.level !== "info" ? p : null; };   // "info" only mentions such a thing
   const sentAll = [...sentLinks, ...wallets, ...ibans, ...documents, ...(mrz ? [mrz] : [])];
   const aiFlagged = images.filter((im) => im.ai_level === "bad");
@@ -518,6 +520,19 @@ const DATA = /*__CATFISH_DATA__*/null;
         el("li", null, "Keep the pictures off the big platforms, free of charge: ", extLink("https://stopncii.org/", "StopNCII.org"), " if you were 18 or over in them, ", extLink("https://takeitdown.ncmec.org/", "Take It Down"), " if you were younger."),
         el("li", null, "Tell the police and somebody you trust. In the US: ", extLink("https://www.ic3.gov/", "ic3.gov"), ". In the UK: 101, and the ", extLink("https://revengepornhelpline.org.uk/", "Revenge Porn Helpline"), "."),
         el("li", { text: "Nobody needs to be paid to solve this. Firms that offer it often cheat people a second time." })));
+  }
+
+  // Help for people who already paid. Always there, and open when the reader wrote about it in a chat with a warning.
+  {
+    const box = $("paid-help");
+    box.append(el("ul", { class: "plain", style: "margin:6px 0 0" },
+      el("li", { text: "Call your bank or card company now, on the number on your card. Say it was a scam and ask them to take the payment back. The first hours count most." }),
+      el("li", { text: "Gift cards: tell the company on the card, and keep the card and the receipt. Crypto: tell the exchange you sent it from. It rarely comes back." }),
+      el("li", null, "In the US, report it at ", extLink("https://reportfraud.ftc.gov/", "ReportFraud.ftc.gov"), ", and bank transfers also at ", extLink("https://www.ic3.gov/", "ic3.gov"), ", which can ask the other bank to freeze the money."),
+      el("li", null, "In the UK, banks have to pay most people back who were tricked into a bank transfer, up to \u00a385,000, if they report it within 13 months: ", extLink("https://www.takefive-stopfraud.org.uk/protect-yourself/app-guide/", "Take Five"), "."),
+      el("li", { text: "If you gave a login or a code, change that password from another device. If you installed an app for them, go offline and remove it before you open your bank." }),
+      el("li", { text: "Whoever offers to get the money back for a fee is the next scam." })));
+    box.open = Boolean(pat("paid"));
   }
 
   // ---------- summary: verdict, reasons, next step
