@@ -1,0 +1,3191 @@
+[
+{
+"title": "Lisa_98",
+"story": "blackmail",
+"lang": "de",
+"messages": [
+[
+1,
+"them",
+"hey na, gut geschlafen?"
+],
+[
+1,
+"me",
+"Joa ging so, gestern wars ja spät 😅"
+],
+[
+1,
+"them",
+"ja war lustig. du arbeitest bei der Stadt oder? Bauamt"
+],
+[
+1,
+"me",
+"Hab ich das erzählt?"
+],
+[
+1,
+"them",
+"steht bei dir im Profil. auch deine Frau und dein Schwager"
+],
+[
+1,
+"me",
+"Wieso Frau, was soll das jetzt"
+],
+[
+1,
+"them",
+"ich hab den Anruf aufgenommen Thorsten. alles. ich schick dir ein Bild damit du mir glaubst"
+],
+[
+1,
+"me",
+"Das ist nicht dein Ernst"
+],
+[
+1,
+"them",
+"Doch. 1500 in Bitcoin, dann lösche ich. Es gibt am Bahnhof ein Automat, ich erkläre dir wie"
+],
+[
+1,
+"me",
+"Ich hab kein Bitcoin und ich weiß nicht wie das geht"
+],
+[
+1,
+"them",
+"Du gehst mit Bargeld hin und scannst den Code den ich schicke. 20 min. Bis 18 Uhr sonst bekommt es zuerst deine Frau"
+],
+[
+1,
+"me",
+"Lass meine Familie da raus. Ich kann 500 holen, mehr fällt auf"
+],
+[
+1,
+"them",
+"Dann 500 jetzt und 1000 am Montag. Schreib OK"
+],
+[
+1,
+"me",
+"ok"
+],
+[
+1,
+"me",
+"bin am bahnhof"
+],
+[
+1,
+"me",
+"der automat will einen ausweis"
+],
+[
+1,
+"them",
+"geh zum anderen, beim Kiosk neben den Taxis. ich warte"
+]
+]
+},
+{
+"title": "Neue Nr. Jonas",
+"story": "relative number",
+"lang": "de",
+"messages": [
+[
+1,
+"them",
+"Hallo Mama, mein Handy ist in die Waschmaschine geraten 🙈 das ist meine neue Nummer, kannst du einspeichern"
+],
+[
+1,
+"me",
+"Ach du liebes bisschen, Jonas! mit der Jeans wieder?"
+],
+[
+1,
+"them",
+"ja genau 😅"
+],
+[
+1,
+"me",
+"Hab ich dir hundert mal gesagt. Seid ihr gut heimgekommen"
+],
+[
+1,
+"them",
+"Ja alles gut. Mama hast du kurz Zeit? Muss bis heute Abend was überweisen und mein Onlinebanking geht auf dem neuen Handy erst in 2 Tagen"
+],
+[
+1,
+"me",
+"Was denn und wieviel"
+],
+[
+1,
+"them",
+"Der Laptop für die Arbeit, 1.385. Ich hab dem Verkäufer das versprochen. Kannst du mir vlt einfach ein Foto von deiner Karte machen, vorne und hinten? dann mach ich das selber, du brauchst nix machen"
+],
+[
+1,
+"me",
+"Ich weiß nich Jung, darf man dat denn"
+],
+[
+1,
+"them",
+"Ist doch nur für mich Mama. Übermorgen hast du es wieder"
+],
+[
+1,
+"me",
+"Moment ich hol die Tasche"
+],
+[
+1,
+"me",
+"Is dat scharf genug? die Oma hat dauernd angerufen dazwischen"
+],
+[
+1,
+"them",
+"Super danke. Gleich kommt eine Meldung in deiner App, da einfach auf freigeben drücken ja?"
+],
+[
+1,
+"me",
+"Hab gedrückt. Da stand aber 2.900 irgendwas"
+],
+[
+1,
+"them",
+"das ist nur reserviert, geht zurück. kommt gleich nochmal eine"
+]
+]
+},
+{
+"title": "App-Tester Team Marlene",
+"story": "job identity",
+"lang": "de",
+"messages": [
+[
+1,
+"them",
+"Hey Sina, danke für deine Bewerbung als App-Testerin! Ich bin Marlene von UserKompass 😊"
+],
+[
+1,
+"me",
+"Hi Marlene, oh das ging ja schnell! Ist die Stelle auf 450 Basis?"
+],
+[
+1,
+"them",
+"Genau, 18 die Stunde, komplett von zu Hause. Wir testen für Kunden wie einfach deren Anmeldung ist"
+],
+[
+1,
+"me",
+"Klingt mega, passt gut zur Uni. Muss ich noch zum Gespräch?"
+],
+[
+1,
+"them",
+"Nee machen wir ganz unkompliziert hier. Schick mir bitte Perso vorne/hinten, Steuer-ID und Krankenkasse für den Vertrag"
+],
+[
+1,
+"me",
+"[Foto] [Foto] steuer id such ich noch"
+],
+[
+1,
+"them",
+"Top. Dein erster Auftrag wäre eine Direktbank. Du durchläufst das Video-Ident ganz normal mit deinen echten Daten, sagst aber nichts vom Test, sonst ist das Ergebnis verfälscht"
+],
+[
+1,
+"me",
+"Also wird da echt ein Konto eröffnet?"
+],
+[
+1,
+"them",
+"Nur ein Demokonto, wird nach 2 Wochen von uns gelöscht. Als Mail und Handynr nimmst du bitte die die ich dir schicke"
+],
+[
+1,
+"me",
+"Die Frau im Video hat gefragt ob mich jemand beauftragt hat. Hab nein gesagt wie du meintest"
+],
+[
+1,
+"them",
+"Perfekt 👏 Post von der Bank bitte ungeöffnet fotografieren, dann aufmachen und die Zugangsdaten abschreiben für den Bericht"
+],
+[
+4,
+"me",
+"Hey da kam jetzt Post, Karte und PIN. und einen Brief wo Kreditantrag draufsteht??"
+],
+[
+4,
+"them",
+"Gehört alles zum Testfall. Schick erstmal die Daten, dann geht dein erstes Gehalt raus"
+]
+]
+},
+{
+"title": "Altbauwohnung 1070",
+"story": "rental",
+"lang": "de",
+"messages": [
+[
+1,
+"me",
+"Servus, ist die Wohnung in der Neubaugasse noch zu haben? 58 qm um 690 wär ja ein Traum"
+],
+[
+1,
+"them",
+"Guten Tag, ja die Wohnung ist noch frei. Ich suche ruhige Mieter für längere Zeit. Erzählen Sie etwas über sich"
+],
+[
+1,
+"me",
+"Ich bin 27, Krankenpflegerin im AKH, Nichtraucherin, kein Haustier. Wann könnt ich mir die anschaun?"
+],
+[
+1,
+"them",
+"Das klingt sehr gut. Mein Problem ist ich bin beruflich in Bergen Norwegen und meine Tochter hat die Wohnung verlassen. Der Schlüssel ist bei mir"
+],
+[
+1,
+"me",
+"Ah ok blöd. Und wie machen Sie das dann?"
+],
+[
+1,
+"them",
+"Wir machen es über Nestaro als Vermittler, kennen Sie sicher. Sie zahlen Kaution und erste Miete dort ein, ich schicke Schlüssel und Vertrag per Paket, Sie schauen 3 Tage und erst dann bekomme ich das Geld"
+],
+[
+1,
+"me",
+"Eigentlich eh fair. Wieviel wär das"
+],
+[
+1,
+"them",
+"690 und zwei Monate Kaution, zusammen 2.070. Ich brauche Ihren Ausweis und dann schicke ich die Rechnung von Nestaro"
+],
+[
+1,
+"me",
+"Hm die Rechnung kommt von einer gmx Adresse und das Konto ist in Spanien? Und mei Kollegin sagt Nestaro macht nur Urlaub, keine Mietverträge"
+],
+[
+1,
+"them",
+"Das ist die Buchhaltung für Langzeitmiete. Ihre Kollegin mietet nicht, Sie mieten. Bis morgen Mittag reserviere ich"
+],
+[
+1,
+"me",
+"Ich such halt schon seit März und schlaf auf ner Couch.."
+],
+[
+1,
+"them",
+"Dann entscheiden Sie heute und nächste Woche schlafen Sie in Ihrem Bett"
+],
+[
+1,
+"me",
+"Gut ich zahl einmal die 690 und den Rest wenn ich drin steh"
+]
+]
+},
+{
+"title": "Michael Nordsee",
+"story": "romance gift cards",
+"lang": "de",
+"messages": [
+[
+2,
+"them",
+"Guten Morgen mein Sonnenschein. Hier auf der Plattform sehr viel Wind heute und Wellen 6 Meter"
+],
+[
+2,
+"me",
+"Guten Morgen Michael, pass bloß auf dich auf! Ich hab die Heizung an und trink Kaffee"
+],
+[
+2,
+"them",
+"Ich denke jede Minute auf unser Haus zusammen. Hast du schon geschaut für den Garten?"
+],
+[
+2,
+"me",
+"Ja ich hab so einen Katalog. Aber sag, wann rufst du denn endlich mal an, die Gerda fragt schon ob es dich gibt :)"
+],
+[
+2,
+"them",
+"Schatz das Internet hier geht über Satellit und ist nur für Karten. Meine Daten sind heute Nacht zu Ende, dann ich kann nicht mehr schreiben bis 3 Wochen"
+],
+[
+2,
+"me",
+"Was drei Wochen? Kann die Firma dir da nichts geben?"
+],
+[
+2,
+"them",
+"Die Firma zieht erst am Ende ab. Mit Steam Karte kann ich aufladen über einen Kollege. Gibt es bei dir im Supermarkt, an der Kasse"
+],
+[
+2,
+"me",
+"Steam? das ist doch für Computerspiele, das hat mein Enkel"
+],
+[
+2,
+"them",
+"Ja aber der Provider nimmt das auch. Zwei mal hundert reicht. Nur rubbeln und Foto schicken"
+],
+[
+2,
+"me",
+"Na gut ich muss eh noch einkaufen"
+],
+[
+2,
+"me",
+"So hier. Die Kassiererin hat mich komisch gefragt für wen das ist, ich hab gesagt für den Enkel"
+],
+[
+2,
+"them",
+"Gut gemacht mein Engel. Die Leute sind neidisch, das geht niemand etwas an"
+],
+[
+3,
+"them",
+"Liebling einer der Codes war schon benutzt. Kannst du noch eine holen, diesmal bitte in ein anderes Geschäft"
+]
+]
+},
+{
+"title": "Management Rico Santano",
+"story": "celebrity",
+"lang": "de",
+"messages": [
+[
+1,
+"them",
+"Hallo liebe Heike, hier ist Rico. Ich habe deine Kommentare gelesen und wollte dir persönlich danken 🎶"
+],
+[
+1,
+"me",
+"Der echte Rico Santano??? Das glaub ich jetzt nicht, ich war in Halle in der ersten Reihe!"
+],
+[
+1,
+"them",
+"Ja das bin ich, mein privater Account. Bitte sag es nicht den anderen Fans, mein Management ist sehr streng"
+],
+[
+1,
+"me",
+"Ich sag nix versprochen. Ich zitter grad. Dein Lied hat mir durch die Chemo geholfen"
+],
+[
+1,
+"them",
+"Solche Worte sind für mich mehr wert als goldene Platten. Ich möchte dich gerne treffen vor dem Konzert in Erfurt"
+],
+[
+1,
+"me",
+"Mich??? Meinst du das ernst"
+],
+[
+1,
+"them",
+"Ja ernst. Dafür brauchst du die VIP Fan Karte, das macht meine Managerin Frau Keller. Schreib ihr dass ich dich schicke dann bekommst du es für die Hälfte"
+],
+[
+2,
+"me",
+"Hallo Rico, Frau Keller sagt 750 und per Western Union an jemand in Benin? warum denn Benin"
+],
+[
+2,
+"them",
+"Das ist unsere Agentur für Tourneen, wegen der Steuer in Deutschland. Hat sie dir den Rabatt gegeben?"
+],
+[
+2,
+"me",
+"Ja, eigentlich 1.500. Ich krieg aber nur Erwerbsminderung Rico"
+],
+[
+2,
+"them",
+"Dann lass es Heike, ich will nicht dass du Sorgen hast. Ich bin nur traurig weil ich dich schon auf die Liste geschrieben hatte"
+],
+[
+2,
+"me",
+"Nein nein ich mach das. Ich hab das Weihnachtsgeld für die Kinder, die sind groß die verstehen das"
+],
+[
+2,
+"them",
+"Du bist etwas besonderes. Schick mir ein Foto von der Quittung mit der Nummer drauf"
+]
+]
+},
+{
+"title": "Gewinnzentrale Herr Demirag",
+"story": "prize",
+"lang": "de",
+"messages": [
+[
+1,
+"them",
+"Guten Tag Herr Krause! Nochmals Herzlichen Glückwunsch zum 2. Platz, ein Neuwagen im Wert von 38.900 🚗"
+],
+[
+1,
+"me",
+"Tach. Ich hab gar nirgends mitgespielt"
+],
+[
+1,
+"them",
+"Sie haben bei einem Kreuzworträtsel teilgenommen, Einsendung im August. Erinnern Sie sich?"
+],
+[
+1,
+"me",
+"Kreuzworträtsel mach ich jeden Tag, dat kann schon sein"
+],
+[
+1,
+"them",
+"Sehen Sie! Der Wagen steht bereits auf dem Transporter in Kassel. Der Notar kommt mit zur Übergabe"
+],
+[
+1,
+"me",
+"Und wat kostet mich dat"
+],
+[
+1,
+"them",
+"Der Gewinn ist kostenlos. Nur die Überführung mit Polizeischutz, 900, die trägt der Gewinner. Bekommen Sie bei Übergabe zurück"
+],
+[
+1,
+"me",
+"Die geb ich dem Fahrer dann bar"
+],
+[
+1,
+"them",
+"Der Fahrer darf kein Geld annehmen, Versicherung. Sie gehen bitte in den Supermarkt und kaufen Google Play Karten, 9 mal 100, und lesen mir die Nummern vor"
+],
+[
+1,
+"me",
+"Neun Stück? die gucken mich ja an wie n Bekloppten"
+],
+[
+1,
+"them",
+"Sagen Sie es ist für die Enkelkinder. Und bitte nicht über den Gewinn sprechen, wegen Neider"
+],
+[
+1,
+"me",
+"Meine Enkel sind 30. Junger Mann wissense wat, stellen se den Wagen erstmal vor die Tür, dann reden wir weiter"
+],
+[
+1,
+"them",
+"Dann muss ich den Gewinn an den Drittplatzierten geben Herr Krause. Wollen Sie das Ihrer Frau erklären?"
+]
+]
+},
+{
+"title": "Nico comisión club",
+"story": "code",
+"lang": "es",
+"messages": [
+[
+1,
+"them",
+"Hola Marta cómo andás! Soy Nico de la comisión del club, el hijo del Tano"
+],
+[
+1,
+"me",
+"Hola Nico! bien querido, tu papá cómo sigue de la rodilla"
+],
+[
+1,
+"them",
+"Ahí anda, renegando jaja. Te molesto x el asado del 14, estamos armando el grupo nuevo xq el otro lo borraron"
+],
+[
+1,
+"me",
+"Dale sumame, vamos 4 con los chicos"
+],
+[
+1,
+"them",
+"buenisimo 4 anotados 🙌 llevás ensalada?"
+],
+[
+1,
+"me",
+"Si la rusa como siempre"
+],
+[
+1,
+"them",
+"genial. te va a llegar un mensajito con 6 numeros, es para entrar al grupo. pasamelo así te agrego"
+],
+[
+1,
+"me",
+"a ver"
+],
+[
+1,
+"me",
+"me llegó algo de whatsapp pero dice que es el código de verificación"
+],
+[
+1,
+"them",
+"si ese mismo, es la invitación nueva q pusieron"
+],
+[
+1,
+"me",
+"482 no se qué, para que busco los lentes"
+],
+[
+1,
+"them",
+"dale q tengo a todos esperando jaja, se vence en unos minutos"
+],
+[
+1,
+"me",
+"Nico mirá que mi yerno me dice que no pase eso. Llamame y lo hacemos"
+],
+[
+1,
+"them",
+"estoy en el laburo no puedo hablar, pasalo tranqui q es del club"
+]
+]
+},
+{
+"title": "Yurani Colegio",
+"story": "crypto platform",
+"lang": "es",
+"messages": [
+[
+1,
+"them",
+"holaaa como vas, años sin saber de ti"
+],
+[
+1,
+"me",
+"Yurani!! bien bien aca en la lucha jaja y tu q mas"
+],
+[
+1,
+"them",
+"super contenta la verdad, viste mis historias?"
+],
+[
+1,
+"me",
+"si vi q cambiaste de moto, a q te estas dedicando"
+],
+[
+1,
+"them",
+"inversiones parce, con una mentora q nos maneja la plata en cripto. Yo entre con 200 mil y el mismo dia me devolvieron 950"
+],
+[
+1,
+"me",
+"uy no jodas y eso si es legal"
+],
+[
+1,
+"them",
+"obvio yo tampoco creia. es por Nequi y uno ve como va subiendo. si quieres le digo q te guarde cupo, hoy cierran"
+],
+[
+1,
+"me",
+"es q ando corto, tengo pa lo del arriendo no mas"
+],
+[
+1,
+"them",
+"justamente, lo metes por la mañana y por la tarde ya tienes el arriendo y te sobra. a mi me sirvio pa salir de deudas"
+],
+[
+1,
+"me",
+"y si empiezo con 100"
+],
+[
+1,
+"them",
+"el minimo es 200 pero yo hablo con ella. te paso el numero, le dices q vas de mi parte"
+],
+[
+2,
+"me",
+"Yura ya le mandé los 200 y ahora me dice q ya van en 1 millon 8 pero q consigne 350 de comision pa poder retirar"
+],
+[
+2,
+"them",
+"si eso es normal a mi tambien me toco, apenas pagas te cae todo"
+],
+[
+2,
+"me",
+"uff bueno dejame ver quien me presta"
+]
+]
+},
+{
+"title": "Piso Lavapiés 620",
+"story": "rental",
+"lang": "es",
+"messages": [
+[
+1,
+"me",
+"Hola! Escribo por el piso de Lavapiés, el de dos habitaciones. Sigue libre?"
+],
+[
+1,
+"them",
+"Hola, gracias por su interés. Si, el piso está libre y incluye todos los gastos. ¿Quién viviría y por cuánto tiempo?"
+],
+[
+1,
+"me",
+"Seríamos mi novio y yo, estamos los dos trabajando, mínimo un año. Se puede ver esta semana?"
+],
+[
+1,
+"them",
+"Yo me he trasladado a Irlanda por el trabajo y tengo las llaves conmigo. He tenido mala experiencia con gente que pide verlo y luego no aparece"
+],
+[
+1,
+"me",
+"entiendo, pero no hay nadie q lo enseñe? un vecino o algo"
+],
+[
+1,
+"them",
+"No. Trabajo con una plataforma de alquiler, ellos les entregan las llaves y tienen 48 horas para decidir. Si no les gusta se devuelve todo"
+],
+[
+1,
+"me",
+"ah vale. y qué hay que hacer"
+],
+[
+1,
+"them",
+"Primero me envía foto del DNI de los dos por ambas caras y las últimas nóminas. Después la mensualidad y la fianza, 1.240 en total, a la cuenta de la plataforma"
+],
+[
+1,
+"me",
+"es bastante sin haberlo visto... por ese precio en el centro nos parece raro tb"
+],
+[
+1,
+"them",
+"No busco ganar dinero, busco gente limpia que cuide mi casa. Tengo otras 6 familias, la primera que reserve se lo queda"
+],
+[
+2,
+"me",
+"Buenas, lo hemos hablado y te mandamos los dnis ahora. Lo del dinero podríamos pagar la mitad?"
+],
+[
+2,
+"them",
+"Puede ser la mitad hoy por transferencia inmediata y la otra cuando reciba las llaves. Mándeme el justificante por favor"
+]
+]
+},
+{
+"title": "Valentina_r",
+"story": "blackmail",
+"lang": "es",
+"messages": [
+[
+1,
+"them",
+"holaa me gusto platicar contigo anoche 😊"
+],
+[
+1,
+"me",
+"jaja a mi tambien, te cortaste de repente"
+],
+[
+1,
+"them",
+"si se me fue el internet. oye tu trabajas con tu tio verdad? en la refaccionaria"
+],
+[
+1,
+"me",
+"si, como sabes? no te dije"
+],
+[
+1,
+"them",
+"lo vi en tu face. tambien vi a tu novia, Paola se llama?"
+],
+[
+1,
+"me",
+"q onda pq estas viendo eso"
+],
+[
+1,
+"them",
+"mira te voy a hablar claro. tengo grabada la videollamada y ya tengo hecha la lista de tus contactos. son 312"
+],
+[
+1,
+"me",
+"no mames borralo por favor"
+],
+[
+1,
+"them",
+"depende de ti. a mi no me interesa quemarte, quiero 5 mil hoy y desaparece todo"
+],
+[
+1,
+"me",
+"no tengo esa lana en serio, gano 1800 a la semana"
+],
+[
+1,
+"them",
+"consigue. te doy hasta las 8. mira le voy a mandar a Paola nomas un hola para q veas q es en serio"
+],
+[
+1,
+"me",
+"no espera espera"
+],
+[
+1,
+"me",
+"tengo como 1500 ahorita"
+],
+[
+1,
+"them",
+"mandalos y vemos. si me bloqueas se va a todos al mismo tiempo"
+],
+[
+1,
+"me",
+"y como se que lo vas a borrar"
+],
+[
+1,
+"me",
+"oye"
+],
+[
+1,
+"me",
+"contesta porfa ya voy al oxxo"
+]
+]
+},
+{
+"title": "Agencia Rumbo Norte",
+"story": "visa job",
+"lang": "es",
+"messages": [
+[
+1,
+"them",
+"Buenas tardes señor Efraín, le saluda la Lic. Montserrat de Agencia Rumbo Norte. ¿Sigue interesado en la vacante de empacador en Canadá?"
+],
+[
+1,
+"me",
+"Buenas tardes licenciada si claro que si, mi compadre tambien anda interesado"
+],
+[
+1,
+"them",
+"Excelente, me quedan 4 lugares para salir en abril. Son 19 dólares la hora con hospedaje incluido, contrato de 8 meses"
+],
+[
+1,
+"me",
+"No pos esta muy bien. No piden ingles?"
+],
+[
+1,
+"them",
+"No es necesario. Me envía por favor foto de su pasaporte, acta, INE y comprobante de domicilio para abrir su expediente"
+],
+[
+1,
+"me",
+"Ahi le van, disculpe la foto que mi señora le tapo una esquina"
+],
+[
+1,
+"them",
+"Muy bien. Ya quedó preaprobado, lo felicito 🎉 Para apartar su cita en la embajada hay que cubrir hoy 3 mil 800"
+],
+[
+1,
+"me",
+"Ah caray. En el anuncio decia que era gratis el tramite"
+],
+[
+1,
+"them",
+"El trámite es gratis, esto es el sello y la traducción, se lo reembolsan en su primer cheque"
+],
+[
+1,
+"me",
+"Y sus oficinas donde estan licenciada? yo prefiero ir y pagar alla, estoy aqui en Celaya"
+],
+[
+1,
+"them",
+"Por ahora atendemos solo en línea por la alta demanda. Si no aparta hoy tengo que darle el lugar a la lista de espera"
+],
+[
+2,
+"me",
+"Licenciada mi hija busco el nombre de la agencia y no sale registrada en ningun lado"
+],
+[
+2,
+"them",
+"Hay mucha gente mala que habla por envidia. Hagamos algo, deme solo mil para no perder su lugar"
+],
+[
+2,
+"me",
+"No gracias, y le voy a pedir que borre mis papeles"
+]
+]
+},
+{
+"title": "Karla RH",
+"story": "task job",
+"lang": "es",
+"messages": [
+[
+1,
+"them",
+"Hola buen día ☀️ soy Karla de recursos humanos de MediaPulso. Vimos tu perfil en una bolsa de trabajo, sigues buscando ingreso extra?"
+],
+[
+1,
+"me",
+"hola si, d q es?"
+],
+[
+1,
+"them",
+"Es súper sencillo, darle me gusta a videos de restaurantes desde tu cel. 40 a 60 min al día, 45 pesos por cada uno"
+],
+[
+1,
+"me",
+"nomas eso? y donde esta el truco jaja"
+],
+[
+1,
+"them",
+"Ningún truco 😊 las marcas pagan por visibilidad. Haz estos 3 y mándame captura"
+],
+[
+1,
+"me",
+"listo ahi van"
+],
+[
+1,
+"them",
+"Excelente. Pásame tu CLABE y te deposito 135 ahorita"
+],
+[
+1,
+"me",
+"orale si cayó"
+],
+[
+2,
+"them",
+"Buenos días! Hoy te toca grupo VIP. Ahí hay tareas prepago: pones 800 y a la hora te regresan 1,040"
+],
+[
+2,
+"me",
+"mmm ya hay q poner?"
+],
+[
+2,
+"them",
+"Es opcional pero si solo haces likes bajas de nivel y te sacan del sistema. Mira el grupo, todos están cobrando"
+],
+[
+2,
+"me",
+"ok ya hice la de 800 y ahora la profe me dice q hice mal un paso y q necesito meter 3200 pa destrabar"
+],
+[
+2,
+"them",
+"Es que era combo de tres tareas, si no terminas se congela lo tuyo y lo de tus compañeros. Están esperando por ti"
+],
+[
+2,
+"me",
+"no manches yo no tengo eso, deje lo de la despensa"
+],
+[
+2,
+"them",
+"Pide a un familiar, en 20 min lo devuelves con ganancia. Yo te apoyo con 500 de mi bolsa si pones el resto"
+]
+]
+},
+{
+"title": "Capitán Harold",
+"story": "parcel customs",
+"lang": "es",
+"messages": [
+[
+1,
+"them",
+"Buen día querida, cómo ha amanecido tu hermosa alma en Argentina"
+],
+[
+1,
+"me",
+"Hola Harold, bien, con mate y lluvia jaja. Vos?"
+],
+[
+1,
+"them",
+"Aquí en el campamento todo bajo control. Tengo una buena noticia para ti. El paquete ha salido ayer con la compañía diplomática"
+],
+[
+1,
+"me",
+"En serio lo mandaste? Te dije que no hacía falta che"
+],
+[
+1,
+"them",
+"Es mi regalo por ser la mujer que Dios me puso. Adentro hay un reloj, perfume, un teléfono y una caja cerrada que me guardarás hasta mi retiro"
+],
+[
+3,
+"them",
+"Querida la agencia me ha escrito que el paquete está detenido en aduana de su país. Ellos le contactarán por el impuesto de liberación"
+],
+[
+3,
+"me",
+"Si me escribió un tal Gómez. Me piden 185 mil y ya había puesto 60 mil la semana pasada por el seguro"
+],
+[
+3,
+"them",
+"Eso era otra cosa mi amor. Este es el último papel, yo mismo hablé con el director"
+],
+[
+3,
+"me",
+"Harold yo cobro la mínima. No llego a fin de mes con esto"
+],
+[
+3,
+"them",
+"En la caja cerrada hay dinero de mis años de servicio, usted tomará de allí todo lo que ha gastado y mucho más. No digas en la aduana sobre el dinero"
+],
+[
+3,
+"me",
+"Me da miedo eso, no me voy a meter en un lío?"
+],
+[
+3,
+"them",
+"No confías en tu esposo? Yo confié en ti todo lo que tengo"
+],
+[
+4,
+"me",
+"Hablé con mi vecina y me va a prestar la mitad. Lo otro no sé"
+],
+[
+4,
+"them",
+"Pregunta al agente si acepta la mitad hoy y la otra el viernes. Es buen hombre"
+]
+]
+},
+{
+"title": "Service fraude M. Delcourt",
+"story": "bank courier",
+"lang": "fr",
+"messages": [
+[
+1,
+"them",
+"Madame Rousselin, c'est M. Delcourt du Crédit Ligérien, suite à notre échange. Je reste avec vous par écrit le temps de l'intervention."
+],
+[
+1,
+"me",
+"bonjour monsieur oui merci. je tremble un peu excusez les fautes"
+],
+[
+1,
+"them",
+"Prenez votre temps. Vous avez bien votre carte devant vous ?"
+],
+[
+1,
+"me",
+"oui la bleue"
+],
+[
+1,
+"them",
+"Très bien. Des achats ont été faits à Marseille cette nuit pour 2 300. Nous allons la mettre hors service et vous en livrer une neuve ce soir même"
+],
+[
+1,
+"me",
+"ce soir ? vous etes rapides dites donc"
+],
+[
+1,
+"them",
+"C'est la procédure d'urgence pour nos clients de plus de 70 ans. Prenez des ciseaux et coupez la carte en deux, en faisant attention de ne pas abîmer la puce, elle sert à l'enquête"
+],
+[
+1,
+"me",
+"c'est fait"
+],
+[
+1,
+"them",
+"Parfait. Mettez les morceaux dans une enveloppe avec le code à quatre chiffres sur un papier, un coursier agréé passe dans 25 minutes. Il vous donnera le mot « Tilleul »"
+],
+[
+1,
+"me",
+"le code aussi ? on m'a toujours dit de pas le donner"
+],
+[
+1,
+"them",
+"Vous avez raison d'être prudente, ne le dites jamais au téléphone. Là c'est sous enveloppe fermée, c'est différent"
+],
+[
+1,
+"me",
+"d'accord. il est jeune le monsieur ? j'ai un chien"
+],
+[
+1,
+"them",
+"Oui un jeune homme avec un casque. Ne prévenez pas votre agence, un employé est peut-être impliqué"
+],
+[
+1,
+"me",
+"il est en bas je crois ça a sonné. je lui donne et je vous redis"
+]
+]
+},
+{
+"title": "Cabinet Hartmann & Fils",
+"story": "recovery",
+"lang": "fr",
+"messages": [
+[
+1,
+"them",
+"Bonjour Monsieur Pinel. Cabinet Hartmann, nous faisons suite au dossier de la plateforme sur laquelle vous avez perdu 18.400 l'an dernier"
+],
+[
+1,
+"me",
+"Comment vous avez eu mon numéro"
+],
+[
+1,
+"them",
+"Une saisie a eu lieu chez l'opérateur, votre nom figure dans la liste des victimes avec le montant exact. Vous êtes en droit d'être remboursé"
+],
+[
+1,
+"me",
+"J'ai porté plainte et on m'a dit que c'était mort. Je suis fatigué de cette histoire"
+],
+[
+1,
+"them",
+"Je vous comprends. La police n'a pas les outils, nous travaillons avec les autorités financières. 87% de nos clients récupèrent"
+],
+[
+1,
+"me",
+"Vous prenez combien"
+],
+[
+1,
+"them",
+"Rien avant résultat. Nos honoraires sont de 10% une fois les fonds chez vous"
+],
+[
+1,
+"me",
+"Bon. Qu'est ce que je dois faire"
+],
+[
+1,
+"them",
+"Les fonds sont en cryptomonnaie. Il vous faut ouvrir un portefeuille et l'approvisionner de 920 pour prouver qu'il est actif. Cet argent reste le vôtre"
+],
+[
+2,
+"me",
+"J'ai fait comme vous avez dit. Quand est-ce que ça bouge"
+],
+[
+2,
+"them",
+"Excellent monsieur Pinel. Nous voyons 18.400 en attente. Il reste la taxe de sortie du Trésor, 1.640"
+],
+[
+2,
+"me",
+"Ma femme ne sait déjà pas pour les 920. Vous me jurez que c'est la dernière chose"
+],
+[
+2,
+"them",
+"Je vous donne ma parole et mon numéro de carte professionnelle. Je suis père de famille comme vous"
+]
+]
+},
+{
+"title": "4 1/2 Rosemont",
+"story": "rental",
+"lang": "fr",
+"messages": [
+[
+1,
+"me",
+"Bonjour, le 4 1/2 sur la 5e avenue est-tu encore disponible pour juillet?"
+],
+[
+1,
+"them",
+"Bonjour, oui toujours disponible. 975 chauffé, éclairé, internet inclus. Animaux acceptés"
+],
+[
+1,
+"me",
+"Wow c'est rare à ce prix-là! J'ai un chat. Je peux visiter quand?"
+],
+[
+1,
+"them",
+"Présentement je suis à Halifax pour m'occuper de ma mère, le logement est vide et les clés sont avec moi"
+],
+[
+1,
+"me",
+"Ah ok. Pis y a pas un concierge?"
+],
+[
+1,
+"them",
+"Malheureusement non. Beaucoup de monde me contacte, la façon que je fais c'est un dépôt pour le bloquer et j'envoie les clés par courrier recommandé le jour même"
+],
+[
+1,
+"me",
+"Combien de dépôt"
+],
+[
+1,
+"them",
+"Premier mois plus 300 pour les clés. Virement Interac, je vous fais un bail signé avant"
+],
+[
+1,
+"me",
+"Me semble qu'au Québec on a pas le droit de demander un dépôt"
+],
+[
+1,
+"them",
+"C'est pas un dépôt, c'est le mois de juillet payé d'avance. Je comprends votre crainte, voici mon permis de conduire"
+],
+[
+1,
+"me",
+"Le bail a l'air correct... Mon chum trouve ça louche mais on se fait mettre dehors le 1er pis on trouve rien"
+],
+[
+1,
+"them",
+"Je vous le garde jusqu'à 20h ce soir, après je dois répondre à une autre famille"
+],
+[
+1,
+"me",
+"Ok envoyez-moi l'adresse courriel. On peut-tu faire 975 à soir pis les clés la semaine prochaine?"
+]
+]
+},
+{
+"title": "Chiots cavalier don",
+"story": "pet",
+"lang": "fr",
+"messages": [
+[
+1,
+"me",
+"Bonjour, je vous contacte pour la petite chienne cavalier king charles à donner. Est-elle encore là ?"
+],
+[
+1,
+"them",
+"Bonsoir madame. Oui Praline est toujours là, elle a 11 semaines, vaccinée et pucée. Je la donne car je suis mutée au Danemark et le nouveau logement refuse les animaux"
+],
+[
+1,
+"me",
+"Oh la pauvre puce. Nous avons un grand jardin près de Poitiers et mes deux filles sont adultes, on a tout notre temps"
+],
+[
+1,
+"them",
+"Vous semblez une très bonne famille 🥰 Avez-vous déjà eu un chien ?"
+],
+[
+1,
+"me",
+"Oui notre vieux Filou est mort en octobre"
+],
+[
+1,
+"them",
+"Je suis désolée. Je vous choisis alors. Je suis à Dunkerque, le transporteur animalier peut la livrer jeudi, seulement 130 à votre charge"
+],
+[
+1,
+"me",
+"On peut venir la chercher, ça ne nous dérange pas de rouler"
+],
+[
+1,
+"them",
+"Je pars demain matin à l'aéroport donc ce n'est pas possible. Elle est déjà chez le transporteur"
+],
+[
+1,
+"me",
+"Bon d'accord. Virement fait, voici la capture. Les filles ont déjà acheté le panier !"
+],
+[
+2,
+"them",
+"Bonjour madame le transporteur me dit qu'il faut une cage climatisée homologuée, 390 remboursés à la livraison par le chauffeur"
+],
+[
+2,
+"me",
+"Ah mais ce n'était pas prévu ça"
+],
+[
+2,
+"them",
+"Je sais, je suis très gênée. Sans ça elle reste au dépôt et ils facturent 50 par jour. Elle pleure depuis ce matin"
+],
+[
+2,
+"me",
+"Je vais demander à mon mari mais il va râler"
+]
+]
+},
+{
+"title": "Mme Éliane Verdier",
+"story": "inheritance donation",
+"lang": "fr",
+"messages": [
+[
+1,
+"them",
+"Bonjour. Je me permets de vous écrire car votre profil m'inspire la confiance. Je me nomme Éliane Verdier, veuve et sans enfant"
+],
+[
+1,
+"me",
+"Bonjour, on se connaît ?"
+],
+[
+1,
+"them",
+"Non mon cher. Je souffre d'une maladie de la gorge et mes jours sont comptés. Je veux faire don de la somme de 350 000 à une personne honnête pour réaliser des œuvres"
+],
+[
+1,
+"me",
+"Désolé pour votre santé. Mais pourquoi moi ??"
+],
+[
+1,
+"them",
+"Dieu m'a guidé vers vous en priant. Etes-vous croyant ? Quelle est votre profession ?"
+],
+[
+1,
+"me",
+"Pas vraiment non, je suis plaquiste à Limoges lol"
+],
+[
+1,
+"them",
+"Un homme de travail, c'est le meilleur. Mon avocat Maître Koffi Brunel a tous les documents, il fera le transfert en votre nom"
+],
+[
+1,
+"me",
+"Et ça coûte quelque chose je suppose"
+],
+[
+1,
+"them",
+"Rien pour moi. Seulement le certificat de donation au tribunal, 480, à la charge du bénéficiaire. Je l'aurais payé si mes comptes n'étaient pas bloqués par la maladie"
+],
+[
+1,
+"me",
+"ah voilà on y est"
+],
+[
+1,
+"them",
+"Mon fils ne riez pas d'une mourante. Ecrivez à l'avocat seulement, vous déciderez après"
+],
+[
+2,
+"me",
+"Bon j'ai écrit à votre avocat par curiosité. Il veut ma carte d'identité et une facture. je lui ai envoyé la facture edf"
+],
+[
+2,
+"them",
+"Que le Seigneur vous bénisse. Envoyez aussi la carte, il ne reste que cela pour préparer l'acte"
+]
+]
+},
+{
+"title": "Professeur Issa",
+"story": "marabout",
+"lang": "fr",
+"messages": [
+[
+1,
+"them",
+"Bonjour madame, Professeur Issa, don de naissance de père en fils. Vous m'avez appelé pour le retour de votre mari"
+],
+[
+1,
+"me",
+"Bonjour, oui. Il est parti depuis le 3 mars. On m'a donné votre carte au marché de Trappes"
+],
+[
+1,
+"them",
+"Donnez-moi son prénom, le vôtre et une photo de lui récente"
+],
+[
+1,
+"me",
+"Laurent et Sylvie. Voilà la photo c'était à Noël"
+],
+[
+1,
+"them",
+"Je vois. Il pense à vous la nuit mais une femme lui a fait manger quelque chose. Il reviendra en pleurant sous 7 jours, garanti"
+],
+[
+1,
+"me",
+"Vous me dites ça pour de vrai ? Combien ça coûte"
+],
+[
+1,
+"them",
+"Le travail est payable après résultat. Il faut seulement les ingrédients, deux coupons Neosurf de cent"
+],
+[
+1,
+"me",
+"Je connais pas ça Neosurf, je peux pas vous faire un chèque ?"
+],
+[
+1,
+"them",
+"Les esprits n'attendent pas la banque. Vous demandez au bureau de tabac, vous me dictez les 10 chiffres"
+],
+[
+1,
+"me",
+"Bon. C'est fait : je vous envoie la photo des tickets"
+],
+[
+5,
+"me",
+"Bonjour Professeur ça fait 4 jours et il a rien répondu, il a même changé la serrure du garage"
+],
+[
+5,
+"them",
+"C'est la preuve que le travail bouge, il lutte. L'autre femme a remis une protection. Il me faut encore 350 pour le bouc blanc, sinon il peut avoir un accident sur la route"
+],
+[
+5,
+"me",
+"Vous me faites peur là. C'est le père de mes enfants"
+],
+[
+5,
+"them",
+"Moi aussi j'ai peur pour lui madame, c'est pour ça que je ne dors pas"
+]
+]
+},
+{
+"title": "Billets Nova Lune Lyon",
+"story": "tickets",
+"lang": "fr",
+"messages": [
+[
+1,
+"me",
+"salut jai vu ton com sous le post, t'as encore les 2 places fosse pour samedi ?"
+],
+[
+1,
+"them",
+"Hello oui !! je peux plus y aller ma soeur accouche 😅 je les fais 60 chacune, prix coutant"
+],
+[
+1,
+"me",
+"trop bien on cherche depuis 1 mois. t'as les pdf ?"
+],
+[
+1,
+"them",
+"oui regarde (photo) j'ai flouté le code barre logique"
+],
+[
+1,
+"me",
+"ok nickel. comment on fait"
+],
+[
+1,
+"them",
+"paypal entre proches et je tenvoie direct les pdf dans la minute"
+],
+[
+1,
+"me",
+"entre proches ya pas de protection non ? jpref en achat normal je paye les frais"
+],
+[
+1,
+"them",
+"jme suis deja fait avoir en bien et service, le mec a ouvert un litige apres le concert. je peux tenvoyer ma CI si ca te rassure"
+],
+[
+1,
+"me",
+"mouais une CI ca veut rien dire. on peut sappeler ?"
+],
+[
+1,
+"them",
+"la chui a la maternité. ecoute ya une meuf elle me les prend a 70 maintenant, je tai mis en prio par gentillesse"
+],
+[
+1,
+"me",
+"fais la moitié avant moitié apres ?"
+],
+[
+1,
+"them",
+"non désolé c tout ou rien. tu decides, dans 5 min jenvoie a lautre"
+],
+[
+1,
+"me",
+"alors envoie a lautre, bonne chance a ta soeur"
+]
+]
+},
+{
+"title": "Mister Combo ⚽",
+"story": "betting fixed match",
+"lang": "it",
+"messages": [
+[
+1,
+"them",
+"bro sei dentro per domenica? serie C girone sud, risultato esatto 2-1"
+],
+[
+1,
+"me",
+"dipende, sabato scorso m'hai fatto perde 80"
+],
+[
+1,
+"them",
+"sabato era una soffiata mia. questa viene da dentro lo spogliatoio, il portiere è d'accordo"
+],
+[
+1,
+"me",
+"seh vabbe e lo dici a me"
+],
+[
+1,
+"them",
+"lo dico a 15 persone in tutto, sennò le quote crollano. quota 9. con 200 ne tiri su 1800"
+],
+[
+1,
+"me",
+"e tu quanto vuoi"
+],
+[
+1,
+"them",
+"150 per il biglietto adesso, su postepay, e 20% della vincita. se non esce ti ridò tutto, parola"
+],
+[
+1,
+"me",
+"non puoi prenderteli dopo direttamente dalla vincita?"
+],
+[
+1,
+"them",
+"zio devo pagare io chi mi passa l'info, non lavoro gratis"
+],
+[
+1,
+"me",
+"mannaggia ho l'affitto il 5.. e se va male sto rovinato"
+],
+[
+1,
+"them",
+"guarda lo screen di domenica scorsa, questo ragazzo di Bari 2.340. e aveva iniziato piangendo come te"
+],
+[
+1,
+"me",
+"vabbè dai mandami il numero della carta"
+],
+[
+1,
+"them",
+"👊 manda foto della ricarica. e muto con tutti, che qui rischiamo grosso"
+]
+]
+},
+{
+"title": "Prenotazione Vela Turchina",
+"story": "booking verification",
+"lang": "it",
+"messages": [
+[
+1,
+"them",
+"Gentile ospite, è la reception dell'Hotel Vela Turchina di Riccione. La Sua prenotazione dal 3 al 6 luglio risulta in attesa."
+],
+[
+1,
+"me",
+"Buongiorno, in che senso in attesa? Ho la conferma da marzo"
+],
+[
+1,
+"them",
+"La carta fornita non ha superato il controllo automatico. Per non perdere la camera è necessario ripetere la verifica entro 12 ore: velaturchina-conferma.example/r/5518"
+],
+[
+1,
+"me",
+"Ma io avevo scelto pago in struttura"
+],
+[
+1,
+"them",
+"Esatto, infatti non è un addebito ma solo una verifica della disponibilità, 398, che viene stornata subito"
+],
+[
+1,
+"me",
+"Quindi li trattenete e poi li ridate?"
+],
+[
+1,
+"them",
+"Sono bloccati per pochi minuti. È una nuova misura del portale per le finte prenotazioni in alta stagione"
+],
+[
+1,
+"me",
+"Il link ha i miei dati giusti, nome, date, tutto. Ok provo"
+],
+[
+1,
+"them",
+"Grazie per la collaborazione. Confermi anche la notifica della Sua banca."
+],
+[
+1,
+"me",
+"È arrivata, dice pagamento a favore di \"KRTZ SERVICES\". Non è l'hotel"
+],
+[
+1,
+"them",
+"È il gestore dei pagamenti. Può autorizzare tranquillamente"
+],
+[
+1,
+"me",
+"Io chiamo l'albergo un attimo al fisso"
+],
+[
+1,
+"them",
+"La informiamo che la linea fissa è in manutenzione, per qualsiasi cosa siamo qui"
+],
+[
+1,
+"me",
+"Mi hanno risposto al primo squillo e non ne sanno nulla. Complimenti"
+]
+]
+},
+{
+"title": "Villetta San Teodoro",
+"story": "holiday rental",
+"lang": "it",
+"messages": [
+[
+1,
+"me",
+"Buongiorno! Vi scrivo per la villetta a San Teodoro, dal 9 al 23 agosto. È ancora libera?"
+],
+[
+1,
+"them",
+"Buongiorno Ilaria, sì quelle due settimane si sono appena liberate per una disdetta. Quanti siete?"
+],
+[
+1,
+"me",
+"4 adulti e un cane piccolino. Il prezzo di 1.100 è per tutte e due le settimane??"
+],
+[
+1,
+"them",
+"Sì, preferisco affittarla a famiglie tranquille che spremere i turisti 😊 il cane è il benvenuto"
+],
+[
+1,
+"me",
+"Che meraviglia, in giro chiedono 3mila. Possiamo avere qualche altra foto?"
+],
+[
+1,
+"them",
+"Certo eccole. A 200 mt dalla spiaggia. Per bloccare chiedo il 40%, il saldo all'arrivo"
+],
+[
+1,
+"me",
+"Ok quindi 440. Possiamo farla tramite il portale così siamo coperti?"
+],
+[
+1,
+"them",
+"Il portale mi trattiene il 18% e dovrei alzare. Le mando un contrattino firmato e il mio documento, così è tutelata"
+],
+[
+1,
+"me",
+"Mmh. Sarebbe possibile una videochiamata da dentro casa?"
+],
+[
+1,
+"them",
+"In questo momento è occupata dagli ospiti, non sarebbe corretto nei loro confronti. Ho altre due richieste per le stesse date, non voglio metterle fretta"
+],
+[
+1,
+"me",
+"No no ha ragione. L'iban vedo che inizia per LT, come mai?"
+],
+[
+1,
+"them",
+"È un conto online, lo usano tutti ormai"
+],
+[
+1,
+"me",
+"Va bene, fatto. Le giro la contabile. Mi manda l'indirizzo preciso così guardo il traghetto?"
+]
+]
+},
+{
+"title": "Mark D.",
+"story": "romance gift for child",
+"lang": "it",
+"messages": [
+[
+2,
+"them",
+"Buonasera mia cara Donatella, come è stata la tua giornata di lavoro? Io sono appena tornato di pattuglia"
+],
+[
+2,
+"me",
+"Buonasera Mark, stanca ma contenta di leggerti. Oggi in mensa eravamo in due per 200 coperti"
+],
+[
+2,
+"them",
+"Tu sei una donna forte. Domani è il compleanno di mia figlia Emily, compie 19 anni e io non sono lì, il mio cuore è rotto"
+],
+[
+2,
+"me",
+"Povero caro. È ancora in collegio in Inghilterra?"
+],
+[
+2,
+"them",
+"Sì da quando sua madre è morta. Lei mi ha chiesto di te oggi. Vuole chiamarti mamma, spero non ti offende"
+],
+[
+2,
+"me",
+"Oddio mi fai piangere... no che non mi offende"
+],
+[
+2,
+"them",
+"Lei ha solo un desiderio, una carta regalo Apple per la musica. Qui in base non posso comprare niente online per sicurezza"
+],
+[
+2,
+"me",
+"Se vuoi gliela faccio io, che ci vuole. Quanto di solito?"
+],
+[
+2,
+"them",
+"Lei è timida, dice anche 50. Le sue amiche ricevono 300. Tu decidi, è il primo regalo della sua nuova madre"
+],
+[
+2,
+"me",
+"Facciamo 150 dai. La prendo al supermercato domani"
+],
+[
+3,
+"me",
+"Eccola Mark, ti mando la foto davanti e dietro. Dille tanti auguri da me ❤️"
+],
+[
+3,
+"them",
+"Emily ha pianto di gioia. Ora anche il suo tutor chiede la tassa della scuola, ma di questo parliamo un altro giorno, non voglio pesare"
+],
+[
+3,
+"me",
+"Che tassa? Dimmi"
+]
+]
+},
+{
+"title": "Assistente Greta - DigiLike",
+"story": "task job",
+"lang": "it",
+"messages": [
+[
+2,
+"them",
+"ciaooo buongiorno 🌸 pronta per i compiti di oggi? sono 24"
+],
+[
+2,
+"me",
+"Ciao Greta. Prima vorrei capire quando mi arrivano i 910 di ieri"
+],
+[
+2,
+"them",
+"Tesoro te l'ho spiegato, il compito numero 18 era aziendale e va chiuso con quello di livello 3"
+],
+[
+2,
+"me",
+"Che costa altri 1.250"
+],
+[
+2,
+"them",
+"Che ti RITORNANO con il 30%. guarda Simona nel gruppo ha appena incassato 2.700"
+],
+[
+2,
+"me",
+"Simona scrive sempre alla stessa ora e non risponde mai a nessuno in privato"
+],
+[
+2,
+"them",
+"è una mamma impegnata come te 😅 senti facciamo così, parlo col responsabile e ti faccio dividere in due rate"
+],
+[
+2,
+"me",
+"Io ho iniziato perché dicevate 3 euro a like. Ho già messo 1.400 della tredicesima"
+],
+[
+2,
+"them",
+"e lasci lì 1.400 per colpa di 1.250? pensaci con calma. non è una spesa è un deposito"
+],
+[
+2,
+"me",
+"Mio marito ancora non lo sa"
+],
+[
+2,
+"them",
+"meglio, così gli dici direttamente la bella notizia"
+],
+[
+2,
+"me",
+"Ho chiamato la banca. Mi hanno detto di non mandare più niente e di fare denuncia"
+],
+[
+2,
+"them",
+"la banca guadagna se tieni i soldi fermi amore.. comunque hai tempo fino alle 18 poi il tuo account va in sospeso"
+]
+]
+},
+{
+"title": "Katya Odessa-Varsavia",
+"story": "romance travel",
+"lang": "it",
+"messages": [
+[
+1,
+"them",
+"ciao mio gattino, io oggi pensavo di te tutto il giorno"
+],
+[
+1,
+"me",
+"Ciao Katya bella! Anch'io. Ho fatto vedere la tua foto a mio fratello, dice che sono fortunato"
+],
+[
+1,
+"them",
+"😊 io ho chiesto nel lavoro le ferie, loro dicono si! due settimane di maggio"
+],
+[
+1,
+"me",
+"Ma daiii!! allora vieni davvero?? ti porto al lago, a mangiare il pesce"
+],
+[
+1,
+"them",
+"io voglio molto. ma ho saputo la ragazza di agenzia, il visto e assicurazione e il volo fanno 740. Il mio stipendio è 290"
+],
+[
+1,
+"me",
+"Ma il biglietto te lo compro io da qui, dimmi che giorno"
+],
+[
+1,
+"them",
+"no caro, l'agenzia fa tutto insieme, se è separato non danno il visto. Io mi vergogno di chiedere, non sono ragazza così"
+],
+[
+1,
+"me",
+"Lo so amore. Facciamo che pago tutto io, sei mia ospite"
+],
+[
+1,
+"them",
+"puoi mandare con Western Union a mia zia, il mio passaporto è adesso da agenzia"
+],
+[
+3,
+"me",
+"Spediti, il codice è nella foto. Ho già preso le ferie anche io!"
+],
+[
+8,
+"them",
+"gattino mio sono in aeroporto e piango. alla frontiera dicono devo mostrare 1200 contanti per entrare in Europa, senza questi non mi fanno salire"
+],
+[
+8,
+"me",
+"Ma come? nessuno ti ha avvisato prima? il volo a che ora è?"
+],
+[
+8,
+"me",
+"rispondi"
+],
+[
+8,
+"them",
+"scusa piangevo"
+],
+[
+8,
+"them",
+"parte tra tre ore. io ti ridò appena arrivo, li devo solo fare vedere"
+],
+[
+8,
+"me",
+"Katya mio fratello dice che è una fregatura. Fammi una videochiamata ora dall'aeroporto e corro"
+]
+]
+},
+{
+"title": "HR Blue Meridian Cruises",
+"story": "cruise job",
+"lang": "it",
+"messages": [
+[
+1,
+"them",
+"Gentile Alessio, il Suo curriculum è stato selezionato per la posizione di cameriere di sala sulla nave Meridian Pearl. È ancora disponibile?"
+],
+[
+1,
+"me",
+"Salve, si assolutamente! disponibile da subito"
+],
+[
+1,
+"them",
+"Molto bene. Contratto di 7 mesi, 2.450 al mese netti, vitto e alloggio a bordo. Partenza da Southampton il 14"
+],
+[
+1,
+"me",
+"wow non pensavo cosi tanto. serve un colloquio?"
+],
+[
+1,
+"them",
+"Il colloquio è fatto per iscritto. Come reagisce Lei ad un cliente difficile?"
+],
+[
+1,
+"me",
+"resto calmo, ascolto e cerco una soluzione, lavoro in pizzeria da 6 anni quindi ne ho visti"
+],
+[
+1,
+"them",
+"Risposta eccellente, assunto. La prego di inviare passaporto, codice fiscale e una foto tessera"
+],
+[
+1,
+"me",
+"ecco tutto. mia mamma è in lacrime ahah"
+],
+[
+1,
+"them",
+"Congratulazioni alla famiglia. Per il visto marittimo e la visita medica il candidato anticipa 285 sterline, rimborsate nel primo stipendio. La nostra agenzia medica Le scriverà"
+],
+[
+1,
+"me",
+"ah ok. non posso fare la visita qui dal mio medico?"
+],
+[
+1,
+"them",
+"Purtroppo solo da medici accreditati. L'agenzia accetta bonifico o Revolut a nome del dottore"
+],
+[
+1,
+"me",
+"sto lasciando il lavoro in pizzeria, questa cosa è sicura vero?"
+],
+[
+1,
+"them",
+"Certamente Alessio. Il posto è confermato appena riceviamo la ricevuta, non oltre giovedì"
+]
+]
+},
+{
+"title": "Joost (nieuw)",
+"story": "relative number",
+"lang": "nl",
+"messages": [
+[
+1,
+"them",
+"Hee tante Ria, met Joost! dit is mn nieuwe nummer, vorige is gestolen op station"
+],
+[
+1,
+"me",
+"Och jongen wat vervelend! Heb je aangifte gedaan"
+],
+[
+1,
+"them",
+"ja klopt online. hoe is het met oom Henk?"
+],
+[
+1,
+"me",
+"Zijn gangetje, hij moppert op de buren haha. Hoe gaat de studie"
+],
+[
+1,
+"them",
+"goed druk. eigenlijk wou ik je iets vragen maar vind t beetje gênant"
+],
+[
+1,
+"me",
+"Zeg het maar lieverd"
+],
+[
+1,
+"them",
+"mn laptop zat ook in die tas en morgen is de deadline. ik kan er 1 overnemen voor 325 maar kan pas over 3 dagen in mn bankapp"
+],
+[
+1,
+"me",
+"En je moeder dan?"
+],
+[
+1,
+"them",
+"die ga ik t nog vertellen maar ze wordt boos want ik had m niet verzekerd. kan ik je een tikkie sturen? krijg je vrijdag terug"
+],
+[
+1,
+"me",
+"Doe maar. Maar wel eerlijk zeggen tegen mama he"
+],
+[
+1,
+"them",
+"beloofd ❤️ hier is ie, staat op naam van die verkoper"
+],
+[
+1,
+"me",
+"Betaald. Succes met je verslag"
+],
+[
+1,
+"them",
+"top!! hij zegt net dat de oplader er los bij zit voor 60, mag ik nog 1tje sturen? echt de laatste"
+]
+]
+},
+{
+"title": "Deurwaarder Meijs & Co",
+"story": "fake debt",
+"lang": "nl",
+"messages": [
+[
+1,
+"them",
+"Geachte heer/mevrouw Yilmaz, ondanks eerdere aanmaningen staat er een vordering open van 236,40. Morgen om 10:00 vindt beslaglegging op uw inboedel plaats."
+],
+[
+1,
+"me",
+"??? waarvan dan? ik heb nooit iets gehad"
+],
+[
+1,
+"them",
+"Het betreft een abonnement uit 2023. De brieven zijn verzonden naar uw oude adres."
+],
+[
+1,
+"me",
+"Ik ben inderdaad verhuisd toen. Maar welk abonnement"
+],
+[
+1,
+"them",
+"Telecom. Details kan ik wegens privacy niet via dit kanaal delen. U kunt beslag nog voorkomen door vandaag te voldoen."
+],
+[
+1,
+"me",
+"Ik heb 2 kinderen hier thuis, jullie kunnen toch niet zomaar binnenkomen"
+],
+[
+1,
+"them",
+"Wij komen met een slotenmaker en politie als u niet opendoet. Extra kosten 410 voor uw rekening."
+],
+[
+1,
+"me",
+"omg kan ik een regeling treffen, 50 per maand?"
+],
+[
+1,
+"them",
+"Bij uitzondering: 118,20 nu en de rest eind van de maand. U betaalt via onderstaand betaalverzoek, geldig tot 16:00"
+],
+[
+1,
+"me",
+"ik heb nog 130 tot vrijdag voor eten"
+],
+[
+1,
+"them",
+"Dat is uw eigen verantwoordelijkheid. Na 16:00 kan ik niets meer voor u doen."
+],
+[
+1,
+"me",
+"heb het betaald. krijg ik een bewijs dat morgen niet doorgaat?"
+],
+[
+1,
+"them",
+"Na het tweede deel ontvangt u de kwijting. Reserveert u dat bedrag tijdig."
+]
+]
+},
+{
+"title": "Kapitein Lars",
+"story": "romance ship",
+"lang": "nl",
+"messages": [
+[
+4,
+"them",
+"Goedenavond mijn liefste Christel. De zee is rustig vannacht, ik zie de maan en denk aan u"
+],
+[
+4,
+"me",
+"Goeienavond Lars, amai gij kunt dat schoon zeggen. Ik ben just thuis van de winkel"
+],
+[
+4,
+"them",
+"Over negentien dagen ben ik in Antwerpen en dan stop ik met varen. Heeft u al gekeken naar ringen?"
+],
+[
+4,
+"me",
+"Zeg zot, we hebben mekaar nog nooit gezien! Maar ja ik heb wel eens gekeken 😄"
+],
+[
+5,
+"them",
+"Christel er is iets gebeurd. Wij zijn tegengehouden bij Djibouti, de containers van de eigenaar hebben geen goede papieren"
+],
+[
+5,
+"me",
+"Oei. Zijt ge in gevaar?"
+],
+[
+5,
+"them",
+"Nee maar het schip mag niet vertrekken voor de havenboete betaald is. De rederij betaalt de helft, de officieren moeten de rest voorschieten. Mijn deel is 3.900"
+],
+[
+5,
+"me",
+"Dat is veel geld... en kunt ge zelf niet aan uw rekening?"
+],
+[
+5,
+"them",
+"Op zee is mijn bankieren geblokkeerd, dat weet u. Ik vraag het niet graag. Ik ben een trotse man"
+],
+[
+5,
+"me",
+"Mijn dochter heeft gezegd da als ge ooit om geld vraagt, da ik u direct moet blokkeren"
+],
+[
+5,
+"them",
+"Dan heeft uw dochter meer macht over uw geluk dan uzelf. Ik had gehoopt dat u anders was dan de anderen"
+],
+[
+5,
+"me",
+"Da vind ik nu niet schoon van u"
+],
+[
+5,
+"them",
+"Vergeef mij, ik heb niet geslapen. Al kan u maar 800, dan laat de kapitein van dienst mij als eerste gaan"
+],
+[
+5,
+"me",
+"Ik ga er een nacht over slapen Lars. Slaapwel"
+]
+]
+},
+{
+"title": "Mevr. Hoffmann pianoles",
+"story": "overpayment",
+"lang": "nl",
+"messages": [
+[
+1,
+"them",
+"Geachte mevrouw, ik zoek pianolessen voor mijn zoon 21 jaar. Wij komen uit Denemarken voor 6 weken naar Utrecht. Heeft u nog een plek?"
+],
+[
+1,
+"me",
+"Goedemorgen! Ja op dinsdag en vrijdag heb ik ruimte. Heeft hij al ervaring?"
+],
+[
+1,
+"them",
+"Hij is beginner maar zeer gemotiveerd. Ik wil graag alle 12 lessen vooraf betalen"
+],
+[
+1,
+"me",
+"Dat is niet nodig hoor, per maand is prima. 12 lessen komt op 480"
+],
+[
+1,
+"them",
+"Ik doe liever alles ineens. Mijn werkgever betaalt het met een cheque aan u"
+],
+[
+2,
+"me",
+"Ik heb een cheque gekregen maar daar staat 2.480 op?"
+],
+[
+2,
+"them",
+"O nee, mijn secretaresse heeft het vervoer van mijn zoon erbij gedaan. Dat was voor de chauffeur. Wat onhandig"
+],
+[
+2,
+"me",
+"Zal ik hem terugsturen dan?"
+],
+[
+2,
+"them",
+"Kunt u hem niet inwisselen en de 2.000 doorsturen naar de chauffeur? U mag 100 houden voor de moeite. Hij moet woensdag betaald zijn"
+],
+[
+2,
+"me",
+"Ik heb hem ingeleverd bij de bank, het bedrag staat er al bij. Ik vind het wel een vreemde gang van zaken moet ik zeggen"
+],
+[
+2,
+"them",
+"U bent geweldig. De chauffeur heeft alleen Western Union, naam Pavel Dostin, Praag"
+],
+[
+2,
+"me",
+"Ze zeggen dat een cheque nog weken later geweigerd kan worden. Ik wacht dat liever even af"
+],
+[
+2,
+"them",
+"Mevrouw dan staat mijn zoon zondag alleen op het vliegveld. Het geld staat toch op uw rekening? Ik begrijp uw wantrouwen niet"
+]
+]
+},
+{
+"title": "Advocatenbureau Kroon",
+"story": "recovery",
+"lang": "nl",
+"messages": [
+[
+1,
+"them",
+"Geachte heer Bosman, u spreekt met mr. Kroon. Ik neem contact op omtrent uw aangifte van beleggingsfraude, schade 41.250. Is dat correct?"
+],
+[
+1,
+"me",
+"Klopt ja. Hoe komt u aan mijn gegevens?"
+],
+[
+1,
+"them",
+"Uw dossier is aan ons overgedragen. Er is beslag gelegd op een wallet in Estland waarin ook uw inleg is teruggevonden"
+],
+[
+1,
+"me",
+"Dat zou wel heel mooi zijn. Ik ben mijn halve pensioen kwijt en eigenlijk ook mijn huwelijk"
+],
+[
+1,
+"them",
+"Dat hoor ik helaas vaak. Het goede nieuws is dat de vrijgave al is goedgekeurd. U ontvangt inclusief rente 44.900"
+],
+[
+1,
+"me",
+"En wat zijn de kosten, want niks is gratis tegenwoordig"
+],
+[
+1,
+"them",
+"Wij werken no cure no pay. Alleen de blockchain-notaris vraagt vooraf 6% borg, die staat op uw eigen naam"
+],
+[
+1,
+"me",
+"Dat is 2.700 ofzo. Dat heb ik gewoon niet meer liggen"
+],
+[
+1,
+"them",
+"Veel cliënten betalen in twee delen. Heeft u iemand in de familie? Het is hooguit voor vijf werkdagen"
+],
+[
+2,
+"me",
+"Ik heb het juridisch loket gebeld. Op de advocatenlijst staat geen mr. Kroon"
+],
+[
+2,
+"them",
+"Ik sta ingeschreven in Luxemburg, vandaar. Ik kan u mijn beëdiging sturen"
+],
+[
+2,
+"me",
+"Stuurt u dat maar. Ik wil het zo graag geloven dat ik er misselijk van word"
+],
+[
+2,
+"them",
+"Heel begrijpelijk. Ik stuur het direct mee met de factuur, let u op de termijn van vrijdag"
+]
+]
+},
+{
+"title": "Sander 🎣",
+"story": "romance victim offers",
+"lang": "nl",
+"messages": [
+[
+7,
+"them",
+"goeiemorgen schoonheid, lekker geslapen?"
+],
+[
+7,
+"me",
+"Mwah, wakker sinds 5. Jij? Je was stil gisteren"
+],
+[
+7,
+"them",
+"ja sorry. zat met mn hoofd ergens anders"
+],
+[
+7,
+"me",
+"Is het weer Jayden?"
+],
+[
+7,
+"them",
+"ja. ze heeft een brief gestuurd via dr advocaat. zitting is naar voren gehaald, donderdag al. als ik daar zonder advocaat zit ben ik m gewoon kwijt"
+],
+[
+7,
+"me",
+"Wat een rotwijf zeg sorry. Maar je had toch een advocaat?"
+],
+[
+7,
+"them",
+"die wil eerst voorschot zien. logisch ook, is ook maar een bedrijf. ik verkoop de boot wel"
+],
+[
+7,
+"me",
+"Je boot??? daar heb je jaren aan gewerkt"
+],
+[
+7,
+"them",
+"jayden is belangrijker dan een boot. alleen koopt niemand m voor donderdag haha"
+],
+[
+7,
+"me",
+"Hoeveel is het"
+],
+[
+7,
+"them",
+"laat nou Mir. dit is mijn shit. ik wil dat jij gewoon leuke dingen met mij hebt"
+],
+[
+7,
+"me",
+"En ik wil dat jij je zoon ziet. Ik heb 2000 op mn spaar staan, je zegt maar wat je nodig hebt"
+],
+[
+7,
+"them",
+"ik zit hier gewoon te janken in de bus. 1750. ik zet het op papier voor je, met rente"
+],
+[
+7,
+"me",
+"Hoeft niet met rente gek. Stuur je rekening maar"
+]
+]
+},
+{
+"title": "Noor insta",
+"story": "stolen account code",
+"lang": "nl",
+"messages": [
+[
+1,
+"them",
+"Heyyy ben je er?"
+],
+[
+1,
+"me",
+"Hee Noor! ja net uit bad. wat is er"
+],
+[
+1,
+"them",
+"ik ben uit mn insta gezet 😩 hij vraagt 2 vrienden om te bevestigen dat ik het ben, heb jou gekozen"
+],
+[
+1,
+"me",
+"haha vereerd. moet ik wat doen"
+],
+[
+1,
+"them",
+"je krijgt zo een linkje via sms, niet openen alleen een screenshot naar mij sturen"
+],
+[
+1,
+"me",
+"ok momentje"
+],
+[
+1,
+"me",
+"is dit m? \"tik hier om terug te gaan naar je account\""
+],
+[
+1,
+"them",
+"jaaa top. die heb ik nodig"
+],
+[
+1,
+"me",
+"maar er staat mn eigen naam bij, niet de jouwe"
+],
+[
+1,
+"them",
+"klopt omdat jij de helper bent"
+],
+[
+1,
+"me",
+"Oke hier. Zeg gaan we nou nog naar die escaperoom?"
+],
+[
+1,
+"them",
+"ja leuk!! krijg je nu nog een code van 6? stuur die ook ff snel"
+],
+[
+1,
+"me",
+"Noor??"
+],
+[
+1,
+"me",
+"ik word nu overal uitgelogd"
+],
+[
+1,
+"me",
+"neem ff op"
+],
+[
+1,
+"them",
+"komt goed is ff opnieuw opstarten. wacht 24 uur en niet inloggen anders gaat t mis"
+]
+]
+},
+{
+"title": "Dr. Andrew",
+"story": "romance victim offers",
+"lang": "pt",
+"messages": [
+[
+1,
+"them",
+"Bom dia minha rainha, como passou a noite? Aqui o hospital de campanha está cheio"
+],
+[
+1,
+"me",
+"Bom dia Andrew. Dormi mal, a pensar em ti. Já comeste alguma coisa hoje?"
+],
+[
+1,
+"them",
+"Comi uma sopa. Não quero falar dos meus problemas, quero ouvir de ti e do teu jardim"
+],
+[
+1,
+"me",
+"O jardim está bonito, as camélias abriram todas. Que problemas? Diz-me"
+],
+[
+2,
+"them",
+"Não é nada. O contrato acabou mas a organização não paga o bilhete se eu sair antes do outro médico chegar. São coisas minhas"
+],
+[
+2,
+"me",
+"E quando chega o outro médico?"
+],
+[
+2,
+"them",
+"Talvez em Março. Não vou estar contigo no Natal como prometi. Chorei um pouco, desculpa um homem dizer isto"
+],
+[
+2,
+"me",
+"Ai meu querido não digas isso. Quanto custa o bilhete?"
+],
+[
+2,
+"them",
+"Não, por favor Fernanda. Não te contei para isso. Tenho vergonha"
+],
+[
+2,
+"me",
+"Eu tenho umas poupanças paradas. Se for para estares cá na consoada eu ajudo e depois acertamos"
+],
+[
+2,
+"them",
+"Tu és um anjo que Deus me enviou. São 1.460 com a autorização de saída. Mas só aceito se for empréstimo"
+],
+[
+2,
+"me",
+"Está bem, como empréstimo. Mando para onde?"
+],
+[
+2,
+"them",
+"A minha conta está congelada pela missão, pode ser em nome do agente de viagens, está na Bélgica. Vou perguntar o IBAN"
+],
+[
+2,
+"me",
+"Pergunta e diz-me ainda hoje que amanhã tenho de ir ao banco levar a caderneta"
+]
+]
+},
+{
+"title": "Crédito Fácil Marcos",
+"story": "loan fee",
+"lang": "pt",
+"messages": [
+[
+1,
+"them",
+"Olá! Vi que o senhor simulou um crédito conosco. Me chamo Marcos, da Prima Crédito. Posso ajudar?"
+],
+[
+1,
+"me",
+"oi simulei sim. preciso de 8 mil mas to com nome sujo"
+],
+[
+1,
+"them",
+"Sem problema! Trabalhamos com negativado. Fica em 36x de 312, a primeira só daqui 60 dias"
+],
+[
+1,
+"me",
+"caramba bom demais. o que precisa"
+],
+[
+1,
+"them",
+"RG, CPF, selfie segurando o documento e dados da conta"
+],
+[
+1,
+"me",
+"[foto] [foto] [foto]"
+],
+[
+1,
+"them",
+"Aprovado ✅ Seu contrato está pronto. Como seu score é baixo o banco pede um seguro fiança de 387, volta junto com a primeira parcela"
+],
+[
+1,
+"me",
+"mas eu to pedindo emprestado justamente pq nao tenho kkk"
+],
+[
+1,
+"them",
+"Eu sei meu amigo, por isso consegui baixar, era 640. Pagando agora o valor cai em 30 min"
+],
+[
+1,
+"me",
+"vou pedir pro meu irmao aqui. é pix?"
+],
+[
+1,
+"them",
+"Isso. E me manda o comprovante"
+],
+[
+1,
+"me",
+"ta ai o comprovante"
+],
+[
+1,
+"them",
+"Recebido! O financeiro travou no IOF, são mais 415 e aí é automático. Fica tranquilo que é a última etapa"
+],
+[
+1,
+"me",
+"vc falou q era só aquele. cancela tudo e devolve os 387 por favor"
+],
+[
+1,
+"them",
+"Para cancelar tem multa contratual de 20% sobre os 8 mil, o senhor assinou. Melhor concluir"
+]
+]
+},
+{
+"title": "Bia 🌻",
+"story": "romance unnamed ask",
+"lang": "pt",
+"messages": [
+[
+1,
+"them",
+"oi amor cheguei agora do serviço, morta"
+],
+[
+1,
+"me",
+"oi minha linda, demorou hoje. comeu?"
+],
+[
+1,
+"them",
+"comi nada nao, nem to com fome"
+],
+[
+1,
+"me",
+"que foi, te conheço"
+],
+[
+1,
+"them",
+"nada ué"
+],
+[
+1,
+"me",
+"Bia fala comigo"
+],
+[
+1,
+"them",
+"é que vc vai achar que eu to com interesse, deixa pra la. vou dormir cedo que aqui ta sem luz mesmo"
+],
+[
+1,
+"me",
+"como assim sem luz, caiu na rua toda?"
+],
+[
+1,
+"them",
+"so aqui em casa... cortaram. a geladeira ta com as coisas do Miguel tudo la dentro. mas amanha eu me viro, sempre me virei sozinha"
+],
+[
+1,
+"me",
+"quanto é isso"
+],
+[
+1,
+"them",
+"nao amor serio, nao quero. meu ex jogava na minha cara tudo q pagava"
+],
+[
+1,
+"me",
+"eu nao sou teu ex. me fala quanto é e me manda tua chave"
+],
+[
+1,
+"them",
+"😭 é 418 com a religação. vc existe mesmo?"
+],
+[
+1,
+"me",
+"pronto mandei 450 compra um lanche pro menino. sabado a gente faz chamada de video né? ja sao 2 meses"
+],
+[
+1,
+"them",
+"fazemos sim vida, se eu conseguir arrumar a camera do celular"
+]
+]
+},
+{
+"title": "Filho número novo",
+"story": "relative number",
+"lang": "pt",
+"messages": [
+[
+1,
+"them",
+"Oi mãe, salva esse numero aí que o meu antigo parou de funcionar"
+],
+[
+1,
+"me",
+"Oi quem é?"
+],
+[
+1,
+"them",
+"seu filho né mãe kkkk troquei de chip, meu celular foi pra assistência"
+],
+[
+1,
+"me",
+"Ah tá. Já almoçou?"
+],
+[
+1,
+"them",
+"já sim. mãe tenho um boleto que vence hj e o app do banco só libera no celular antigo. é 1.870, vc consegue pagar e amanhã eu te passo?"
+],
+[
+1,
+"me",
+"Mas de que é esse boleto menino"
+],
+[
+1,
+"them",
+"é de um serviço que eu fiz, depois te explico com calma, só não quero pagar multa"
+],
+[
+1,
+"me",
+"Me liga aqui então"
+],
+[
+1,
+"them",
+"o microfone desse aqui tá ruim mãe, só dá pra digitar"
+],
+[
+1,
+"me",
+"Qual o nome do cachorro que a gente teve em Bauru"
+],
+[
+1,
+"them",
+"mãe para com isso, tô precisando de ajuda e a sra fazendo pergunta"
+],
+[
+1,
+"me",
+"Pois é. Meu filho tá aqui do meu lado comendo pudim. Vai trabalhar rapaz"
+]
+]
+},
+{
+"title": "Suporte Avaliações Lívia",
+"story": "task job",
+"lang": "pt",
+"messages": [
+[
+4,
+"them",
+"Boa noite Tiago, sua conta ainda está com saldo de -1.130. Consegue finalizar o combo hoje?"
+],
+[
+4,
+"me",
+"boa noite Lívia. já falei que não tenho mais"
+],
+[
+4,
+"them",
+"Entendo a sua situação, mas faltam somente 2 avaliações de hotel para sair o seu saque de 6.480"
+],
+[
+4,
+"me",
+"segunda era só uma. ontem também era só duas"
+],
+[
+4,
+"them",
+"Porque você recebeu pedido premiado, é sorte, paga 5 vezes mais. Todos no grupo queriam estar no seu lugar"
+],
+[
+4,
+"me",
+"o grupo inteiro manda bom dia igualzinho né"
+],
+[
+4,
+"them",
+"Você está cansado, é normal. Seu mentor pediu pra eu cuidar de você pessoalmente. Quanto você consegue arrumar?"
+],
+[
+4,
+"me",
+"já foi o limite do cartão, 700 da minha mãe e a rescisão"
+],
+[
+4,
+"them",
+"Se recarregar 600 agora, eu negocio com a plataforma o restante como bônus. Amanhã às 10h está na sua conta"
+],
+[
+4,
+"me",
+"e se eu não colocar"
+],
+[
+4,
+"them",
+"Depois de 24h o sistema zera a conta por abandono de tarefa. Não sou eu, é automático"
+],
+[
+4,
+"me",
+"vou ver se meu cunhado me empresta"
+],
+[
+4,
+"them",
+"Diga que é para emergência, algumas pessoas não entendem trabalho digital 😉"
+],
+[
+4,
+"me",
+"tá"
+]
+]
+},
+{
+"title": "Sinais do Barão",
+"story": "betting tips",
+"lang": "pt",
+"messages": [
+[
+2,
+"them",
+"e aí campeão, viu a green de ontem? 4 de 4 💚💚"
+],
+[
+2,
+"me",
+"vi mano vcs são brabo, eu nao entrei pq tava sem saldo"
+],
+[
+2,
+"them",
+"por isso falo, quem fica no grupo free só assiste. no vip a galera ta fazendo 400 por dia no automático"
+],
+[
+2,
+"me",
+"qto é o vip msm"
+],
+[
+2,
+"them",
+"197 vitalício só hj, amanhã volta pra 497. e tem q ter conta na plataforma pelo meu link, senão o robô não sincroniza"
+],
+[
+2,
+"me",
+"ja tenho conta em outra, nao serve?"
+],
+[
+2,
+"them",
+"não serve não. cria aí e deposita no mínimo 200 q ele lê a banca"
+],
+[
+3,
+"me",
+"mano fiz tudo. comecei com 200 e o robo ja queimou 160"
+],
+[
+3,
+"them",
+"é o ciclo, tem q deixar recuperar. qm tem banca de 200 quebra mesmo, com 1000 vc aguenta a sequencia"
+],
+[
+3,
+"me",
+"porra mas isso vc nao falou ontem"
+],
+[
+3,
+"them",
+"falei no áudio irmão. to te ajudando, bota mais 500 q eu fico contigo no privado até virar"
+],
+[
+3,
+"me",
+"esse 500 é da prestação do carro"
+],
+[
+3,
+"them",
+"amanhã vc paga o carro e ainda leva a mulher pra jantar. confia no processo"
+],
+[
+3,
+"me",
+"se der red de novo eu to fudido, minha esposa nem sabe"
+],
+[
+3,
+"them",
+"então nem conta, faz surpresa com o lucro"
+]
+]
+},
+{
+"title": "Central Segurança",
+"story": "bank call",
+"lang": "pt",
+"messages": [
+[
+1,
+"them",
+"Sr. Osvaldo, conforme ligação protocolo 88412, segue o atendimento por este canal. Banco Aurora, setor antifraude."
+],
+[
+1,
+"me",
+"ok pode falar"
+],
+[
+1,
+"them",
+"Consta um pix agendado de R$ 4.900,00 para MegaTelas Eletrônicos às 15:40. O senhor reconhece?"
+],
+[
+1,
+"me",
+"nao reconheço nao. nunca comprei nada ai"
+],
+[
+1,
+"them",
+"Certo. Seu acesso foi clonado em outro aparelho. Vou fazer o estorno junto com o senhor antes do horário, falta 11 minutos"
+],
+[
+1,
+"me",
+"o que eu faço"
+],
+[
+1,
+"them",
+"Entre no pix e faça uma transação de contestação no mesmo valor. O sistema lê os dois iguais e um anula o outro"
+],
+[
+1,
+"me",
+"mas ai eu nao to mandando dinheiro?"
+],
+[
+1,
+"them",
+"Não senhor, fica registrado como teste. Na descrição coloque CANCELAMENTO. A chave é do setor, vai aparecer nome de pessoa física porque é do gerente responsável"
+],
+[
+1,
+"me",
+"apareceu Jhonatan S. Barreto"
+],
+[
+1,
+"them",
+"É ele mesmo. Pode confirmar com a senha"
+],
+[
+1,
+"me",
+"confirmei"
+],
+[
+1,
+"them",
+"Perfeito. Aqui apareceu mais uma, de 2.350, na poupança. Vamos repetir o procedimento, não desligue"
+],
+[
+1,
+"me",
+"rapaz meu saldo desceu de verdade... vcs vao devolver isso que horas?"
+]
+]
+}
+]
