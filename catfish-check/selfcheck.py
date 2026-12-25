@@ -53,6 +53,15 @@ def account_right(name, reader):
     return "finds a name that nobody has" if reader(NOBODY) else True
 
 
+def all_read(kind, look):
+    """Whether every list of a kind could be read. Those that couldn't are named: that isn't a wrong answer, but the others are all there is until they are back."""
+    _, read = look(["example.com"])
+    missing = sorted({c["name"].split(": ", 1)[1] for c in list(enrich.CHECKS) if c["name"].startswith(kind + ": ") and c["status"] != "ok"})
+    if missing:
+        raise RuntimeError(f"{read} were read, not {', '.join(missing)}")
+    return "all read"
+
+
 def institution(name):
     """The official site that the register of institutions gives for a name."""
     said = []
@@ -86,7 +95,7 @@ def others():
         ("Addresses on the French list", lambda: str(len(traces.french_mail()) > 200), "True"),
         ("Australia's list of contacts and accounts", lambda: str(len(warned.australia()["emails"]) > 1000), "True"), ("Accounts reported to Taiwan's police", lambda: str(len(warned.reported_accounts()) > 2000), "True"),
         ("Wallets of fake giveaways", lambda: str(warned.giveaway_wallets().get("15xsrjc7slht5zfm6opjsxqtlmk5qrukrc", [0])[0] > 1), "True"), ("Register of institutions", lambda: institution("University of Leeds"), "leeds.ac.uk"),
-        ("Official warning lists", lambda: f"{traces.official_lists(['example.com'])[1]} read", f"{len(traces.OFFICIAL)} read"), ("Volunteer scam lists", lambda: str(sources.scam_lists(["example.com"])[1] >= 9), "True"),
+        ("Official warning lists", lambda: all_read("Official list", traces.official_lists), "all read"), ("Volunteer scam lists", lambda: all_read("Scam list", sources.scam_lists), "all read"),
         ("RoboKiller", lambda: entry(lambda o: sources.robokiller("800", "444", "4444", o), {}), "complaint"), ("Should I Answer", lambda: entry(lambda o: sources.should_i_answer("8004444444", o), {}), "rating"), ("SpamCalls.net", lambda: str(sources.spam_calls("18004444444", {"facts": [], "signals": []}) is None), "True"),
         ("Bank behind an IBAN", lambda: entry(traces.bank, {"iban": "DE89 3704 0044 0532 0130 00"}), "Commerzbank"), ("US routing numbers", lambda: money.us_banks().get("021000021", ""), "CHASE"), ("SWIFT codes", lambda: str(money.swift_banks("DE").get("DEUTDEFF")).upper(), "DEUTSCHE"),
         ("Indian bank codes", lambda: entry(money.ifsc, {"iban": "SBIN0000001"}, ""), "State Bank"), ("Coins on Ethereum", lambda: entry(money.token, {"address": "0x6982508145454Ce325dDbE47a25d4ec3d2311933"}), "PEPE"), ("Coins on Solana", lambda: entry(money.solana_coin, {"address": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"}), "coin"),
@@ -140,7 +149,7 @@ def ask(job):
     except enrich.Offline:
         return name, "none", "no internet connection", 0
     except Exception as exc:
-        return name, "none", f"{exc}"[:110] or type(exc).__name__, time.time() - start
+        return name, "none", f"{exc}"[:220] or type(exc).__name__, time.time() - start
     return name, "right" if verdict is True else "wrong", "" if verdict is True else str(verdict), time.time() - start
 
 

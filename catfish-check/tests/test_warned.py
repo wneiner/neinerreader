@@ -11,6 +11,8 @@ sys.path.insert(0, HERE)
 import dashboard  # noqa: E402
 import enrich  # noqa: E402
 import mock_services  # noqa: E402
+import selfcheck  # noqa: E402
+import sources  # noqa: E402
 import traces  # noqa: E402
 import warned  # noqa: E402
 from test_checks import levels, mock_net, text_of  # noqa: E402
@@ -182,6 +184,16 @@ class InstitutionTest(unittest.TestCase):
     def test_an_answer_that_is_no_answer(self):
         for bad in ((500, None, {}), (200, {"errors": ["x"]}, {})):
             self.assertRaises(RuntimeError, self.look, "Riverside Hospital", "", {"https://api.ror.org/": bad})
+
+
+class SelfCheckTest(unittest.TestCase):
+    def test_a_list_that_cannot_be_reached_is_named(self):
+        with mock_net({}):
+            self.assertEqual(selfcheck.all_read("Official list", traces.official_lists), "all read")
+            self.assertEqual(selfcheck.all_read("Scam list", sources.scam_lists), "all read")
+        with mock_net({"list:hole.cert.pl": RuntimeError("down")}):
+            name, verdict, why, _ = selfcheck.ask(("lists", lambda: selfcheck.all_read("Official list", traces.official_lists)))
+        self.assertEqual((verdict, why), ("none", f"{len(traces.OFFICIAL) - 1} were read, not CERT Polska"))
 
 
 if __name__ == "__main__":
