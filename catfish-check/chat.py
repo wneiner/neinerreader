@@ -476,7 +476,7 @@ FOUND = {
     "addresses": clues.STREET.pattern,
     "routings": r"(?i:\brouting|\baba)\b[^\d\n]{0,30}(\d{9})\b(?!\d)",
     "sortcodes": r"(?i:\bsort ?code)\b[^\d\n]{0,20}(\d\d[- ]?\d\d[- ]?\d\d)\b(?![- ]?\d)",
-    "accounts": r"(?i:\b(?:account|acct|a/c)\.? ?(?:number|no\.?|num|#)(?: is)?[ :.#-]{0,4}|\b(?:acct|a/c)[ :#]{1,3})(\d{6,17})\b(?!\d)",
+    "accounts": r"(?i:\b(?:account|acct|a/c)\.? ?(?:number|no\.?|num|#)(?: is)?[ :.#-]{0,4}|\b(?:acct|a/c)[ :#]{1,3})(\d{6,26})\b(?!\d)",
     "cashtags": r"(?<![\w$])\$[A-Za-z][A-Za-z0-9_-]{2,19}\b",
     "ifscs": r"(?i:\bifsc)\b(?i:[ /:.#-]|code|number|is){0,20}\b([A-Z]{4}0[A-Z0-9]{6})\b",
     "swifts": r"(?i:\bswift|\bbic)\b(?i:[ /:.#-]|code|number|is|bic|swift){0,25}\b([A-Z]{4}(?:" + "|".join(COUNTRY) + r")[A-Z0-9]{2}(?:[A-Z0-9]{3})?)\b",   # the country in the middle keeps words out

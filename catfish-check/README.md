@@ -48,7 +48,7 @@ contact the person. Use it on profiles that are talking to you, not to track peo
 | Links they send | Short-link expansion, IP-logger detection, domain age, hosting country, urlscan.io, regulator scam lists (DFPI, CFTC, SEC), official lists of the EU, Poland, Singapore, Hong Kong, Switzerland, France, Belgium, Malaysia, Taiwan, Turkey, Lithuania, Russia and the UK, 332,000 sites the FBI tied to investment scams, a picture of the site made by somebody else, Sucuri SiteCheck (blacklists, sites that are switched off or built with a ready-made profit-scheme kit), fake banks and couriers (Artists Against 419), real US banks (FDIC), thirteen volunteer scam lists, copies of the same site, the safety filters of Cisco, Control D, Cloudflare, Norton and SURBL, Google's safety page, how well known the site is, names that imitate a brand, whether a trading site is a known exchange or a licensed crypto firm, first security certificate, the day a linked post was made. The link is never opened | Free |
 | Invite and app links | What is behind Discord, Telegram, WhatsApp, Viber, KakaoTalk and LINE invites, App Store and Google Play apps, TestFlight, PayPal.Me and Monzo links, who runs a GoFundMe campaign, the place on a map link, and payment pages that only pay out in some countries | Free |
 | Crypto wallets | Where the money went next and which exchange can name the owner, wallets frozen by Tether or Circle, activity on Ethereum, BNB Chain, Tron, Bitcoin and seven others, fake dollars and coins that can be bought but not sold, total received, collection-wallet pattern, US sanctions list, wallets seized by Israel or named by the FBI, ransom wallets, scam-wallet lists, GoPlus, names and accounts tied to it | Free |
-| Bank accounts | The bank behind an IBAN, US routing number, SWIFT code, UK sort code, Indian bank code or card number, also when it is only written in the chat, whether the account is in somebody else's name, and whether it is one that opens accounts online in minutes | Free |
+| Bank accounts | The bank behind an IBAN, US routing number, SWIFT code, UK sort code, Indian bank code or card number, also when it is only written in the chat, whether the account is in somebody else's name, whether it is one that opens accounts online in minutes, and whether victims already reported the account to Taiwan's police or it is on Australia's warning list | Free |
 | Their name | How many Americans share it, and whether someone well known has it | Free |
 | An address they gave | Whether it exists, and whether it is a home, a hotel or a parcel depot | Free |
 | Reports | Posts on r/Scams, Scamhaters United (fake profiles and stolen photos since 2016) and public Telegram groups that mention their number, email, username or wallet | Free |
@@ -481,7 +481,7 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 python3 -m unittest discover -s tests
 ```
 
-729 tests cover the offline logic directly, every online service through canned responses in
+745 tests cover the offline logic directly, every online service through canned responses in
 `tests/mock_services.py`, how accounts are joined, and regression cases for false positives (innocent chat messages,
 accented names, foreign phone numbers, common job titles). `tests/test_whole.py` runs the whole program on a made-up scammer
 with 44 planted clues, which all have to reach the page, and on six honest people, who have to come out clean. They don't prove the live services still answer in that format.
@@ -512,7 +512,7 @@ Set `CATFISH_HOME` to keep cases elsewhere. Case folders are created with `chmod
 ./catfish-check.sh check-sources
 ```
 
-Sites change their pages without telling anyone. This asks 127 sources something with a known answer, such as an old and
+Sites change their pages without telling anyone. This asks 129 sources something with a known answer, such as an old and
 well-known account, and a name nobody has. It takes about a minute, uses nothing from your cases, and lists the ones
 that are silent or wrong. In December 2026, 121 of 127 were right, 6 gave no answer and none was wrong.
 

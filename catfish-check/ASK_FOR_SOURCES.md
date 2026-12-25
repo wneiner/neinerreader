@@ -122,6 +122,9 @@ Also:
 - Turkey's cyber security agency, through a copy made every day: 487,000 sites
 - France's AMF again: 420 email addresses of people who sold loans and investments under false names, compared with every address they used
 - The FBI's list of sites run through Funnull: 332,696 sites of a network that ran investment scams
+- Australia's ASIC (Moneysmart): 4,500 sites, 3,100 email addresses, 1,300 phone numbers, 270 bank accounts and 3,700 firm names from its investor alert list, compared with their contacts, the chat, documents and their employer
+- Hong Kong's SFC, Cyprus's CySEC and Chile's CMF: 1,000, 760 and 350 sites of suspicious, not approved or unsupervised investment firms, crypto platforms and lenders
+- The Storage Spoofing working group in Rotterdam: 1,400 sites of invented oil storage and shipping firms, a job many fake profiles claim
 - Taiwan's police: 30,000 fake investment and betting sites, and 105,000 scam sites they had blocked
 - Britain's FCA, through the open OCODATA list: 1,900 sites of firms without permission and copies of real ones, up to November 2026
 - Russia's central bank: 61,000 sites of pyramid schemes and firms without a licence
@@ -188,6 +191,7 @@ Also:
 - VesselFinder: Whether a ship they named exists, its kind, age and flag
 - Check digits of ship numbers (IMO), containers and air freight: Whether a number they gave can be real, and which airline's freight it is
 - ADSBdb: Where a flight they named goes
+- Taiwan's police, accounts abroad: 2,671 bank accounts outside Taiwan that victims were told to pay into, reported since 2020
 - Bank codes of 45 countries, from the open library schwifty: Which bank an account is at, without asking anyone
 - openIBAN: The same for Germany, Austria, Switzerland, Belgium, the Netherlands, Luxembourg and Liechtenstein, only when that list couldn't be fetched
 - Razorpay's list of Indian bank codes: Bank, branch and town
@@ -334,4 +338,11 @@ Also:
 - Honeypot.is: Calls the real USDT a high risk
 - Wikimedia Commons, for the exact same picture: Apps change every picture they send, so it is never the exact same file
 - Iowa's and Connecticut's lists of firms by person: Changed its pages, and has home addresses
+- India's stock exchange BSE, list of fake apps and links: Complaints as investors typed them, with sec.gov and orcid.org among the sites
+- The Czech smejdb: Web shops people complained about, some of them large and real
+- Regulators of Ireland, British Columbia, Austria and Japan: The first two only show their list to a browser
+- Britain's SRA, warnings about fake solicitors: The page has the newest 16, under the names of the honest lawyers who are being copied
+- Company and tax registers of Poland, Brazil and the EU (VAT): They answer, but need a tax number, which hardly ever comes up, and Brazil's shows the owners' age group
+- mnemonic's history of site addresses: Doesn't add to what the page already says about where a site is hosted
+- An academic list of Ethereum Ponzi contracts: About 190 contracts, all of them old
 - Ukraine's list of scam numbers, the Philippines' warnings: 82 numbers, and warnings without site addresses

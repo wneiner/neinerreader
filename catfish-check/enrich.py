@@ -49,6 +49,7 @@ import records
 import sites
 import sources
 import traces
+import warned
 from common import (IBAN_LEN, MAJOR_SITES, SHARED_SITES, SHORTENERS, clean_person_name, country_name, country_of, fold, host_of, load_case, looks_like_name, names_match, plural, registry_spelling, sha256,
                     true_iban, us_state, the_country, write_atomic)
 
@@ -1087,7 +1088,7 @@ def story_checks(case, flights=(), ships=()):
             {"label": "Search name + job", "url": "https://www.google.com/search?q=" + q(f'"{full}" {case.get("occupation", "")}')}])
     jobs += sources.story_jobs(case, kinds, first, last, item)
     jobs += traces.name_jobs(case, first, last, kinds, item) + traces.foreign_register(case, item) + traces.address(case, item) + traces.zip_code(case, item) + traces.reddit_reports(case, item)
-    jobs += traces.scam_haters(case, first, last, item) + traces.telegram_posts(case, item) + traces.flights(flights, item) + traces.ships(ships, item) + traces.fake_firm(case, item) + records.jobs(case, first, last, item)
+    jobs += traces.scam_haters(case, first, last, item) + traces.telegram_posts(case, item) + traces.flights(flights, item) + traces.ships(ships, item) + traces.fake_firm(case, item) + warned.fake_firm(case, item) + records.jobs(case, first, last, item)
     run_parallel(jobs)
     order = {"found": 0, "not_found": 0, "manual": 1}
     out["items"].sort(key=lambda i: (order.get(i["status"], 2), i["badge"] == "Estimate", i["title"] if i["status"] != "manual" else ""))
@@ -1367,7 +1368,7 @@ def link_checks(case, extra=(), pictured=(), case_dir="", mailed=()):
             if name.startswith("Turkey"):
                 r["signals"].append(sig("warn", f"On the warning list of {name}. Ordinary sites that were hacked for a while are on it too, so this alone isn't proof", "reports"))
                 continue
-            abroad = name.startswith("Malaysia") or name.startswith("Russia") and settled   # brokers with a licence in other countries are on those as well
+            abroad = name.startswith("Malaysia") or name.startswith(("Russia",) + warned.ABROAD) and settled   # brokers with a licence in other countries are on those as well
             r["signals"].append(sig("warn", f"On the warning list of {name}. Large companies that are licensed in other countries are on it too", "reports") if abroad else sig("bad", f"On the warning list of {name}", "reports"))
         on = sorted(set(scam.get(host, []) + scam.get(domain, [])))
         if on:
@@ -1621,6 +1622,7 @@ def read_document(d, text, claimed="", own=""):
     clean = lambda kind, flags=0: list(dict.fromkeys(h.rstrip(".,;:!?") for h in re.findall(chat.FOUND[kind], text[:50_000], flags)))   # noqa: E731
     mails, phones = clean("emails", re.I)[:4], [p for p in clean("phones") if p.startswith("+") and 9 <= len(re.sub(r"\D", "", p)) <= 15][:4]
     d["emails"], d["phones"] = [m.lower() for m in mails], ["+" + re.sub(r"\D", "", p) for p in phones]
+    d["banks"] = ([i for i in map(true_iban, clean("ibans")) if i] + clean("accounts"))[:6]
     d["urls"] = [u for u in clean("links", re.I) if re.match(r"https?://|www\.", u, re.I)][:5]
     d["facts"] += [fact(label, ", ".join(found)) for label, found in (("Email addresses in it", mails), ("Phone numbers in it", phones), ("Links in it", d["urls"])) if found]
     parts = [fold(p) for p in claimed.split() if len(p) > 2]
@@ -1962,7 +1964,8 @@ def main():
         "mrz": check("MRZ", mrz_checks, case),
         "whatsapp": traces.whatsapp(case, wrote, case_dir),
         "known": check("Offline list of what scammers used", offline_ok(traces.on_scam_list), case, wrote, papers, (headers or {}).get("reply_to") or "") or [],
-        "listed": (check("SEC list, their contacts", offline_ok(traces.on_sec_list), case, wrote, papers) or []) + (check("French list, their email addresses", offline_ok(traces.on_french_list), case, wrote, papers, (headers or {}).get("reply_to") or "") or []),
+        "listed": (check("SEC list, their contacts", offline_ok(traces.on_sec_list), case, wrote, papers) or []) + (check("French list, their email addresses", offline_ok(traces.on_french_list), case, wrote, papers, (headers or {}).get("reply_to") or "") or [])
+        + (check("Australian list, their contacts", offline_ok(warned.on_australian_list), case, wrote, papers) or []) + (check("Accounts reported to Taiwan's police", offline_ok(warned.on_taiwan_list), case, wrote, papers) or []),
     }
     if answer is not None:   # not after a check that broke off
         tidy_sites(case_dir, links)
@@ -1988,7 +1991,7 @@ def main():
           + (f", {saved} using an earlier answer" if saved else "") + note)
 
 
-sources.E = traces.E = sites.E = onpage.E = records.E = money.E = sys.modules[__name__]   # they share one connection check, one cache and one run list
+sources.E = traces.E = sites.E = onpage.E = records.E = money.E = warned.E = sys.modules[__name__]   # they share one connection check, one cache and one run list
 fetch_list = sources.fetch_list
 
 if __name__ == "__main__":

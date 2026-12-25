@@ -57,6 +57,57 @@ def install(enrich, overrides=None):
     enrich.CHECKS.clear()
 
 
+def old_excel(rows, cut=None):
+    """An Excel file in the format of before 2007 with these cells, all of them text. cut: after how many bytes the shared texts go on in a second record."""
+    def rec(kind, data):
+        return struct.pack("<HH", kind, len(data)) + data
+    texts = [c for row in rows for c in row]
+    table = b"".join(struct.pack("<HB", len(t), 0 if t.isascii() else 1) + (t.encode("ascii") if t.isascii() else t.encode("utf-16-le")) for t in texts)
+    shared = struct.pack("<II", len(texts), len(texts)) + table
+    pieces = [shared[i:i + 8000] for i in range(0, len(shared), 8000)] if cut is None else [shared[:cut], b"\x01" + shared[cut:]]
+    if cut is None and len(pieces) > 1:
+        raise ValueError("too long for one record")
+    book = rec(0x809, b"\0" * 16) + rec(0xFC, pieces[0]) + b"".join(rec(0x3C, p) for p in pieces[1:]) + rec(0x0A, b"") + rec(0x809, b"\0" * 16)
+    n = 0
+    for r, row in enumerate(rows):
+        for c in range(len(row)):
+            book += rec(0xFD, struct.pack("<HHHI", r, c, 0, n))
+            n += 1
+    book += rec(0x203, struct.pack("<HHHd", len(rows), 0, 0, 58620183833.0)) + rec(0x27E, struct.pack("<HHHI", len(rows), 1, 0, 1234567 << 2 | 2)) + rec(0x0A, b"")
+    size = len(book)
+    book += b"\0" * (-size % 512)
+    count = len(book) // 512
+    fat = [0xFFFFFFFD, 0xFFFFFFFE] + [i + 3 for i in range(count - 1)] + [0xFFFFFFFE]
+    if len(fat) > 128:
+        raise ValueError("too long for this small writer")
+    name = "Workbook".encode("utf-16-le")
+    entry = name.ljust(64, b"\0") + struct.pack("<H", len(name) + 2) + b"\0" * 50 + struct.pack("<IQ", 2, size)[:12]
+    head = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 22 + struct.pack("<H", 9) + b"\0" * 16 + struct.pack("<I", 1) + b"\0" * 24 + struct.pack("<I", 0) + b"\xff" * 432
+    return head + struct.pack("<128I", *(fat + [0xFFFFFFFF] * (128 - len(fat)))) + entry[:128].ljust(512, b"\0") + book
+
+
+def new_excel(column):
+    """An Excel file of today with these texts in column B."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("xl/sharedStrings.xml", "<sst>" + "".join(f"<si><t>{x}</t></si>" for x in column) + "</sst>")
+        z.writestr("xl/worksheets/sheet1.xml", "<sheetData>" + "".join(f'<row r="{i + 1}"><c r="A{i + 1}" s="4"><v>4{i}</v></c><c r="B{i + 1}" s="2" t="s"><v>{i}</v></c></row>' for i in range(len(column))) + "</sheetData>")
+    return out.getvalue()
+
+
+@functools.lru_cache(None)
+def taiwan(start):
+    kinds = ("假交友(徵婚詐財)", "假投資", "假網拍")
+    return old_excel([["帳號", "手法"]] + [[f"{7000100200 + start * 1000 + i}", kinds[i % 3]] for i in range(150)])
+
+
+ALERTS = [{"nameMandatory": f"Outback Wealth {i} (outback-{i}.example)", "dateAdded": "2025-01-02", "websites": [f"https://www.outback-{i}.example/login"], "emails": [f"desk@outback-{i}.example"], "phones": [f"+61 2 5550 {i:04d}"],
+           "otherInformationAliases": None, "otherInformationAccounts": [{"otherInformationAccountNumbers": f"4455-66{i:05d}", "otherInformationAccountNames": "x"}], "realCompany": [], "investorAlertCategoryMandatory": "Unlicensed"} for i in range(520)]
+ALERTS += [{"nameMandatory": "Impersonation of Honest Funds Pty Ltd", "dateAdded": "2025-01-02", "websites": ["https://honest-funds-login.example", "https://honestfunds.example"], "emails": ["help@honest-funds-login.example", "real@honestfunds.example"],
+            "phones": ["(02) 5551 7777"], "investorAlertCategoryMandatory": "Imposter", "realCompany": [{"realCompanyName": "HONEST FUNDS PTY LTD", "realCompanyWebsite": "honestfunds.example"}]},
+           {"nameMandatory": "Zenith", "dateAdded": None, "phones": ["+61 2 5552 8888"], "websites": None, "emails": None, "realCompany": [], "investorAlertCategoryMandatory": "Unlicensed (Legacy)"}]
+
+
 @functools.lru_cache(None)
 def bank_codes():
     """A small copy of the library schwifty: 10,020 made-up banks and a few with a name."""
@@ -256,6 +307,12 @@ ROUTES = {
     "list:SwiftCodes/": {"country": "Germany", "list": [{"id": 1, "bank": "DEUTSCHE BANK AG", "city": "FRANKFURT", "branch": None, "swift_code": "DEUTDEFF500"}]},
     "list:fr_illegal_financial_services": sanctioned("fr_illegal_financial_services", [("LegalEntity", {"name": [f"french-fake-{i}.example"], "website": [f"http://french-fake-{i}.example/"]}) for i in range(150)]
                                                      + [("LegalEntity", {"email": [m], "website": [f"http://{m}/"]}) for m in ["someone@scam-mail.example", "cheap.loans@gmail.com", "prénom.nom@real-bank.example", "prenom.nom@gmail.com"] + [f"desk{i}@french-fake-{i}.example" for i in range(120)]]),
+    "list:investor-alert-list.json": ALERTS, "list:www.cib.npa.gov.tw/ch/app/data/view": '<a href="/ch/app/data/doc?module=wg138&detailNo=9001&type=s">xls</a>',
+    "list:detailNo=9001": lambda: taiwan(0), "list:detailNo=1114000114831069184": lambda: taiwan(1), "list:detailNo=934015316810272768": lambda: taiwan(2), "list:detailNo=887138826202386432": lambda: taiwan(3),
+    "list:sfc.hk/en/alert-list/suspicious": "".join(f'<tr> <td> <a href="https://www.sfc.hk/en/alert-list/{i}">https://sfc-warned-{i}.example/</a> </td> <td>Suspicious websites</td> <td data-date="2026-12-04">4 Dec 2026</td> </tr>' for i in range(120)),
+    "list:non-approved-domains": "<th>Non Approved Domains</th>" + "".join(f'<tr> <td>{i}.</td> <td> cyprus-warned-{i}.example </td> <td> 31/01/2025 </td> </tr>' for i in range(120)),
+    "list:storagespoofing.nl": "storagespoofing " + "".join(f'<tr><td class="column-1">Tank {i}</td><td class="column-2">https:// tank-fake-{i} .example (abuse of Real Tank, https://real-tank-{i}.example)</td></tr>' for i in range(120)),
+    "list:listado_inversion": lambda: new_excel(["Link"] + [f"https://www.chile-fake-{i}.example/ y https://chile-two-{i}.example" for i in range(120)]), "list:listado_creditos": lambda: new_excel(["Link"] + [f"chile-loan-{i}.example" for i in range(120)]),
     "list:www.fsma.be": "Title;\"Company name\";Website;\"Type of fraude\";Date\n" + "\n".join(f'"Fund {i}";"Fund {i}";"https://www.belgian-fake-{i}.example, http://second-{i}.example";x;2026' for i in range(120)),
     "list:hole.cert.pl": "\n".join(f"polish-fake-{i}.example" for i in range(200)),
     "list:ialsearch": {"response": {"docs": [{"website_s": f"https://mas-warned-{i}.example/#/x ; www.mas-second-{i}.example"} for i in range(80)]}},

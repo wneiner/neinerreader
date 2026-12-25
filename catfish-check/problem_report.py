@@ -25,7 +25,7 @@ SERVICES = ("GitHub", "Reddit", "Telegram", "Gravatar", "Email MX records", "Sto
             "FCC call complaints", "Phone number block", "Scam list", "Cloudflare safety filter", "Sanctioned wallets", "Scam wallet lists", "GoPlus", "Blockscout", "Web3 profile", "TON wallet",
             "Licence register", "New York lawyers", "OpenAlex", "Company register", "Photo places", "Image search", "Web search",
             "Freelancer", "Calendly", "HackerRank", "Mixcloud", "Dailymotion", "Wattpad", "Minds", "eToro", "Vivino", "Speedrun", "Trello", "Substack", "Hugging Face", "Twitch", "iNaturalist", "Pinterest", "PayPal.Me",
-            "Posting hours", "Microsoft company name", "StopForumSpam address", "Copies of", "FDIC banks", "Artists Against 419", "Official list", "Frozen by Tether", "Where the money went", "Litecoin wallet", "XRP wallet",
+            "Posting hours", "Microsoft company name", "StopForumSpam address", "Copies of", "FDIC banks", "Artists Against 419", "Official list", "Australian list", "Accounts reported to Taiwan's police", "Frozen by Tether", "Where the money went", "Litecoin wallet", "XRP wallet",
             "Solana wallet", "Bank of", "Reddit reports", "Wikipedia", "Address check", "Weather", "Discord invite", "Telegram link", "WhatsApp group", "App Store", "Google Play", "PayPal page",
             "Tinder", "InterPals", "DateInAsia", "Threads", "Flickr", "Letterboxd", "Clubhouse", "Kick", "Spotify", "GitLab", "Earlier X names", "Seized and ransom wallets", "BNB Chain", "Blocked by Circle", "SpamCalls.net", "Telegram number",
             "Cisco OpenDNS safety filter", "Control D safety filter", "Google safety page", "Popularity", "Known exchanges", "University addresses", "Kickbox throwaway check", "Microsoft address check",

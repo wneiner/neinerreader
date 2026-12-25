@@ -1310,7 +1310,7 @@ def cross_checks(case, enrich, chat, phone, images, tied_accounts=()):
 
     # Numbers and addresses that a fake firm on the SEC's list used.
     for x in (enrich or {}).get("listed") or []:
-        out.append({"level": "bad", "tag": "reports", "cards": ["contact-card" if "chat" not in x["where"] else "chat-card"], "text": f"{x['value']} ({x['where']}) is on the warning list of {x['list']}, with addresses of people who sold loans and investments under false names" if x.get("list") else f"{x['value']} ({x['where']}) is on the US warning list of fake firms" + (f". Somebody used it while posing as the real firm \"{x['firm']}\"" if x.get("posing") else f", where it belongs to \"{x['firm']}\"")})
+        out.append({"level": "bad", "tag": "reports", "cards": ["contact-card" if "chat" not in x["where"] else "chat-card"], "text": x.get("text") or f"{x['value']} ({x['where']}) is on the warning list of {x['list']}, with addresses of people who sold loans and investments under false names" if x.get("list") else f"{x['value']} ({x['where']}) is on the US warning list of fake firms" + (f". Somebody used it while posing as the real firm \"{x['firm']}\"" if x.get("posing") else f", where it belongs to \"{x['firm']}\"")})
 
     for x in (enrich or {}).get("known") or []:
         out.append({"level": x["level"], "tag": "reports", "cards": ["chat-card" if "chat" in x["where"] or "sent" in x["where"] else "sent-card" if "document" in x["where"] else "accounts-card"], "text": x["text"], "url": x["url"], "label": "Read the post"})

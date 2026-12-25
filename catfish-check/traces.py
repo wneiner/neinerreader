@@ -21,6 +21,7 @@ from datetime import date, datetime, timedelta, timezone
 import clues
 import onpage
 import scamlist
+import warned
 from chat import fmt_offset, infer_offset
 from common import MAJOR_SITES, SHARED_SITES, SHORTENERS, country_name, country_of, fold, host_of, names_match, plural, the_country, us_state, US_STATE_NAMES
 from sources import day, e164, got, kept, meta, place_name, plain
@@ -625,7 +626,7 @@ OFFICIAL = (("CERT Polska, Poland's national computer security team", "official-
             ("Lithuania's central bank, as an illegal financial service", "official-lithuania.txt", "https://data.opensanctions.org/datasets/latest/lt_illegal_websites/entities.ftm.json"),
             ("Turkey's cyber security agency", "official-turkey.txt", "https://raw.githubusercontent.com/elliotwutingfeng/USOM-Blocklists/main/urls.txt"),   # through a copy made every day
             ("Britain's financial regulator (FCA), as a firm without a licence (list of November 2026)", "official-fca-2026-11.txt", "https://huggingface.co/datasets/ocodata/fca-warning-list-2026-11/resolve/main/fca-warning-list-2026-11.csv"),
-            ("Hong Kong's bank regulator (HKMA), as a fake bank site", "official-hkma.txt", "https://api.hkma.gov.hk/public/bank-svf-info/fraudulent-bank-scams?lang=en&pagesize=1000"))
+            ("Hong Kong's bank regulator (HKMA), as a fake bank site", "official-hkma.txt", "https://api.hkma.gov.hk/public/bank-svf-info/fraudulent-bank-scams?lang=en&pagesize=1000")) + warned.SITE_LISTS
 FDIC = "https://api.fdic.gov/banks/institutions?filters=ACTIVE:1&fields=NAME,WEBADDR&limit=10000&format=json"
 
 
@@ -640,12 +641,14 @@ def official_lists(targets):
     on, read = {t: [] for t in targets if t}, []
 
     def tidy(body):
-        if body[:2] == b"PK":
+        if body[:2] == b"PK" and b"xl/worksheets" not in body:
             with zipfile.ZipFile(io.BytesIO(body)) as z:
                 names = [i for i in z.infolist() if i.filename.lower().endswith(".txt") and i.file_size < 50 << 20]
                 body = b"\n".join(z.read(i) for i in names[:3])
         text = body.decode("utf-8", "replace")
-        if text.lstrip("\ufeff").startswith("Title;"):   # the list of Belgium
+        if (listed := warned.sites_in(body, hosts_in)) is not None:
+            found = listed
+        elif text.lstrip("\ufeff").startswith("Title;"):   # the list of Belgium
             found = {h.removeprefix("www.") for h in re.findall(r"(?<![\w.-])(?:[a-z0-9-]+\.)+[a-z]{2,24}(?![\w-])", re.sub(r"[^\s\";,]+@", " ", text.lower()))} - MAJOR_SITES - SHARED_SITES - E.FREE_MAIL - NOT_THEIRS
         elif "ae_website" in text[:600]:   # the EU's list has a column for the address
             found = {h for row in csv.DictReader(io.StringIO(text.lstrip("\ufeff"))) for h in hosts_in(row.get("ae_website"))} - MAJOR_SITES - SHARED_SITES
