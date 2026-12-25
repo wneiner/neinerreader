@@ -963,6 +963,7 @@ def wallet_jobs(w):
     """Extra checks for one crypto address. Adds to it in place."""
     import money
     import traces
+    import warned
     addr, chain = w["address"], w["chain"]
     jobs = [("Sanctioned wallets", lambda: sanctioned(w)), ("Seized and ransom wallets", lambda: in_a_case(w))]
     if chain.startswith("Ethereum"):
@@ -975,6 +976,8 @@ def wallet_jobs(w):
         jobs = [("TON wallet", lambda: ton(w))]
     elif chain in ("Litecoin", "XRP", "Solana"):
         jobs = [(f"{chain} wallet", lambda: {"Litecoin": traces.litecoin, "XRP": traces.ripple, "Solana": traces.solana}[chain](w))]
+    if chain in ("Bitcoin", "Tron", "XRP", "Cardano") or chain.startswith("Ethereum"):
+        jobs.append(("Fake giveaway wallets", lambda: warned.giveaway(w)))
     return [(f"{n} {addr[:8]}", fn) for n, fn in jobs] + money.jobs(w)
 
 

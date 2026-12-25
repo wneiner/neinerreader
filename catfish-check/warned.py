@@ -4,6 +4,7 @@ Australia's financial regulator publishes all of these. Taiwan's police publish 
 with the kind of scam. Both are fetched once a week and compared on this computer, so no number or account is sent anywhere.
 """
 
+import csv
 import html
 import io
 import json
@@ -12,7 +13,8 @@ import struct
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 
-from common import MAJOR_SITES, SHARED_SITES, true_iban
+import onpage
+from common import MAJOR_SITES, SHARED_SITES, plural, true_iban
 from sources import e164, kept
 
 E = None   # enrich.py puts itself here
@@ -278,6 +280,33 @@ def on_australian_list(case, wrote, papers):
             out.setdefault((kind, key), {"value": value, "firm": firm, "where": where, "posing": posing, "list": "Australia's financial regulator (ASIC)",
                                          "text": f"{thing} ({where}) is on the warning list of Australia's financial regulator (ASIC)" + (f". Somebody used it while posing as the real firm \"{firm}\"" if posing else f", where it belongs to \"{firm}\"")})
     return list(out.values())
+
+
+def giveaway_wallets():
+    """{address in small letters: [how many sites, the first few]} of fake "send coins, get double back" pages, from the study "Double and Nothing" (January to June 2022)."""
+    def tidy(body):
+        found = {}
+        for row in csv.reader(io.StringIO(body.decode("utf-8", "replace"))):
+            row = [c.strip() for c in row]
+            if len(row) < 6 or not (re.fullmatch(r"0x[0-9a-fA-F]{40}|bc1[a-z0-9]{20,80}|r[1-9A-HJ-NP-Za-km-z]{24,34}|addr1[a-z0-9]{50,110}", row[5]) or re.fullmatch(r"[13T][1-9A-HJ-NP-Za-km-z]{25,34}", row[5]) and onpage.real_wallet(row[5])):
+                continue   # the study's program also picked up pieces of pictures and other codes
+            sites = found.setdefault(row[5].lower(), [])
+            if row[1] not in sites:
+                sites.append(row[1])
+        if len(found) < 500:
+            raise RuntimeError(NEW_LAYOUT)
+        return json.dumps({a: [len(s), s[:3]] for a, s in found.items()})
+    with open(kept("giveaway-wallets.json", "https://double-and-nothing.github.io/paper/dan_dataset.csv", tidy), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def giveaway(w):
+    hit = giveaway_wallets().get(w["address"].lower())
+    if hit:
+        count, sites = hit
+        shared = w["chain"] == "XRP"   # an exchange gives all its customers the same XRP address
+        w["signals"].append(E.sig("bad" if count > 1 and not shared else "warn", f"Researchers found this address on {plural(count, 'fake giveaway site')} in 2022 ({', '.join(sites)}{' and others' if count > len(sites) else ''}), which promise to send back double"
+                                  + (". On XRP, all customers of an exchange can have the same address, so this alone isn't proof" if shared else "" if count > 1 else ". It was seen once, so it could be a mix-up"), "reports"))
 
 
 def fake_firm(case, item):

@@ -146,6 +146,7 @@ Also:
 
 - US sanctions list (OFAC): Bitcoin, Ethereum, Tron, USDT and USDC addresses it is illegal to pay
 - ScamSniffer, MyEtherWallet and two public copies of Etherscan's phishing marks: About 10,000 known scam wallets
+- "Double and Nothing", a study of fake giveaways: 2,069 addresses (Bitcoin, Ethereum, XRP, Cardano, Tron) from sites that promised to double coins, January to June 2022
 - Israel's seizure orders, the FBI's Lazarus list, Ransomwhere: Wallets seized for paying for terrorism, used by North Korea's hackers, or paid by victims of computer blackmail
 - GoPlus: Links to phishing, theft, laundering and blackmail (Ethereum, Tron)
 - Blockchair, mempool.space, TronGrid, Blockscout, TON API: Activity, balance, age and public labels
@@ -192,6 +193,7 @@ Also:
 - Check digits of ship numbers (IMO), containers and air freight: Whether a number they gave can be real, and which airline's freight it is
 - ADSBdb: Where a flight they named goes
 - Taiwan's police, accounts abroad: 2,671 bank accounts outside Taiwan that victims were told to pay into, reported since 2020
+- ROR, the open register of research institutions: Whether the university, hospital or institute they say they work for exists, its real site, town and age, and whether their email address belongs to it
 - Bank codes of 45 countries, from the open library schwifty: Which bank an account is at, without asking anyone
 - openIBAN: The same for Germany, Austria, Switzerland, Belgium, the Netherlands, Luxembourg and Liechtenstein, only when that list couldn't be fetched
 - Razorpay's list of Indian bank codes: Bank, branch and town
@@ -340,6 +342,8 @@ Also:
 - Iowa's and Connecticut's lists of firms by person: Changed its pages, and has home addresses
 - India's stock exchange BSE, list of fake apps and links: Complaints as investors typed them, with sec.gov and orcid.org among the sites
 - The Czech smejdb: Web shops people complained about, some of them large and real
+- Regulators of Kuwait, Ontario and Dubai, India's central bank, Nigeria's list of loan apps: Kuwait's 134 entries are mostly social media pages, Ontario's list only loads in a browser, Dubai's and Nigeria's have names without sites, and India's 95 are well-known brokers without a licence there
+- The list of US credit unions (NCUA): Has no website addresses, so it can't tell a real one's site from a copy
 - Regulators of Ireland, British Columbia, Austria and Japan: The first two only show their list to a browser
 - Britain's SRA, warnings about fake solicitors: The page has the newest 16, under the names of the honest lawyers who are being copied
 - Company and tax registers of Poland, Brazil and the EU (VAT): They answer, but need a tax number, which hardly ever comes up, and Brazil's shows the owners' age group

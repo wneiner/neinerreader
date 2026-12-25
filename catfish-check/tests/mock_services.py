@@ -207,7 +207,7 @@ ROUTES = {
     "https://tonapi.io/": (200, {"balance": 3200000000, "last_activity": NOW - 86400, "status": "active"}, {}),
     **{f"https://data.{s}.gov/": (200, [], {}) for s in ("ny", "wa", "colorado", "ct", "delaware", "illinois", "texas")},
     "https://api.openalex.org/": (200, {"results": []}, {}),
-    "https://api.gleif.org/": (200, {"data": []}, {}),
+    "https://api.gleif.org/": (200, {"data": []}, {}), "https://api.ror.org/": (200, {"number_of_results": 0, "items": []}, {}),
     "https://nominatim.openstreetmap.org/": (200, {"address": {"city": "Malmo", "country": "Sweden", "country_code": "se"}}, {}),
     "https://www.freelancer.com/": (200, {"status": "success", "result": {"users": {}}}, {}),
     "https://calendly.com/": (404, {"message": "not found"}, {}),
@@ -307,6 +307,9 @@ ROUTES = {
     "list:SwiftCodes/": {"country": "Germany", "list": [{"id": 1, "bank": "DEUTSCHE BANK AG", "city": "FRANKFURT", "branch": None, "swift_code": "DEUTDEFF500"}]},
     "list:fr_illegal_financial_services": sanctioned("fr_illegal_financial_services", [("LegalEntity", {"name": [f"french-fake-{i}.example"], "website": [f"http://french-fake-{i}.example/"]}) for i in range(150)]
                                                      + [("LegalEntity", {"email": [m], "website": [f"http://{m}/"]}) for m in ["someone@scam-mail.example", "cheap.loans@gmail.com", "prénom.nom@real-bank.example", "prenom.nom@gmail.com"] + [f"desk{i}@french-fake-{i}.example" for i in range(120)]]),
+    "list:dan_dataset.csv": "website, domain, ip, a, b, crypto_address, type\n" + "".join(f"x{i}.example, x{i}.example, 192.0.2.1, 2022, 2022, 0x{i // 2 + 0xabc000:040x}, eth\n" for i in range(1200)) + "one.example, one.example, 192.0.2.1, 2022, 2022, 0x00000000000000000000000000000000000once, eth\n"
+                             "one.example, one.example, 192.0.2.1, 2022, 2022, 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNb, btc\none.example, one.example, 192.0.2.1, 2022, 2022, 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa, btc\n"
+                             + "".join(f"r{i}.example, r{i}.example, 192.0.2.1, 2022, 2022, rpAbLEBbko2XtmyYu4FwXUuAEHRFpfY8gQ, xrp\n" for i in range(4)),
     "list:investor-alert-list.json": ALERTS, "list:www.cib.npa.gov.tw/ch/app/data/view": '<a href="/ch/app/data/doc?module=wg138&detailNo=9001&type=s">xls</a>',
     "list:detailNo=9001": lambda: taiwan(0), "list:detailNo=1114000114831069184": lambda: taiwan(1), "list:detailNo=934015316810272768": lambda: taiwan(2), "list:detailNo=887138826202386432": lambda: taiwan(3),
     "list:sfc.hk/en/alert-list/suspicious": "".join(f'<tr> <td> <a href="https://www.sfc.hk/en/alert-list/{i}">https://sfc-warned-{i}.example/</a> </td> <td>Suspicious websites</td> <td data-date="2026-12-04">4 Dec 2026</td> </tr>' for i in range(120)),

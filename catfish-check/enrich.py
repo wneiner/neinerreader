@@ -1088,7 +1088,7 @@ def story_checks(case, flights=(), ships=()):
             {"label": "Search name + job", "url": "https://www.google.com/search?q=" + q(f'"{full}" {case.get("occupation", "")}')}])
     jobs += sources.story_jobs(case, kinds, first, last, item)
     jobs += traces.name_jobs(case, first, last, kinds, item) + traces.foreign_register(case, item) + traces.address(case, item) + traces.zip_code(case, item) + traces.reddit_reports(case, item)
-    jobs += traces.scam_haters(case, first, last, item) + traces.telegram_posts(case, item) + traces.flights(flights, item) + traces.ships(ships, item) + traces.fake_firm(case, item) + warned.fake_firm(case, item) + records.jobs(case, first, last, item)
+    jobs += traces.scam_haters(case, first, last, item) + traces.telegram_posts(case, item) + traces.flights(flights, item) + traces.ships(ships, item) + traces.fake_firm(case, item) + warned.fake_firm(case, item) + traces.institution(case, item) + records.jobs(case, first, last, item)
     run_parallel(jobs)
     order = {"found": 0, "not_found": 0, "manual": 1}
     out["items"].sort(key=lambda i: (order.get(i["status"], 2), i["badge"] == "Estimate", i["title"] if i["status"] != "manual" else ""))

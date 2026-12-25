@@ -481,7 +481,7 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 python3 -m unittest discover -s tests
 ```
 
-745 tests cover the offline logic directly, every online service through canned responses in
+752 tests cover the offline logic directly, every online service through canned responses in
 `tests/mock_services.py`, how accounts are joined, and regression cases for false positives (innocent chat messages,
 accented names, foreign phone numbers, common job titles). `tests/test_whole.py` runs the whole program on a made-up scammer
 with 44 planted clues, which all have to reach the page, and on six honest people, who have to come out clean. They don't prove the live services still answer in that format.
@@ -512,7 +512,7 @@ Set `CATFISH_HOME` to keep cases elsewhere. Case folders are created with `chmod
 ./catfish-check.sh check-sources
 ```
 
-Sites change their pages without telling anyone. This asks 129 sources something with a known answer, such as an old and
+Sites change their pages without telling anyone. This asks 131 sources something with a known answer, such as an old and
 well-known account, and a name nobody has. It takes about a minute, uses nothing from your cases, and lists the ones
 that are silent or wrong. In December 2026, 121 of 127 were right, 6 gave no answer and none was wrong.
 

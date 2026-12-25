@@ -125,5 +125,64 @@ class SitesTest(unittest.TestCase):
         self.assertNotIn("bad", levels({"signals": [s for s in r["signals"] if "Cyprus" in s["text"]]}))
 
 
+
+class GiveawayTest(unittest.TestCase):
+    def look(self, address, chain):
+        w = {"address": address, "chain": chain, "signals": []}
+        with mock_net({}):
+            warned.giveaway(w)
+        return [(s["level"], s["text"]) for s in w["signals"]]
+
+    def test_wallets(self):
+        self.assertEqual(self.look("0x" + f"{0xabc005:040X}", "Ethereum / EVM")[0][0], "bad")
+        self.assertEqual(self.look("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", "Bitcoin")[0][0], "warn")   # seen once
+        self.assertEqual(self.look("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNb", "Bitcoin"), [])   # its checksum is wrong
+        level, text = self.look("rpAbLEBbko2XtmyYu4FwXUuAEHRFpfY8gQ", "XRP")[0]
+        self.assertEqual((level, "4 fake giveaway sites" in text, "and others" in text, "can have the same address" in text), ("warn", True, True, True))
+
+    def test_it_runs_with_the_other_wallet_checks(self):
+        with mock_net({}):
+            w = enrich.wallet_checks({"wallets": ["0x" + f"{0xabc005:040x}"]})[0]
+        self.assertIn("fake giveaway sites", text_of(w))
+
+
+class InstitutionTest(unittest.TestCase):
+    ANSWER = {"https://api.ror.org/": (200, {"items": [{"organization": {"id": "https://ror.org/1", "status": status, "established": 1871, "domains": ["riverside.example"], "links": [{"type": "website", "value": "https://www.riverside.example"}],
+              "names": [{"value": name, "types": ["ror_display", "label"]}, {"value": "RVH", "types": ["acronym"]}], "locations": [{"geonames_details": {"name": "Leeds", "country_name": "United Kingdom"}}]}}
+              for name, status in (("Riverside Hospital", "active"), ("Riverside Hospital", "withdrawn"), ("Riverside Hospital of Kent", "active"))]}, {})}
+
+    def look(self, employer, email="", routes=None):
+        found = []
+        with mock_net(self.ANSWER if routes is None else routes):
+            for _, job in traces.institution({"employer": employer, "email": email}, lambda *a, **k: found.append((a, k))):
+                job()
+        return found
+
+    def test_a_real_one(self):
+        (args, more), = self.look("The Riverside Hospital")
+        self.assertEqual((args[1], more, args[3]), ("found", {}, [{"label": "Riverside Hospital", "sub": "Leeds, United Kingdom · since 1871", "url": "https://www.riverside.example"}]))
+        self.assertIn("doesn't mean they work there", args[2])
+
+    def test_their_email_address(self):
+        for mail, level, words in (("a@staff.riverside.example", None, "belongs to it"), ("a@riverside-hospital.example", "warn", "has the name in it"), ("a@gmail.com", None, "It exists"),
+                                   ("a@trust.nhs.uk", None, "not at riverside.example"), ("a@riverside.nhs.uk", None, "not at riverside.example"), ("a@riverside.edu", None, "not at riverside.example")):
+            (args, more), = self.look("Riverside Hospital", mail)
+            self.assertEqual((more.get("level"), words in args[2]), (level, True), mail)
+
+    def test_names_that_are_not_exact(self):
+        (args, _), = self.look("Riverside Kent Hospital")
+        self.assertEqual((args[1], [x["label"] for x in args[3]]), ("found", ["Riverside Hospital of Kent"]))
+        (args, _), = self.look("Northbridge Hospital")
+        self.assertEqual(args[1], "not_found")
+
+    def test_it_is_only_asked_about_institutions(self):
+        for name in ("Shell Offshore", "Self employed", "", "clinic"):
+            self.assertEqual(self.look(name, routes={}), [], name)
+
+    def test_an_answer_that_is_no_answer(self):
+        for bad in ((500, None, {}), (200, {"errors": ["x"]}, {})):
+            self.assertRaises(RuntimeError, self.look, "Riverside Hospital", "", {"https://api.ror.org/": bad})
+
+
 if __name__ == "__main__":
     unittest.main()

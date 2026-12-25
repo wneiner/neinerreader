@@ -53,6 +53,14 @@ def account_right(name, reader):
     return "finds a name that nobody has" if reader(NOBODY) else True
 
 
+def institution(name):
+    """The official site that the register of institutions gives for a name."""
+    said = []
+    for _, job in traces.institution({"employer": name}, lambda title, status, detail, links=(), **_: said.extend(x["url"] for x in links)):
+        job()
+    return " ".join(said)
+
+
 def entry(run, *args):
     """What a check of a wallet, a bank number or a link adds."""
     out = {"facts": [], "signals": [], "links": [], "iban": "", **args[0]}
@@ -77,6 +85,7 @@ def others():
         ("Tranco", lambda: entry(lambda r: sites.visits("google.com", r), {}), "Number "), ("EU's licensed crypto firms", lambda: str(sites.licensed().get("bitpanda.com")), "Bitpanda"), ("SEC warning list", lambda: str(len(traces.sec_list()["domains"]) > 1000), "True"),
         ("Addresses on the French list", lambda: str(len(traces.french_mail()) > 200), "True"),
         ("Australia's list of contacts and accounts", lambda: str(len(warned.australia()["emails"]) > 1000), "True"), ("Accounts reported to Taiwan's police", lambda: str(len(warned.reported_accounts()) > 2000), "True"),
+        ("Wallets of fake giveaways", lambda: str(warned.giveaway_wallets().get("15xsrjc7slht5zfm6opjsxqtlmk5qrukrc", [0])[0] > 1), "True"), ("Register of institutions", lambda: institution("University of Leeds"), "leeds.ac.uk"),
         ("Official warning lists", lambda: f"{traces.official_lists(['example.com'])[1]} read", f"{len(traces.OFFICIAL)} read"), ("Volunteer scam lists", lambda: str(sources.scam_lists(["example.com"])[1] >= 9), "True"),
         ("RoboKiller", lambda: entry(lambda o: sources.robokiller("800", "444", "4444", o), {}), "complaint"), ("Should I Answer", lambda: entry(lambda o: sources.should_i_answer("8004444444", o), {}), "rating"), ("SpamCalls.net", lambda: str(sources.spam_calls("18004444444", {"facts": [], "signals": []}) is None), "True"),
         ("Bank behind an IBAN", lambda: entry(traces.bank, {"iban": "DE89 3704 0044 0532 0130 00"}), "Commerzbank"), ("US routing numbers", lambda: money.us_banks().get("021000021", ""), "CHASE"), ("SWIFT codes", lambda: str(money.swift_banks("DE").get("DEUTDEFF")).upper(), "DEUTSCHE"),

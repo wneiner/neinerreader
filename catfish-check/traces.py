@@ -900,6 +900,57 @@ def university(domain, out):
         out["signals"].append(E.sig("info", f"The address is from {name} in {the_country(hit[1])}. Such an address is hard to fake, but students, staff and many former students have one. Write to it and see who answers"))
 
 
+INSTITUTION = re.compile(r"universit|\bcollege\b|polytechnic|hospital|\bh[oô]pital\b|klinik|\bclinic\b|medical (?:cent|school)|health (?:system|cent)|institut|laborator|academy of|research|observatory|\bmuseum\b", re.I)
+
+
+def institution(case, item):
+    """A university, hospital or institute they say they work for, in the open register ROR: its real site, town and age, and whether their email address belongs to it."""
+    full = " ".join((case.get("employer") or "").split())
+    if not INSTITUTION.search(full) or len(full) < 8:
+        return []
+
+    def bare(name):
+        return " ".join(w for w in re.findall(r"[^\W_]+", fold(str(name)).replace("'", "").replace("\u2019", "")) if w not in ("the", "of", "and", "at", "for"))
+
+    def one():
+        status, d, _ = E.look("https://api.ror.org/v2/organizations?affiliation=" + urllib.parse.quote(full))
+        if status != 200 or not isinstance(d, dict) or not isinstance(d.get("items"), list):
+            raise RuntimeError(f"HTTP {status}")
+        rows, near = [], []
+        for o in (x.get("organization") or {} for x in d["items"]):
+            names = o.get("names") or []
+            shown = next((n["value"] for n in names if "ror_display" in (n.get("types") or [])), full)
+            if o.get("status") == "active" and set(bare(full).split()) <= set(bare(shown).split()):
+                near.append({"label": shown, "sub": "", "url": str(o.get("id") or "https://ror.org/")})
+            if o.get("status") != "active" or not any(bare(n.get("value")) == bare(full) for n in names):
+                continue
+            site = next((x.get("value") for x in o.get("links") or [] if x.get("type") == "website"), "")
+            place = next((g.get("geonames_details") or {} for g in o.get("locations") or []), {})
+            rows.append({"name": shown, "site": site, "since": o.get("established"), "place": ", ".join(x for x in (place.get("name"), place.get("country_name")) if x),
+                         "domains": {h.lower() for h in o.get("domains") or []} | ({host_of(site)} if site else set())})
+        if not rows and near:
+            item("Their employer, register of institutions", "found", f"Nothing is called exactly \"{full}\" in ROR, the open register of research institutions, but {'one name has' if len(near) == 1 else 'some names have'} all its words. Ask which one it is.", near[:5])
+            return
+        if not rows:
+            item("Their employer, register of institutions", "not_found", f"No university, hospital or institute called \"{full}\" is in ROR, the open register of 120,000 research institutions. Small hospitals and colleges without research are often missing, so look for its own site.")
+            return
+        links = [{"label": r["name"], "sub": " · ".join(str(x) for x in (r["place"], f"since {r['since']}" if r["since"] else "") if x), "url": r["site"] or "https://ror.org/"} for r in rows[:5]]
+        text = f"{'It exists' if len(rows) == 1 else f'{len(rows)} have this name'}. That doesn't mean they work there. The link goes to the official site: call the number on it and ask for them."
+        mail = (case.get("email") or "").lower().rpartition("@")[2]
+        known = set().union(*(r["domains"] for r in rows)) - {""}
+        level = badge = None
+        if mail and mail not in E.FREE_MAIL and known:
+            if any(mail == h or mail.endswith("." + h) or h.endswith("." + mail) for h in known):
+                text += f" Their email address is at {mail}, which belongs to it. Write to it and see who answers."
+            else:
+                words = [w for w in bare(full).split() if len(w) >= 4 and not INSTITUTION.search(w) and w not in ("medical", "general", "state", "national", "health", "school", "center", "centre")]
+                copy = any(w in mail for w in words) and not re.search(r"\.(?:edu|gov|mil|int)(?:\.[a-z]{2})?$|\.(?:ac|nhs|gov)\.[a-z]{2}$|\.nhs\.uk$", "." + mail)   # those endings aren't given to just anybody
+                text += f" Their email address is at {mail}, not at {' or '.join(sorted(known)[:2])}" + (", although it has the name in it. Fake addresses are made that way." if copy else ".")
+                level, badge = ("warn", "Other address") if copy else (None, None)
+        item("Their employer, register of institutions", "found", text, links, **({"level": level, "badge": badge} if level else {}))
+    return [("Register of institutions", one)]
+
+
 def spam_address(headers):
     d = got("https://api.stopforumspam.org/api?json&ip=" + urllib.parse.quote(headers["origin_ip"]))
     hit = (d or {}).get("ip")
