@@ -1557,7 +1557,7 @@ def iban_checks(case, found=None, cards=()):
     """The accounts they typed in, and with found (what the chat has, by kind) the ones from the chat."""
     found = found or {}
     loc_country = country_of(case.get("location", ""))
-    mine = [re.sub(r"[^A-Za-z0-9]", "", raw).upper() for raw in case.get("ibans") or []]
+    mine = [v for kind, v in map(money.typed, case.get("ibans") or []) if v and kind in ("ibans", "accounts")]
     # In a chat, letters and digits can look like an IBAN by accident. Those fail the checksum.
     theirs = [i for i in dict.fromkeys(map(true_iban, found.get("ibans", []))) if i and i not in mine]
     out, more = money.bank_numbers(case, found, cards)
@@ -1566,6 +1566,10 @@ def iban_checks(case, found=None, cards=()):
         cc = iban[:2]
         r = {"iban": " ".join(iban[i:i + 4] for i in range(0, len(iban), 4)), "country": country_name(cc), "cc": cc, "valid": False, "signals": [], "source": "chat" if iban in theirs else "you"}
         out.append(r)
+        if iban.isdigit():
+            r.update(iban=iban, cc="", country="", what="Account number")
+            r["signals"].append(sig("info", "A plain account number doesn't say which bank or country it is from. It is compared with the accounts on warning lists, and with your other cases"))
+            continue
         if cc not in IBAN_LEN:
             r["signals"].append(sig("info", f"\"{cc}\" isn't a country code we know for IBANs. The US, Canada, Australia and much of "
                                             "Africa and Asia use other account formats"))

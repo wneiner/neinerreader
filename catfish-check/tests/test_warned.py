@@ -8,9 +8,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 
+import claims  # noqa: E402
 import dashboard  # noqa: E402
 import enrich  # noqa: E402
 import mock_services  # noqa: E402
+import money  # noqa: E402
 import selfcheck  # noqa: E402
 import sources  # noqa: E402
 import traces  # noqa: E402
@@ -184,6 +186,39 @@ class InstitutionTest(unittest.TestCase):
     def test_an_answer_that_is_no_answer(self):
         for bad in ((500, None, {}), (200, {"errors": ["x"]}, {})):
             self.assertRaises(RuntimeError, self.look, "Riverside Hospital", "", {"https://api.ror.org/": bad})
+
+
+class PageTest(unittest.TestCase):
+    def test_a_plain_account_number_is_no_iban(self):
+        with mock_net({}):
+            r = enrich.iban_checks({"ibans": ["7000 100 200"]})[0]
+        self.assertEqual((r["iban"], r["cc"], r["what"], r["valid"]), ("7000100200", "", "Account number", False))
+        self.assertNotIn("country code", text_of(r))
+
+    def test_a_typed_number_and_one_in_a_chat_are_the_same_account(self):
+        chat = {"found": {"accounts": [{"value": "7000100200"}]}}
+        a = dashboard.build_index({"id": "a", "ibans": ["7000-100-200"]}, [], None, {"rows": []})
+        b = dashboard.build_index({"id": "b"}, [], None, {"rows": []}, None, chat)
+        self.assertIn("Same account number, ending in 0200", [m["text"] for m in dashboard.compare_index(a, b)])
+
+    def test_a_bank_code_is_not_an_account(self):
+        for raw, kind in (("DEUTDEFF", "swifts"), ("HDFC0001234", "ifscs"), ("061-120-000", "routings"), ("7000100200", "accounts"), ("123456789", "accounts"), ("DE89 3704 0044 0532 0130 00", "ibans")):
+            self.assertEqual(money.typed(raw)[0], kind, raw)
+            index = [dashboard.build_index({"id": x, "ibans": [raw]}, [], None, {"rows": []}) for x in "ab"]
+            self.assertEqual(len(dashboard.compare_index(*index)), int(kind in ("accounts", "ibans")), raw)
+        with mock_net({}):
+            rows = enrich.iban_checks({"ibans": ["DEUTDEFF", "061120000"]}, {"routings": ["061120000"]})
+        self.assertEqual([(r["what"], r["iban"], r["source"]) for r in rows], [("US routing number", "061120000", "you"), ("SWIFT code", "DEUTDEFF", "you")])
+
+    def test_what_speaks_against_their_job(self):
+        def work(*items):
+            rules = {"independent": dashboard.independent, "rare": dashboard.rare_handle}
+            rows = claims.build({"employer": "Riverside Hospital"}, {"story": {"items": list(items)}}, None, None, None, [], {}, [], [], [], rules)
+            return " ".join(next(r for r in rows if r["claim"] == "Work")["against"])
+        found = {"status": "found", "detail": ""}
+        self.assertIn("isn't at the employer's real site", work({**found, "title": "Their employer, register of institutions", "level": "warn", "badge": "Other address"}))
+        self.assertIn("a firm of that name", work({**found, "title": "Australian warning list: their employer", "level": "warn"}))
+        self.assertEqual(work({**found, "title": "Their employer, register of institutions", "level": "info", "badge": ""}), "")
 
 
 class SelfCheckTest(unittest.TestCase):

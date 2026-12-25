@@ -31,6 +31,7 @@ import claims
 import clues
 import correlate
 import kit
+import money
 import photolist
 import scamlist
 from common import (MAJOR_SITES, SHARED_SITES, SHORTENERS, country_name, country_of, home_zone, host_of, is_stock, km_outside, load_case, looks_like_name, mail_country, names_match, only_surname_differs, parse_gps, plural, sha256,
@@ -1447,8 +1448,8 @@ def build_index(case, images, phone, accounts, enrich=None, chat=None, identity=
         "next": sorted({a for w in e.get("wallets", []) for a in w.get("next") or []}),
         "twins": sorted({t for l in e.get("links", []) for t in l.get("twins") or []}),
         "sources": sorted({i for im in images for i in im.get("ids") or []} | {i for d in e.get("documents", []) for i in d.get("ids") or []}),
-        "ibans": sorted({"".join(ch for ch in i.upper() if ch.isalnum()) for i in case.get("ibans", []) + said("ibans")}),
-        "accounts": sorted(set(said("accounts"))),
+        "ibans": sorted({v for kind, v in map(money.typed, case.get("ibans", []) + said("ibans")) if kind == "ibans" and v}),
+        "accounts": sorted(set(said("accounts")) | {v for kind, v in map(money.typed, case.get("ibans", [])) if kind == "accounts" and len(v) >= 6}),
         "mail_sites": sorted({l["domain"] for l in e.get("links", []) if l.get("source") == "email" and l.get("domain") and "rank" in l and not l["rank"]}),   # only when it is known to be small
         "payees": sorted({p.lower() for p in said("payees")}),
         "tags": sorted({t.lower() for t in said("cashtags")}),

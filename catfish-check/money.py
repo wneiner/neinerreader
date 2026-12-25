@@ -148,13 +148,26 @@ def card(r, home):
         place(r, cc, home)
 
 
+def typed(raw):
+    """(kind, value) of what somebody typed in the bank account field: "ibans", "accounts", or the code of a whole bank: "routings", "swifts", "ifscs"."""
+    v = re.sub(r"[^A-Za-z0-9]", "", str(raw)).upper()
+    if re.fullmatch(r"[A-Z]{4}0[A-Z0-9]{6}", v) and re.search(r"\d{4}", v):
+        return "ifscs", v
+    if re.fullmatch(r"[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?", v):
+        return "swifts", v
+    if re.fullmatch(r"(?:0\d|1[0-2]|2[1-9]|3[0-2])\d{7}", v) and routing(v):
+        return "routings", v
+    return ("accounts" if v.isdigit() else "ibans"), v
+
+
 def bank_numbers(case, found, cards=()):
     """Entries for the bank numbers in the chat, in the form iban_checks() makes, and the lookups that fill them in. found: {"routings": [...], ...}"""
     home, out, jobs = country_of(case.get("location", "")), [], []
+    mine = [typed(x) for x in case.get("ibans") or []]
     for key, what, look in (("routings", "US routing number", us_number), ("ifscs", "Indian bank code", ifsc), ("swifts", "SWIFT code", swift), ("sortcodes", "UK sort code", sort_code)):
-        for value in found.get(key, [])[:4]:
+        for value in list(dict.fromkeys([v for k, v in mine if k == key] + found.get(key, [])))[:4]:
             cc = {"routings": "US", "sortcodes": "GB", "ifscs": "IN"}.get(key) or value[4:6]
-            r = {"iban": value, "what": what, "country": country_name(cc), "cc": cc, "valid": False, "signals": [], "source": "chat"}
+            r = {"iban": value, "what": what, "country": country_name(cc), "cc": cc, "valid": False, "signals": [], "source": "you" if (key, value) in mine else "chat"}
             out.append(r)
             jobs.append((f"{what} {value[:8]}", lambda r=r, look=look: asked(look, r, home)))
     for c in cards[:3]:

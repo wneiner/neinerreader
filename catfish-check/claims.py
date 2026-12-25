@@ -237,12 +237,13 @@ def build(case, enrich, chat, phone, email, images, identity, linked, names, pla
     job = " at ".join(x for x in (case.get("occupation"), case.get("employer")) if x)
     if job:
         items = [i for i in ((e.get("story") or {}).get("items") or []) if not NOT_WORK.match(str(i.get("title"))) and i.get("status") in ("found", "not_found")]
-        warned = [i for i in items if str(i["title"]).startswith("US warning list")]
-        items = [i for i in items if i not in warned]
+        warned = [i for i in items if str(i["title"]).startswith(("US warning list", "Australian warning list"))]
+        posing = [i for i in items if i.get("badge") == "Other address"]
+        items = [i for i in items if i not in warned + posing]
         theirs = [p for p in e.get("profiles") or [] if p.get("job") and counts({"handle": p["handle"], "site": p["platform"]})]
         alike = lambda a: any(w[:6] in fold(job) for w in re.findall(r"[a-z]{4,}", fold(a)))   # noqa: E731
         add("Work", job, [],
-            [f"{i['title']}: nobody of that name, though they would need to be there" for i in items if i["status"] == "not_found" and i.get("level") == "warn"] + [f"{i['title']}: a firm of that name" for i in warned],
+            [f"{i['title']}: nobody of that name, though they would need to be there" for i in items if i["status"] == "not_found" and i.get("level") == "warn"] + [f"{i['title']}: a firm of that name" for i in warned] + ["Their email address has the name of the employer in it, but isn't at the employer's real site"] * bool(posing),
             [f"{i['title']}: nothing under that name, which happens to honest people too" for i in items if i["status"] == "not_found" and i.get("level") != "warn"] + [f"{label(p)} says {p['job']}, " + ("which they wrote themselves" if alike(p["job"]) else "which is something else. Ask about it") for p in theirs],
             soft=[f"{i['title']}: somebody of that name is on it, which can be another person" if "mployer" not in i["title"] and not i["title"].startswith("Company") else f"{i['title']}: the company exists, which says nothing about them" for i in items if i["status"] == "found"])
 
