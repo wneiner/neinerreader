@@ -104,7 +104,11 @@ class ChatFiles(unittest.TestCase):
             for name, data in (("input/chat.txt", text), ("case.json", json.dumps({"id": "x", **case}))):
                 with open(os.path.join(t, name), "w", encoding="utf-8") as f:
                     f.write(data)
-            return [(m["sender"], m["text"], m.get("passed"), m.get("voice")) for m in chat.load_chat(t)[1]]
+            rows = [[(m["sender"], m["text"], m.get("passed"), m.get("voice")) for m in chat.load_chat(t)[1]] for _ in range(2)]
+            self.assertEqual(rows[0], rows[1])   # also from the copy that was kept
+            with open(os.path.join(t, "input", "chat.txt"), encoding="utf-8") as f:
+                self.assertNotIn("your parcel", f.read())
+            return rows[0]
 
     def test_telegram_page(self):
         self.assertEqual(self.load(TELEGRAM), [("Mark & Co", "hi beautiful\nsee x.com/a or here (https://evil.example/pay)", None, None), ("Mark & Co", "", None, "audio_1@03-02-2024_22-59-07.ogg"),

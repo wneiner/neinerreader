@@ -22,6 +22,7 @@ import zipfile
 import zlib
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+from html import escape
 from html.parser import HTMLParser
 from urllib.parse import quote_plus
 
@@ -818,7 +819,7 @@ class PhoneBackup(HTMLParser):
             return
         name = a.get("contact_name") or ""
         name = a.get("address") or "" if name in ("", "null", "(Unknown)") else name
-        self.out.append({"at": at, "sender": "Me" if mine else name, "text": text, "with": name, "number": re.sub(r"\D", "", a.get("address") or "")[-10:] if "~" not in (a.get("address") or "") else "group"})
+        self.out.append({"at": at, "sender": "Me" if mine else name, "text": text, "with": name, "ms": int(a["date"]), "number": re.sub(r"\D", "", a.get("address") or "")[-10:] if "~" not in (a.get("address") or "") else "group"})
 
     def handle_starttag(self, tag, attrs):
         a = {k: v or "" for k, v in attrs}
@@ -837,7 +838,7 @@ class PhoneBackup(HTMLParser):
         fits = fits or next((found for name in names if (found := {m["number"] for m in self.out if m["number"] in people and name_relation(m["with"], name)[0] is True})), set())
         if not fits and len(people) > 1:
             raise SeveralPeople
-        return [{k: m[k] for k in ("at", "sender", "text")} for m in self.out if m["number"] in (fits or people)]
+        return [m for m in self.out if m["number"] in (fits or people)]
 
 
 def parse_markup(raw, case):
@@ -870,6 +871,9 @@ def load_chat(case_dir):
         messages = parse_meta(data) if "participants" in data else parse_telegram(data, load_case(os.path.join(case_dir, "case.json")))
     else:
         messages = parse_markup(raw, load_case(os.path.join(case_dir, "case.json")) or {}) if raw.lstrip()[:1] == "<" else None
+        if messages and "<smses" in raw[:5000] and "catfish-check" not in raw[:200] and not zipfile.is_zipfile(path):   # the case keeps the texts with this person, and nobody else's
+            write_atomic(path, "<!-- Made by catfish-check: only the messages with this person. Your own backup has the rest. -->\n<smses>\n" + "".join(
+                f'<sms address="{escape(m["number"])}" contact_name="{escape(m["with"])}" date="{m["ms"]}" type="{2 if m["sender"] == "Me" else 1}" body="{escape(m["text"]).replace(chr(10), "&#10;")}" />\n' for m in messages) + "</smses>\n")
         messages = parse_text(raw) if messages is None else messages
     try:   # what voices.py wrote down
         with open(os.path.join(case_dir, "results", "voices.json"), encoding="utf-8") as f:

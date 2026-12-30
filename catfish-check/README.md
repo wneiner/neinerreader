@@ -195,7 +195,7 @@ Things they told you or sent you:
 ```
 
 - `--chat` takes a WhatsApp "Export chat" .txt or .zip from a phone in any of the usual date styles, messages copied from WhatsApp Web or
-  Telegram, a Telegram `result.json` (of one chat or of everything) or `messages.html`, text messages from Android's SMS Backup & Restore (.xml) or iMessages exported on a computer, an Instagram or
+  Telegram, a Telegram `result.json` (of one chat or of everything) or `messages.html`, text messages from Android's SMS Backup & Restore (.xml; the case only keeps the ones with this person, so keep the backup too) or iMessages exported on a computer, an Instagram or
   Facebook `message_1.json` (from "Download your information"), or plain
   `2026-01-31 21:04 Name: text` lines. Hinge, Tinder and Bumble have no export, so copy or type the
   chat into a text file with each message starting with `Me:` or their name and a colon, or use `--chat-image`. Without
