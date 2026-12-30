@@ -92,7 +92,7 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
 
       <section class="card" aria-labelledby="h-photos">
         <header><h2 id="h-photos">Their photos and videos</h2><span class="hint">You can also paste a screenshot anywhere on this page.</span></header>
-        <label class="drop" data-kind="images"><input class="sr" type="file" id="f-images" accept="image/*,video/*,.heic" multiple><strong>Drop photos or videos here, or choose files</strong><span class="hint">Checked for AI marks, editing, location, and the same photo in your other checks</span></label>
+        <label class="drop" data-kind="images"><input class="sr" type="file" id="f-images" accept="image/*,video/*,.heic,.avif" multiple><strong>Drop photos or videos here, or choose files</strong><span class="hint">Checked for AI marks, editing, location, and the same photo in your other checks</span></label>
         <ul class="files" id="list-images" aria-label="Photos added"></ul>
         <ul class="files" id="list-videos" aria-label="Videos added"></ul>
       </section>
@@ -124,7 +124,7 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
           <label class="field"><span>Crypto addresses</span><input id="wallets" name="wallets"></label>
           <label class="field wide"><span>Street address they gave you</span><input id="address" name="address" maxlength="200" placeholder="12 Main Street, Houston, TX 77002"></label>
           <label class="field"><span>Bank account (IBAN)</span><input id="ibans" name="ibans" placeholder="GB82 WEST 1234 5698 7654 32"></label>
-          <div class="wide"><label class="drop slim" data-kind="documents"><input class="sr" type="file" id="f-documents" accept=".pdf,image/*" multiple><span><strong>Add documents</strong> <span class="hint">PDFs or pictures of letters, IDs, contracts</span></span></label>
+          <div class="wide"><label class="drop slim" data-kind="documents"><input class="sr" type="file" id="f-documents" accept=".pdf,.docx,.doc,.odt,.rtf,.txt,image/*" multiple><span><strong>Add documents</strong> <span class="hint">PDFs, Word files or pictures of letters, IDs, contracts</span></span></label>
           <ul class="files" id="list-documents" aria-label="Documents added"></ul></div>
         </div>
       </details>

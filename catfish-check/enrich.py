@@ -36,9 +36,10 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
 import zlib
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import aliases
 import chat
@@ -1654,17 +1655,57 @@ def _doc_time(s):
     except ValueError:
         return None, False
     if tz and tz != "Z":
-        sign = 1 if tz[0] == "+" else -1
-        delta = datetime(1, 1, 1, int(tz[1:3]), int(tz[-2:])) - datetime(1, 1, 1)
-        return dt - sign * delta, True
+        minutes = int(tz[1:3]) * 60 + int(tz[-2:])
+        if minutes > 14 * 60:   # no clock on earth shows that
+            return dt, False
+        try:
+            return dt - (1 if tz[0] == "+" else -1) * timedelta(minutes=minutes), True
+        except OverflowError:
+            return None, False
     return dt, bool(tz)
+
+
+class Locked(Exception):
+    pass
+
+
+def kind_of(path, start):
+    """What a document is by its content, since the name can say anything: "pdf", "office" (Word, LibreOffice and the like), "rtf", "text" or ""."""
+    if b"%PDF-" in start[:1024]:
+        return "pdf"
+    if start[:4] == b"PK\x03\x04":
+        return "office"
+    if start[:5] == b"{\\rtf":
+        return "rtf"
+    return "text" if path.lower().endswith((".txt", ".md", ".csv")) and b"\0" not in start else ""
+
+
+def office_text(path):
+    """The words in a Word or LibreOffice file."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            part = next((n for n in ("word/document.xml", "content.xml") if n in z.namelist()), "")
+            raw = z.open(part).read(20 << 20).decode("utf-8", "replace") if part else ""
+    except (zipfile.BadZipFile, zlib.error, NotImplementedError, RuntimeError, EOFError):   # RuntimeError: it has a password
+        return ""
+    raw = re.sub(r"<(?:/w:p|/text:p|/text:h|w:br|w:cr|text:line-break)\b[^<>]*>", "\n", raw)
+    return html_lib.unescape(re.sub(r"<[^<>]*>", "", re.sub(r"<(?:w:tab|text:tab|text:s)\b[^<>]*>", " ", raw)))[:200_000]
+
+
+def rtf_text(raw):
+    raw = re.sub(r"\{\\(?:fonttbl|colortbl|stylesheet|info|\*)[^{}]*(?:\{[^{}]*\}[^{}]*)*\}", "", raw.decode("latin-1"))
+    raw = re.sub(r"\\'([0-9a-f]{2})", lambda m: bytes.fromhex(m.group(1)).decode("cp1252", "replace"), raw)
+    return re.sub(r"[{}]|\\[a-z]+-?\d* ?|\\\W", "", re.sub(r"\\(?:par|line)\b ?", "\n", raw))[:200_000]
 
 
 def document_text(path):
     """The words in a PDF. A scanned one has none, so then its first two pages are read as pictures."""
     if not shutil.which("pdftotext"):
         return ""
-    text = subprocess.run(["pdftotext", "-l", "10", path, "-"], capture_output=True, timeout=30).stdout.decode("utf-8", "replace")
+    run = subprocess.run(["pdftotext", "-l", "10", path, "-"], capture_output=True, timeout=30)
+    if b"password" in run.stderr.lower():
+        raise Locked
+    text = run.stdout.decode("utf-8", "replace")
     if len(re.findall(r"[A-Za-z]{3,}", text)) >= 6 or not (shutil.which("pdftoppm") and shutil.which("tesseract")):
         return text[:200_000]
     with tempfile.TemporaryDirectory() as tmp:
@@ -1724,13 +1765,17 @@ def document_checks(case_dir):
     for name in files:
         m = meta.get(name)
         path = os.path.join(doc_dir, name)
-        if m is None or not any(m.get(k) for k in ("Author", "Creator", "Producer", "Software", "CreatorTool")):
+        with open(path, "rb") as f:
+            blob = f.read(32 << 20)
+        kind, locked = kind_of(path, blob[:2048]), False
+        if m and kind == "office" or m and str(m.get("FileType")) in ("DOC", "XLS", "PPT"):   # there "Creator" is a person and not a program
+            m = dict(m)
+            m["Author"], m["Creator"] = m.get("Author") or m.pop("Creator", ""), m.get("Application") or m.get("Generator") or ""
+        elif m is None or not any(m.get(k) for k in ("Author", "Creator", "Producer", "Software", "CreatorTool")):
             # No ExifTool, or a file it couldn't follow (often a sign of odd editing): read the PDF info dictionary directly.
             m = dict(m or {})
-            with open(path, "rb") as f:
-                blob = f.read(8 << 20)
-            for key in ("Producer", "Creator", "Author", "Title", "CreationDate", "ModDate"):
-                hit = re.search(rb"/" + key.encode() + rb"\s*(?:\(((?:\\.|[^\\)]){1,400})\)|<([0-9A-Fa-f\s]{2,800})>)", blob, re.S)
+            for key in ("Producer", "Creator", "Author", "Title", "CreationDate", "ModDate") if b"/Encrypt" not in blob else ():   # in a locked one they are scrambled
+                hit = re.search(rb"/" + key.encode() + rb"\s*(?:\(((?:\\.|[^\\)]){1,400})\)|<([0-9A-Fa-f\s]{2,800})>)", blob[:8 << 20], re.S)
                 if hit:
                     val = pdf_words(hit.group(1), hit.group(2))
                     stamp = re.match(r"D:(\d{4})(\d{2})(\d{2})(\d{2})?(\d{2})?(\d{2})?([Z+\-][\d']*)?", val)
@@ -1741,7 +1786,7 @@ def document_checks(case_dir):
                     m.setdefault({"CreationDate": "CreateDate", "ModDate": "ModifyDate"}.get(key, key), val)
         d = {"file": name, "facts": [], "signals": [], "sha256": sha256(path), "author": "", "created": "", "ids": clues.camera_ids(m)}
         for label, keys in (("Author", ("Author", "Artist")), ("Made with", ("CreatorTool", "Creator", "Software")),
-                            ("PDF producer", ("Producer",)), ("Title", ("Title",)), ("Created", ("CreateDate", "DateTimeOriginal")),
+                            ("PDF producer", ("Producer",)), ("Title", ("Title",)), ("Last saved by", ("LastModifiedBy",)), ("Company", ("Company",)), ("Created", ("CreateDate", "DateTimeOriginal")),
                             ("Modified", ("ModifyDate", "MetadataDate"))):
             val = next((str(m[k]) for k in keys if m.get(k)), "")
             if val and not any(f["value"] == val for f in d["facts"]):
@@ -1759,27 +1804,31 @@ def document_checks(case_dir):
             gap = abs((mod - c).total_seconds())
             if gap > 120:
                 when = f"{plural(int(gap // 86400), 'day')} after it was created" if gap >= 86400 else "later the same day"
-                d["signals"].append(sig("warn" if gap >= 86400 else "info",
+                d["signals"].append(sig("warn" if gap >= 86400 and kind == "pdf" else "info",   # letters and forms in Word are saved many times
                                         f"Saved again {when}. Scanning or re-saving does this, and so does editing"))
         author = next((str(m[k]) for k in ("Author", "Artist") if m.get(k)), "")
         if looks_like_name(author) and not aliases.no_person(author) and not re.search(r"\b(?:user|admin\w*|department|dept|office|scanner|owner|guest|default|system|service|support|team|author|unknown|microsoft|windows|adobe|canva|apple|hp|dell|lenovo|acer|asus|canon|epson|xerox|ricoh|payroll|accounting|human resources)\b", author, re.I):
             d["author"] = author
             if claimed and names_match(author, claimed) is False:
                 d["signals"].append(sig("info", f"The file's author field says \"{author}\". That is whoever's software saved it", "name"))
-        if not d["facts"]:
-            readable = os.path.getsize(path) > 0 and not m.get("Error") and (m.get("FileType") or name.lower().endswith(".pdf"))
+        try:
+            words = document_text(path) if kind == "pdf" else office_text(path) if kind == "office" else rtf_text(blob[:4 << 20]) if kind == "rtf" else blob[:200_000].decode("utf-8", "replace") if kind == "text" else ""
+        except Locked:
+            words, locked = "", True
+            d["signals"].append(sig("info", "The PDF is locked with a password, so the words in it weren't checked. Open it with the password, print it to a new PDF and add that one"))
+        except (OSError, subprocess.SubprocessError):
+            words = ""
+            d["signals"].append(sig("info", "The words in it couldn't be read"))
+        if not d["facts"] and not locked and not words.strip():
+            readable = os.path.getsize(path) > 0 and not m.get("Error") and (m.get("FileType") or kind)
             d["signals"].append(sig("info", "No metadata (removed, or a plain scan or screenshot)" if readable else "The file is empty, so there was nothing to check" if not os.path.getsize(path) else
                                     "The details inside couldn't be read. Either the file is damaged, or ExifTool isn't installed (./catfish-check.sh setup)"))
-        if name.lower().endswith(".pdf"):
-            with open(path, "rb") as f:
-                blob = f.read(32 << 20)
+        if kind == "pdf":
             saves = blob.count(b"%%EOF") - (b"/Linearized" in blob[:2048])
             if saves >= 2:
                 d["signals"].append(sig("info", f"The file was saved in {saves} steps, so something was added after it was first made. Signing or filling in a form does that too"))
-            try:
-                read_document(d, document_text(path), claimed, own)
-            except (OSError, subprocess.SubprocessError):
-                d["signals"].append(sig("info", "The words in it couldn't be read"))
+        if words.strip():
+            read_document(d, words, claimed, own)
         elif isinstance(pictured, dict) and isinstance(pictured.get(d["sha256"]), dict):
             read_document(d, str(pictured[d["sha256"]].get("text") or ""), claimed, own)
         out.append(d)
@@ -1801,7 +1850,20 @@ def mrz_checks(case):
         return None
     out = {"type": "", "fields": [], "signals": [], "valid": False, "holder": "", "number": ""}
     notes = []
-    if len(raw) == 88:
+    if len(raw) == 72 and raw.startswith("IDFRA") and raw[36:48].isdigit():   # French ID cards until 2021 have an order of their own
+        l1, l2 = raw[:36], raw[36:]
+        out["type"] = "French ID card (2 lines)"
+        names, issuer, nationality = l1[5:30].rstrip("<") + "<<" + l2[13:27].replace("<<", "<"), "FRA", "FRA"
+        number, dob, sex, expiry = l2[0:12], l2[27:33], l2[34], "<<<<<<"
+        checks = [("Document number", number, l2[12]), ("Date of birth", dob, l2[33]), ("Overall", l1 + l2[:35], l2[35])]
+    elif len(raw) in (72, 88) and raw[0] == "V":   # a visa has no check over everything, and the end is free for the country to use
+        half = len(raw) // 2
+        l1, l2 = raw[:half], raw[half:]
+        out["type"] = "Visa"
+        names, issuer = l1[5:], l1[2:5]
+        number, dob, sex, expiry, nationality = l2[0:9], l2[13:19], l2[20], l2[21:27], l2[10:13]
+        checks = [("Document number", number, l2[9]), ("Date of birth", dob, l2[19]), ("Expiry date", expiry, l2[27])]
+    elif len(raw) == 88:
         l1, l2 = raw[:44], raw[44:]
         out["type"] = "Passport"
         names, issuer = l1[5:], l1[2:5]
@@ -1812,7 +1874,7 @@ def mrz_checks(case):
             checks.insert(3, ("Personal number", l2[28:42], l2[42]))
     elif len(raw) == 72:
         l1, l2 = raw[:36], raw[36:]
-        out["type"] = "ID card or visa (2 lines)"
+        out["type"] = "ID card (2 lines)"
         names, issuer = l1[5:], l1[2:5]
         number, dob, sex, expiry, nationality = l2[0:9], l2[13:19], l2[20], l2[21:27], l2[10:13]
         checks = [("Document number", number, l2[9]), ("Date of birth", dob, l2[19]), ("Expiry date", expiry, l2[27]),
@@ -1847,7 +1909,8 @@ def mrz_checks(case):
     out["fields"] = [fact("Name", holder), fact("Issuing state", issuer.replace("<", "")), fact("Nationality", nationality.replace("<", "")),
                      fact("Document no.", out["number"]), fact("Born", ymd(dob, False)), fact("Sex", sex), fact("Expires", ymd(expiry, True))]
     out["nationality"] = nationality.replace("<", "")
-    failed = [label for label, data, digit in checks if mrz_digit(data) != digit]
+    out["fields"] = [f for f in out["fields"] if f["value"].strip("<")]   # an ID card for an old person has no end date
+    failed = [label for label, data, digit in checks if mrz_digit(data) != digit and not (digit == "<" and not data.strip("<"))]
     out["valid"] = not failed
     if failed:
         out["signals"].append(sig("warn", "The built-in check doesn't add up for: " + ", ".join(failed).lower() + ". This is usually a "

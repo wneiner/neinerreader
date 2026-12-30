@@ -110,7 +110,7 @@ What they sent you
   --link URL           a link they sent (repeatable). It is never opened
   --wallet ADDR        crypto address they gave you (repeatable)
   --iban IBAN          bank account they gave you (repeatable)
-  --document FILE      PDF or image of a document they sent (repeatable)
+  --document FILE      PDF, Word file or image of a document they sent (repeatable)
   --mrz "L1|L2"        the two code lines at the bottom of a passport photo page
   --email-headers FILE raw headers or .eml of an email they sent you
 
@@ -609,10 +609,11 @@ keep_file() {
 # What kind of photo a file is: "same" if its name already says so, the right ending if its first bytes do, or nothing.
 photo_type() {
   local head
-  case "${1,,}" in *.jpg|*.jpeg|*.png|*.webp|*.gif|*.heic|*.bmp) echo same; return ;; esac
+  case "${1,,}" in *.jpg|*.jpeg|*.png|*.webp|*.gif|*.heic|*.avif|*.bmp) echo same; return ;; esac
   head="$(head -c 12 -- "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')"
   case "$head" in
     ffd8ff*) echo jpg ;; 89504e47*) echo png ;; 47494638*) echo gif ;; 52494646????????57454250) echo webp ;;
+    ????????6674797061766966) echo avif ;;
     ????????66747970686569?? | ????????667479706d696631) echo heic ;;
   esac
 }
@@ -903,10 +904,10 @@ cmd_run() {
     if [[ -d "$p" ]]; then
       local before=$n
       while IFS= read -r -d '' f; do copy_image "$f" && ((n++)); done \
-        < <(find "$p" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.gif' -o -iname '*.heic' -o -iname '*.bmp' -o -iname '*.jfif' \) -print0)
-      (( n == before )) && [[ -z "$(find "$p" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.gif' -o -iname '*.bmp' -o -iname '*.heic' -o -iname '*.jfif' \) -print -quit)" ]] \
+        < <(find "$p" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.gif' -o -iname '*.heic' -o -iname '*.bmp' -o -iname '*.jfif' -o -iname '*.avif' \) -print0)
+      (( n == before )) && [[ -z "$(find "$p" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.gif' -o -iname '*.bmp' -o -iname '*.heic' -o -iname '*.jfif' -o -iname '*.avif' \) -print -quit)" ]] \
         && skipped+=("no photos found in folder: $src")
-      odd="$(find "$p" -maxdepth 1 -type f ! \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.gif' -o -iname '*.heic' -o -iname '*.bmp' -o -iname '*.jfif' -o -name '.*' -o -iname 'desktop.ini' -o -iname 'thumbs.db' \) | wc -l)"
+      odd="$(find "$p" -maxdepth 1 -type f ! \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.gif' -o -iname '*.heic' -o -iname '*.bmp' -o -iname '*.jfif' -o -iname '*.avif' -o -name '.*' -o -iname 'desktop.ini' -o -iname 'thumbs.db' \) | wc -l)"
       (( odd > 0 )) && skipped+=("$odd file(s) in $src that aren't photos by their name (use --video for clips)")
     elif [[ -f "$p" && -z "$(photo_type "$p")" ]]; then
       skipped+=("not a photo: $src (use --video for clips and --document for documents)")

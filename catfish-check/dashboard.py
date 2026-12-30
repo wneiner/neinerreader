@@ -40,7 +40,7 @@ from common import (MAJOR_SITES, SHARED_SITES, SHORTENERS, caller_kind, country_
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATE = os.path.join(HERE, "dashboard_template.html")
 OVERVIEW_TEMPLATE = os.path.join(HERE, "overview_template.html")
-IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".heic", ".jfif"}
+IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".heic", ".jfif", ".avif"}
 DHASH_MATCH = 12   # max differing bits (of 256) to call two photos visually the same
 SAME_FACE, OTHER_FACE = 0.48, 0.68   # distance between two faces. Under the first they look like one person, over the second like two. In between nobody can say
 DHASH_FLAT = 40    # hashes with fewer set (or unset) bits come from near-blank images and match anything
@@ -204,7 +204,9 @@ def ai_signals(markers, size, png_keys, software, model, made_by=""):
 
     names = markers.get("generators") or []
     in_software = [g for g in names if g.lower() in (software or "").lower()]
-    if names and (markers.get("c2pa") or in_software or png_keys):
+    if names and markers.get("composite"):   # one corner filled in is not a made-up person
+        sig.append({"level": "warn", "text": "The tool it names is " + ", ".join(names)})
+    elif names and (markers.get("c2pa") or in_software or png_keys):
         sig.append({"level": "bad", "text": "The file names an AI image tool: " + ", ".join(names)})
     elif names:
         sig.append({"level": "info", "text": "The file's text mentions " + ", ".join(names) + ". That could be a caption or a file name"})
@@ -354,6 +356,8 @@ def build_images(case_dir, case):
                         c["size"] = list(im.size)
                         c["png_keys"] = [k for k in SD_PNG_KEYS if k in (im.info or {})]
                         upright = ImageOps.exif_transpose(im)
+                        if upright.mode.startswith("I;16"):   # else everything but the darkest parts turns white
+                            upright = upright.convert("I").point(lambda v: v / 256).convert("L")
                         c["dhash"], c["dhash_mirror"] = dhash_pair(upright)
                         os.makedirs(flip_dir, exist_ok=True)
                         os.makedirs(thumb_dir, exist_ok=True)
@@ -366,12 +370,15 @@ def build_images(case_dir, case):
                 except Exception as exc:  # unreadable or unsupported format
                     print(f"  ! could not process {name}: {exc}", file=sys.stderr)
         fresh[name] = c
+        broken = readable and not c.get("ok")
 
         meta = exif.get(name, {})
         fields = [{"label": label, "value": str(meta[key_])}
                   for key_, label in EXIF_FIELDS if meta.get(key_) not in (None, "")]
         flags = []
-        if not any(meta.get(k) for k in ("Make", "Model", "DateTimeOriginal", "GPSPosition")):
+        if broken:
+            flags.append({"level": "info", "text": "The picture is damaged, not complete or of a kind this can't open, so it wasn't compared with other photos. Save it again and add it once more"})
+        elif not any(meta.get(k) for k in ("Make", "Model", "DateTimeOriginal", "GPSPosition")):
             flags.append({"level": "info", "text": "No camera details in the file. Normal for photos saved from apps or social media"})
         origin = ("found" if re.match(r"found-[a-z0-9]+-", name)
                   else "video" if re.match(r"video-.*-frame\d+\.jpg$", name) else "provided")

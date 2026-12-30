@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Faults an audit found: names a phone company makes up, notes behind a phone number, halves of emoji. Run: python3 tests/test_audit.py"""
 
+import contextlib
 import io
 import json
 import os
 import sys
 import tempfile
 import unittest
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -161,6 +163,81 @@ class Emails(unittest.TestCase):
         self.assertIn("written as another address", str(said('"mark@army.example" <qq77@gmail.com>')["signals"]))
         for fine in ('"m.webb@gmail.com" <mwebb@gmail.com>', "\"'mark@example.com' via Team\" <team@googlegroups.com>"):
             self.assertNotIn("written as another address", str(said(fine)["signals"]), fine)
+
+
+class Papers(unittest.TestCase):
+    SCAM = ["UNITED NATIONS", "Fund Release Order", "Pay the clearance fee of 2500 USD to un.office@gmail.com"]
+
+    def read(self, name, data, **case):
+        with tempfile.TemporaryDirectory() as t:
+            os.mkdir(os.path.join(t, "documents"))
+            with open(os.path.join(t, "case.json"), "w") as f:
+                json.dump({"id": "x", "name": "Mark Webb", **case}, f)
+            with open(os.path.join(t, "documents", name), "wb") as f:
+                f.write(data)
+            return enrich.document_checks(t)[0]
+
+    def word(self, lines):
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as z:
+            z.writestr("word/document.xml", "<w:document><w:body>" + "".join(f"<w:p><w:r><w:t>{x[:6]}</w:t></w:r><w:r><w:t>{x[6:]}</w:t></w:r></w:p>" for x in lines) + "</w:body></w:document>")
+        return out.getvalue()
+
+    def test_the_words_in_every_kind(self):
+        text = "\n".join(self.SCAM)
+        for name, data in (("a.docx", self.word(self.SCAM)), ("a.rtf", ("{\\rtf1{\\fonttbl{\\f0 Arial;}}" + " \\par ".join(self.SCAM) + "}").encode()), ("a.txt", text.encode()), ("no ending", self.word(self.SCAM))):
+            said = str(self.read(name, data)["signals"])
+            self.assertIn("un.office@gmail.com", said, name)
+            self.assertIn("fund release order", said, name)
+        self.assertEqual([s for s in self.read("cv.docx", self.word(["Mark Webb", "Engineer in Houston"]))["signals"] if s["level"] != "info"], [])
+
+    def test_an_impossible_time_zone_stops_nothing(self):
+        for zone in ("+99'99'", "+24'00'", "-15'00'"):
+            d = self.read("a.pdf", f"%PDF-1.4 /CreationDate (D:20260101100000{zone}) /ModDate (D:20260301100000+02'00')".encode())
+            self.assertEqual((d["created"], [s for s in d["signals"] if "Saved again" in s["text"]]), ("2026-01-01", []), zone)
+        self.assertEqual(enrich._doc_time("0001:01:01 00:00:00+05:00"), (None, False))
+        self.assertEqual(enrich._doc_time("2026:01:01 10:00:00+05:30"), (datetime(2026, 1, 1, 4, 30), True))
+
+    def test_a_locked_pdf_says_so(self):
+        real, enrich.document_text = enrich.document_text, lambda path: (_ for _ in ()).throw(enrich.Locked())
+        try:
+            d = self.read("a.pdf", b"%PDF-1.7 /Encrypt 5 0 R /Author (\xe3\x5b\xbb\x06\xbe) /Producer (\xcd\xf6\x19)")
+        finally:
+            enrich.document_text = real
+        self.assertEqual([x for x in d["facts"] if x["label"] in ("Author", "PDF producer")], [])
+        self.assertIn("locked with a password", d["signals"][0]["text"])
+
+    def lines(self, first, second, name="Mark Webb"):
+        return enrich.mrz_checks({"mrz": first + "\n" + second, "name": name})
+
+    def test_real_papers_of_other_kinds_add_up(self):
+        digit = enrich.mrz_digit
+        number, born, ends = "123456789", "850314", "310101"
+        body = number + digit(number) + "USA" + born + digit(born) + "M" + ends + digit(ends)
+        for size in (44, 36):   # a visa has no check over everything, and its last characters are free
+            out = self.lines("VNUSAWEBB<<MARK".ljust(size, "<"), (body + "B3XYZ12").ljust(size, "<"))
+            self.assertEqual((out["type"], out["valid"], out["holder"]), ("Visa", True, "Mark Webb"))
+            self.assertFalse(self.lines("VNUSAWEBB<<MARK".ljust(size, "<"), body.replace("850314", "850315").ljust(size, "<"))["valid"])
+        french = self.lines("IDFRABERTHIER".ljust(36, "<"), "8806923102858CORINNE<<<<<<<6512068F6", "Corinne Berthier")   # the sample card
+        self.assertEqual((french["valid"], french["holder"], [s for s in french["signals"] if s["level"] != "info"]), (True, "Corinne Berthier", []))
+        one, two = "ID" + "D<<" + "L01X00T47" + digit("L01X00T47") + "<" * 15, born + digit(born) + "M<<<<<<<D<<" + "<" * 11
+        card = self.lines(one + two + digit(one[5:] + two[:7] + two[8:15] + two[18:29]), "WEBB<<MARK".ljust(30, "<"))
+        self.assertEqual((card["valid"], [f["label"] for f in card["fields"] if f["label"] == "Expires"]), (True, []))   # no end date
+
+    def test_pictures_that_cannot_be_read_say_so(self):
+        with tempfile.TemporaryDirectory() as t:
+            os.makedirs(os.path.join(t, "images"))
+            os.makedirs(os.path.join(t, "results"))
+            with open(os.path.join(t, "images", "a.jpg"), "wb") as f:
+                f.write(b"\xff\xd8\xff\xe0 cut off")
+            with contextlib.redirect_stderr(io.StringIO()):
+                flags = dashboard.build_images(t, {"id": "x"})[0][0]["flags"]
+        self.assertEqual(["damaged" in f["text"] for f in flags], [True])
+
+    def test_one_corner_filled_in_is_no_invented_person(self):
+        marks = {"composite": True, "c2pa": True, "generators": ["Adobe Firefly"]}
+        self.assertEqual(dashboard.ai_signals(marks, None, [], "", None)[1], "warn")
+        self.assertEqual(dashboard.ai_signals({**marks, "composite": False}, None, [], "", None)[1], "bad")
 
 
 class HonestPeople(unittest.TestCase):
