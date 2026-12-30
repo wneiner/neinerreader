@@ -1428,6 +1428,20 @@ def build_timeline(case, enrich, chat, images):
     return sorted(valid, key=lambda x: x["date"]), signals
 
 
+NOT_A_FIRM = re.compile(r"(?:self[- ]?employ\w*|free ?lanc\w*|retired|unemployed|none|n/?a|private|business|my own \w+|own (?:business|company)|student|government|(?:the )?(?:us|u\.s\.|united states|british|uk|un|united nations|nato)?[ -]*"
+                        r"(?:army|navy|marines?|marine corps|air ?force|military|special forces|peacekeep\w*|un|united nations|nato|unicef|red cross|doctors without borders)|"
+                        r"shell|exxon\w*(?: mobil)?|chevron|bp|total(?:energies)?|equinor|aramco|saudi aramco|halliburton|schlumberger|transocean|maersk|msc|walmart|amazon|google|microsoft|apple|meta|facebook|tesla|uber|mcdonald'?s|starbucks|target|costco|ups|fedex|dhl|usps|nhs|boeing|ibm)\W*")
+EVERYBODYS = {"0x" + "0" * 40, "0x000000000000000000000000000000000000dead", "0x" + "e" * 40} | {a for group in money.REAL.values() for a in group}   # nobody's wallet, and the coins themselves
+
+
+TOLL_FREE = r"\+1(?:8(?:00|33|44|55|66|77|88))"
+
+
+def plain_number(x):
+    """Whether an account number is so short or simple that two people can come up with it: 123456, 20240101, 00000000."""
+    return len(x) < 8 or len(set(x)) <= 2 or x in "01234567890123456789" or x in "98765432109876543210" or bool(re.fullmatch(r"(?:19|20)\d\d(?:0\d|1[0-2])[0-3]\d", x))
+
+
 def build_index(case, images, phone, accounts, enrich=None, chat=None, identity=None):
     e = enrich or {}
     h = e.get("headers") or {}
@@ -1454,7 +1468,8 @@ def build_index(case, images, phone, accounts, enrich=None, chat=None, identity=
         "images": [{k: im.get(k) for k in ("file", "src", "thumb", "sha256", "dhash", "dhash_mirror", "origin")}
                    for im in images if im.get("sha256")],
         "account_urls": [r["url"].rstrip("/").lower() for r in accounts["rows"]],
-        "wallets": [w["address"] for w in e.get("wallets", [])] or [w.strip() for w in case.get("wallets", [])],
+        "wallets": [a for a in [w["address"] for w in e.get("wallets", [])] or [w.strip() for w in case.get("wallets", [])] if a.lower() not in EVERYBODYS],
+        "shared_wallets": sorted(w["address"].lower() for w in e.get("wallets", []) if re.match(r"0x|T", w["address"]) and any("This address belongs to" in str(s.get("text")) for s in w.get("signals") or [])),   # a Bitcoin address at an exchange is one customer's own
         "next": sorted({a for w in e.get("wallets", []) for a in w.get("next") or []}),
         "twins": sorted({t for l in e.get("links", []) for t in l.get("twins") or []}),
         "sources": sorted({i for im in images for i in im.get("ids") or []} | {i for d in e.get("documents", []) for i in d.get("ids") or []}),
@@ -1478,7 +1493,7 @@ def build_index(case, images, phone, accounts, enrich=None, chat=None, identity=
         "linked": (identity or {}).get("mentions", []),
         "seen": sorted({x["value"].lower() for x in ((chat or {}).get("found") or {}).get("emails", [])} | {n for n, _ in chat_phones(chat)}
                        | {x["value"] for x in (identity or {}).get("leads", []) if x["kind"] in ("email", "phone") and not all(str(f).startswith("in the document") for f in x.get("from") or [""])}),
-        "papers": sorted({v for d in e.get("documents", []) for k in ("emails", "phones") for v in d.get(k) or [] if not re.match(r"\+1(?:8(?:00|33|44|55|66|77|88))|no-?reply@|donotreply@", v)}),
+        "papers": sorted({v for d in e.get("documents", []) for k in ("emails", "phones") for v in d.get(k) or [] if not re.match(TOLL_FREE + r"|no-?reply@|donotreply@", v)}),
         "registered": sorted({f"{l['registered']} {f['value']}|{l['domain']}" for l in e.get("links", []) if l.get("registered") for f in l.get("facts", []) if f["label"] == "Registrar"}),
         "hits": len(accounts["rows"]),
         "voip": bool(phone and phone.get("voip")),
@@ -1514,7 +1529,9 @@ def compare_index(a, b):
                     seen_b.add(ib["file"])
     seen_a, seen_b = set(a.get("seen", [])), set(b.get("seen", []))
     for x in sorted((seen_a & (seen_b | {b["phone"], b["email"]})) | (seen_b & {a["phone"], a["email"]})):
-        if x:
+        if x and re.match(TOLL_FREE, x) and x not in (a["phone"], b["phone"]):
+            add("phone", "medium", f"{x} came up in both cases. A toll-free number belongs to a company, such as a bank, so look whose it is")
+        elif x:
             add("email" if "@" in x else "phone", "strong", f"{x} came up in both cases, in a chat or on a profile")
     for x, y in ((a, b), (b, a)):
         for v in sorted(set(x.get("papers", [])) & ({y["phone"], y["email"]} - {""}))[:3]:
@@ -1546,15 +1563,17 @@ def compare_index(a, b):
         add("email", "strong", "Same email address")
     theirs = {w.lower() for w in b.get("wallets", [])}
     for w in sorted(w for w in a.get("wallets", []) if w.lower() in theirs):
-        add("wallet", "strong", "Same crypto wallet " + w[:10] + "…" + w[-6:])
+        shared = w.lower() in {*a.get("shared_wallets", []), *b.get("shared_wallets", [])}
+        add("wallet", "medium" if shared else "strong", "Same crypto wallet " + w[:10] + "…" + w[-6:] + (". It belongs to an exchange, and many customers can use one like that" if shared else ""))
     for i in sorted(set(a.get("ibans", [])) & set(b.get("ibans", []))):
         add("bank", "strong", "Same bank account " + i[:4] + "…" + i[-4:])
     for x in sorted(set(a.get("mail_sites", [])) & (set(b.get("mail_sites", [])) | set(b.get("domains", [])))) + sorted(set(b.get("mail_sites", [])) & set(a.get("domains", []))):
         add("email", "medium", f"Both have to do with {x}, a small site: an email address in one case, and an address or a link in the other")
     for x in sorted(set(a.get("accounts", [])) & set(b.get("accounts", []))):
-        add("bank", "strong", f"Same account number, ending in {x[-4:]}")
+        add("bank", *(("medium", f"Same number in both, {x}. It is so simple that it can be chance") if plain_number(x) else ("strong", f"Same account number, ending in {x[-4:]}")))
     for x in sorted(set(a.get("payees", [])) & set(b.get("payees", []))):
-        add("bank", "strong", f"Both wanted money on an account in the name of {x.title()}")
+        many = clues.how_common(x.split()[0], x.split()[-1]) or 0
+        add("bank", "medium" if many >= 500 else "strong", f"Both wanted money on an account in the name of {x.title()}" + (f". About {many:,} Americans have that name" if many >= 500 else ""))
     for x in sorted(set(a.get("tags", [])) & set(b.get("tags", []))):
         add("bank", "strong", f"Both gave the Cash App name {x}")
     for x in sorted(set(a.get("cards", [])) & set(b.get("cards", []))):
@@ -1581,14 +1600,14 @@ def compare_index(a, b):
         add("script", "strong", f"The same sentence appears word for word in both chats: \"{s[:90]}…\"")
     both_users = set(a["usernames"]) & set(b["usernames"])
     for u in sorted(both_users):
-        add("username", "medium", "Same username @" + u)
+        add("username", "medium", "Same username @" + u + ("" if rare_handle([{"handle": u}]) else ". It is an ordinary one, so they can be two people"))
     for u in sorted((set(a["usernames"]) & set(b.get("alt_handles", []))) | (set(b["usernames"]) & set(a.get("alt_handles", [])))):
         add("username", "medium", f"@{u} is the username in one case and a close variant or linked account in the other")
     shared_names = [n for n in a.get("found_names", []) if len(n.split()) >= 2   # half the world is called Mike
                     if any(len(x.split()) >= 2 and names_match(n, x) is True and names_match(x, n) is True for x in b.get("found_names", []))]
     if shared_names:
         add("name", "medium", f"The name \"{max(shared_names, key=len)}\" turned up in the checks for both cases")
-    if a.get("employer") and len(a["employer"]) > 4 and a["employer"] == b.get("employer"):
+    if a.get("employer") and len(a["employer"]) > 4 and a["employer"] == b.get("employer") and not NOT_A_FIRM.fullmatch(a["employer"]):
         add("name", "medium", f"Both claim to work for \"{a['employer']}\"")
     if a["profile_url"] and a["profile_url"] == b["profile_url"]:
         add("profile", "strong", "Same profile URL")

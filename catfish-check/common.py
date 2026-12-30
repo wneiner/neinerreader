@@ -242,9 +242,9 @@ def _sound(s):
 
 @functools.lru_cache(maxsize=20000)
 def _plain_spelling(word):
-    """What stays the same when a name is written down by ear: Smith and Smyth, Erik and Eric, MacDonald and McDonald, Müller and Mueller."""
+    """What stays the same when a name is written down by ear: Smith and Smyth, Erik and Eric, MacDonald and McDonald, Müller and Mueller, Åse and Aase."""
     w = re.sub(r"^mac(?=[bcdfghjklmnpqrstvwz])", "mc", word)
-    for a, b in ((r"(?<=[aou])e(?=[b-df-hj-np-tv-xz])", ""), (r"ah$", "a"), ("ph", "f"), ("ck", "k"), (r"c(?=[aoulrt]|$)", "k"), (r"th", "t"), ("z", "s"), ("y", "i"), (r"(?<=[a-z]{3})(?:ie|ey|ei|ii)$", "i"), (r"([b-df-hj-np-tv-z])\1+", r"\1"),
+    for a, b in (("aa", "a"), (r"(?<=[aou])e(?=[b-df-hj-np-tv-xz])", ""), (r"ah$", "a"), ("ph", "f"), ("ck", "k"), (r"c(?=[aoulrt]|$)", "k"), (r"th", "t"), ("z", "s"), ("y", "i"), (r"(?<=[a-z]{3})(?:ie|ey|ei|ii)$", "i"), (r"([b-df-hj-np-tv-z])\1+", r"\1"),
                  (r"(?<=[a-z]{3})(ov|ev)a$", r"\1"), (r"(?<=[a-z]{2})(sk)(?:a|i|ii|ai|aia)$", r"\1"), (r"poulou$", "poulos")):   # a woman's form of a Slavic or Greek surname
         w = re.sub(a, b, w)
     return w
@@ -397,10 +397,28 @@ def _city_abroad(loc):
     return m.group(2).upper() if m and PLACE_ALIASES.get(fold(m.group(1)).strip()) == m.group(2).upper() else ""
 
 
+_NOW = re.compile(r"\b(?:liv(?:e|es|ing)|based|resid(?:e|es|ing)|stay(?:s|ing)?|(?:moved|relocated)(?= to))\s+(?:now\s+|currently\s+)?(?:in|at|near|to)\s+(.+)$", re.I)
+_BEFORE = re.compile(r"(?:[,;/(-]\s*(?:but\s+)?|\s(?:but\s+)?(?=originally|born))(?:(?:i am|i'm|im)\s+)?(?:originally(?:\s+from)?|from|born(?: and raised)?(?: in)?|native of|grew up in)\s.*$", re.I)
+_AT_SEA = re.compile(r"\b(?:the\s+)?gulf of [a-z]+\b|\b(?!(?:at|by|the|to|on|in|over|deep)\b)[a-z]+ (?:sea|ocean)\b", re.I)
+
+
+@functools.lru_cache(maxsize=20000)
+def where_now(text):
+    """What a free-text place says about where they live now: "living in Spain, from Colombia" is Spain, and the Gulf of Mexico isn't Mexico."""
+    text = str(text or "")
+    now = _NOW.search(text)
+    text = now.group(1) if now else text
+    text = re.sub(r"^\W*(?:originally\s+)?(?:from|born in)\s+", "", text, flags=re.I) if not _BEFORE.search(text) else text
+    kept = _BEFORE.sub("", text)
+    return _AT_SEA.sub(" ", kept if kept.strip(" ,;(-") else text)
+
+
 def us_state(location):
     """Two-letter state code, "US" if it is in the US but the state isn't clear, or '' if it isn't clearly in the US."""
-    loc = location or ""
+    loc = where_now(location)
     low = fold(loc)
+    if re.fullmatch(r"\W*ontario,?\s+ca\W*", low):
+        return ""   # a city in California, or the province in Canada
     if re.search(r"\b(toronto|vancouver|montreal|calgary|ottawa|edmonton|winnipeg|quebec)\b.*\bca\.?\s*$", low):
         return ""   # "Toronto, CA" is Canada, not California
     if _city_abroad(loc) or re.search(r"\bbaja california\b|\bnew mexico,? mexico\b", low):
@@ -421,14 +439,25 @@ def us_state(location):
     return "US" if low.strip(" .,") == "washington" or (code == "KS" and re.search(r"kansas city\W*$", low)) else code
 
 
+# Places that are part of a country but far from its clock: "Guadeloupe, France".
+FAR_AWAY = (("guadeloupe", "America/Guadeloupe"), ("martinique", "America/Martinique"), ("french guiana|guyane|cayenne", "America/Cayenne"), ("(?:la )?reunion", "Indian/Reunion"), ("mayotte", "Indian/Mayotte"),
+            ("new caledonia|nouvelle[- ]caledonie|noumea", "Pacific/Noumea"), ("french polynesia|tahiti|papeete|bora bora", "Pacific/Tahiti"), ("curacao|aruba|bonaire|sint maarten|saint martin|st\\.? maarten", "America/Curacao"),
+            ("greenland|nuuk", "America/Nuuk"), ("faroe\\w*(?: islands)?", "Atlantic/Faroe"), ("guam|saipan", "Pacific/Guam"), ("american samoa|pago pago", "Pacific/Pago_Pago"), ("(?:us |u\\.s\\. )?virgin islands", "America/St_Thomas"),
+            ("bermuda", "Atlantic/Bermuda"), ("cayman islands", "America/Cayman"), ("falkland islands", "Atlantic/Stanley"), ("puerto rico", "America/Puerto_Rico"))
+
+
 def home_zone(location):
     """The time zone name of a place someone says they live, or '' when it can't be told from the text."""
-    state = us_state(location)
+    state, far = us_state(location), fold(where_now(location))
+    if state in ("", "US"):   # there is a Bonaire in Georgia
+        zone = next((zone for rx, zone in FAR_AWAY if re.search(rf"(?<![a-z])(?:{rx})(?![a-z])", far)), "")
+        if zone:
+            return zone
     if state:
         return STATE_ZONES.get(state, "")
     code = country_of(location)
     if code in ("CA", "AU", "RU", "BR", "MX", "ID", "ES", "PT"):   # more than one time zone
-        return next((zone for land, rx, zone in CITY_ZONES if land == code and re.search(rf"\b(?:{rx})\b", fold(location))), COUNTRY_ZONES.get(code, ""))
+        return next((zone for land, rx, zone in CITY_ZONES if land == code and re.search(rf"\b(?:{rx})\b", far)), COUNTRY_ZONES.get(code, ""))
     return COUNTRY_ZONES.get(code) or _zone_table().get(code, "")
 
 
@@ -451,10 +480,14 @@ def _zone_table():
 
 def country_of(text):
     """ISO country code for a free-text place, or '' when it can't be told."""
+    text = where_now(text)
     low = fold(text).strip()
-    if not low:
+    if not low or re.fullmatch(r"\W*ontario,?\s+ca\W*", low):   # a city in California, or the province in Canada
         return ""
-    if re.search(r"\b(ontario|quebec|british columbia|alberta|manitoba|saskatchewan|nova scotia|new brunswick)\b", low) \
+    parts = [p for p in re.split(r"\s*(?:/|&|\band\b|\bor\b)\s*", low) if p]
+    if len(parts) > 1 and len({c for c in map(country_of, parts) if c}) > 1:   # "London / Lagos": either
+        return ""
+    if re.search(r"\b(ontario|quebec|british columbia|alberta|manitoba|saskatchewan|nova scotia|new brunswick)\b", low) and us_state(text) in ("", "US", *(["CA"] if not re.search(r"california|\d{5}", low) else [])) \
             or (re.search(r"\bca\.?\s*$", low) and re.search(r"\b(toronto|vancouver|montreal|calgary|ottawa|edmonton|winnipeg)\b", low)):
         return "CA"
     if _city_abroad(text):
