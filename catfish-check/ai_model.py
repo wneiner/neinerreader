@@ -45,6 +45,7 @@ def main():
     model_id = os.environ.get("CATFISH_AI_MODEL", DEFAULT_MODEL)
 
     from PIL import Image
+    Image.MAX_IMAGE_PIXELS = 40_000_000   # twice that is refused. A small file can hold a picture that fills all memory
     from transformers import pipeline
 
     clf = pipeline("image-classification", model=model_id, device=-1)

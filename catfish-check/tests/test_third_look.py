@@ -12,7 +12,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 
-import aliases  # noqa: E402
 import chat  # noqa: E402
 import clues  # noqa: E402
 import correlate  # noqa: E402

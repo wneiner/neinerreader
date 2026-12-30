@@ -181,11 +181,12 @@ BRANDS = {   # the name people know, and the addresses that belong to it
     "wellsfargo": "wellsfargo.com", "bankofamerica": "bankofamerica.com bofa.com", "citibank": "citibank.com citi.com", "capitalone": "capitalone.com capitalonebank.com", "santander": "santander.com santanderbank.com santander.co.uk", "barclays": "barclays.co.uk barclays.com", "hsbc": "hsbc.com hsbc.co.uk",
     "facebook": "facebook.com fb.com", "instagram": "instagram.com", "whatsapp": "whatsapp.com whatsapp.net wa.me", "telegram": "telegram.org telegram.me t.me telegra.ph telegram.dog graph.org", "tiktok": "tiktok.com", "snapchat": "snapchat.com", "tinder": "tinder.com gotinder.com",
     "bumble": "bumble.com", "netflix": "netflix.com", "amazon": "amazon.com payments-amazon.com", "walmart": "walmart.com", "microsoft": "microsoft.com microsoftonline.com microsoftonline.us microsoft365.com microsoftapp.net s-microsoft.com", "google": "google.com", "icloud": "icloud.com", "steam": "steampowered.com steamcommunity.com",
-    "fedex": "fedex.com", "dhl": "dhl.com dhl.de", "usps": "usps.com usps.gov", "airbnb": "airbnb.com airbnbpayments.com", "tdameritrade": "tdameritrade.com", "schwab": "schwab.com", "fidelity": "fidelity.com", "tradingview": "tradingview.com", "metatrader": "metatrader5.com metatrader4.com"}
+    "fedex": "fedex.com", "dhl": "dhl.com dhl.de", "usps": "usps.com usps.gov", "airbnb": "airbnb.com airbnbpayments.com", "tdameritrade": "tdameritrade.com", "schwab": "schwab.com", "fidelity": "fidelity.com", "tradingview": "tradingview.com", "metatrader": "metatrader5.com metatrader4.com",
+    "apple": "apple.com", "chase": "chase.com", "ups": "ups.com", "wise": "wise.com", "royalmail": "royalmail.com", "dpd": "dpd.com dpd.co.uk dpd.de"}
 OWNED = {d: b for b, ds in BRANDS.items() for d in ds.split()}
 BAIT = (r"(?:log-?in|sign-?in|secur\w*|support|wallets?|pay(?:ments?)?|help(?:desk)?|online|verif\w*|apps?|trad(?:e|es|er|ing)|pro|exchange|crypto|coins?|vip|official|accounts?|service|giftcards?|gift|refund|claim|bonus|reward|earn|invest\w*|global|web|"
-        r"update|alert|unlock|center|centre|customer|care|connect|dapp|defi|swap|market|fx|btc|usdt|eth|h5|m|us|uk|asia|id|kyc|tracking|parcel|package|delivery|express|billing|card|bank|cash)")
-WORDS = {"ledger", "steam", "blockchain", "fidelity", "bumble", "tinder", "kraken", "telegram"}   # also ordinary words, so coinledger.io and investorsteam.com say nothing
+        r"update|alert|unlock|center|centre|customer|care|connect|dapp|defi|swap|market|fx|btc|usdt|eth|h5|m|us|uk|asia|id|kyc|tracking|parcel|package|delivery|express|billing|card|bank|cash|re-?delivery|find|jobs|careers|track|id-?verify)")
+WORDS = {"ledger", "steam", "blockchain", "fidelity", "bumble", "tinder", "kraken", "telegram", "apple", "chase", "ups", "wise"}   # also ordinary words, so coinledger.io and investorsteam.com say nothing
 CLOSE_BAIT = r"(?:log-?in|sign-?in|secur\w*|support|wallets?|verif\w*|official|gift\w*|claim|bonus|reward|recovery|live|start)"
 INNOCENT = {"citicbank", "finance", "telegraf", "telegraph", "revolt", "barclay", "stearn", "robinwood", "coinbox", "uniswamp"}   # names of their own that happen to be one letter away
 LOOKS_LIKE = str.maketrans("0135", "oles")
@@ -210,8 +211,16 @@ def one_off(a, b):
 
 def imitates(host, domain):
     """The finding for an address made to look like a brand's, or None. Compared on this computer."""
-    if domain in OWNED or domain in CARRIERS or re.search(r"(?:^|\.)(?:gov|edu|mil|int)(?:\.[a-z]{2})?$", domain) or domain.split(".")[0] in BRANDS and domain.split(".", 1)[-1] not in CHEAP_ENDINGS and re.fullmatch(r"[a-z]{2}|(?:com?|net|org)\.[a-z]{2}", domain.split(".", 1)[-1]):   # like amazon.de and google.com.br
+    if domain in OWNED or domain in CARRIERS or re.search(r"(?:^|\.)(?:gov|edu|mil|int)(?:\.[a-z]{2})?$", domain):
         return None
+    if domain.split(".")[0] in BRANDS and domain.split(".", 1)[-1] not in CHEAP_ENDINGS and re.fullmatch(r"[a-z]{2}|(?:com?|net|org)\.[a-z]{2}", domain.split(".", 1)[-1]):
+        brand, ending = domain.split(".", 1)
+        real = BRANDS[brand].split()[0]
+        if brand in WORDS or len(brand) < 5:
+            return None
+        if ending in ("cm", "om", "co", "com.co", "sx"):   # one slip of the finger from .com
+            return E.sig("warn", f"It has the name {shown(brand)} but ends in .{ending}. The real site is {real}, and this ending is often used to catch people who read too fast", "copies")
+        return None   # like amazon.de
     for real in OWNED:
         if re.search(rf"(?:^|\.){re.escape(real)}[.-]", host):
             return E.sig("bad", f"The address starts like {real}, but the real owner is the last part, {domain}. That is a trick to look like {real}", "copies")

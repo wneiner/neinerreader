@@ -172,7 +172,7 @@ def x_twitter(u):
 
 def steam(u):
     text = got(f"https://steamcommunity.com/id/{urllib.parse.quote(u)}?xml=1", as_json=False)
-    if text and "<steamID64>" not in text and "could not be found" not in text:   # it also says "please try again later" at times
+    if text is not None and "<steamID64>" not in text and "could not be found" not in text:   # it also says "please try again later" at times
         raise RuntimeError("the service isn't answering properly right now")
     if "<steamID64>" not in (text or ""):
         return None
@@ -218,7 +218,13 @@ def docker_hub(u):
 
 
 def hacker_news(u):
-    d = got(f"https://hacker-news.firebaseio.com/v0/user/{urllib.parse.quote(u)}.json", also=(200,), empty_ok=True)
+    text = got(f"https://hacker-news.firebaseio.com/v0/user/{urllib.parse.quote(u)}.json", as_json=False)
+    try:
+        d = json.loads(text or "null") if (text or "").strip() else {"id": 0}
+    except ValueError:
+        d = {"id": 0}
+    if d is not None and not (isinstance(d, dict) and d.get("id")):
+        raise RuntimeError("the service sent something else than an answer")
     return d and dict(url="https://news.ycombinator.com/user?id=" + u, created=day(d.get("created")), bio=plain(d.get("about")), facts=[("Karma", d.get("karma"))])
 
 
@@ -530,6 +536,8 @@ def profile_jobs(case, case_dir, handles, profiles):
     def one(name, fn, u):
         found = fn(u)
         if found:
+            if not any(v and k != "url" and (k != "facts" or any(x[1] for x in v if len(x) > 1)) for k, v in found.items()):   # an address and nothing else: the answer wasn't about anybody
+                raise RuntimeError("the answer had nothing about this account in it")
             profiles.append(profile(case_dir, case, u, re.sub(r" name$", "", name), found))
     import profiles as more   # it uses the helpers above
     jobs, alphabet = [], {**ALPHABET, **more.ALPHABET}
@@ -565,6 +573,8 @@ def leaks(addr, out):
     can say things about a person that are none of our business."""
     d = got("https://leakcheck.io/api/public?check=" + urllib.parse.quote(addr))
     dates = sorted(s["date"] for s in (d or {}).get("sources") or [] if re.fullmatch(r"\d{4}-\d{2}", str(s.get("date") or "")))
+    if not (d or {}).get("success") and "not found" not in str((d or {}).get("error", "")).lower():
+        raise RuntimeError("the service didn't give an answer")
     n = int((d or {}).get("found") or 0) if (d or {}).get("success") else 0
     if not n:
         out["signals"].append(E.sig("info", "Not in any known data leak. Common for new or little-used addresses, and for careful people"))
@@ -835,6 +845,17 @@ STATE_NAMES = {code: name.title() for name, code in US_STATE_NAMES.items()}
 WHATSMYNAME = "WebBreacher/WhatsMyName/main/wmn-data.json"   # used by whatsmyname.py, and for one address in profiles.py
 
 
+def plain_list(name, text):
+    """Raise when a download that needs no rewriting isn't the list it should be."""
+    if name.endswith(".json"):
+        fine = bool(json.loads(text))
+    else:
+        rows = [r.strip() for r in text.splitlines() if r.strip() and not r.startswith("#")]
+        fine = bool(rows) and not text.lstrip().startswith(("<", "{")) and all(re.match(r"[\w+.:-]", r) for r in rows[:50])
+    if not fine:
+        raise RuntimeError("the list has a new layout, so it wasn't used")
+
+
 def kept(name, path, tidy=None):
     """The path of a list kept on this computer, fetched again once a week. An old copy is better than none."""
     folder = os.path.join(E.CACHE, "lists")
@@ -843,8 +864,14 @@ def kept(name, path, tidy=None):
     if not fresh:
         try:
             body = E.fetch_list(path if path.startswith("https://") else RAW + path)
+            text = tidy(body) if tidy else body.decode("utf-8", "replace")
+            if not tidy:
+                plain_list(name, text)
+            size = os.path.getsize(file) if os.path.isfile(file) else 0
+            if len(text.encode()) < size / 2 and datetime.now().timestamp() - os.path.getmtime(file) < 90 * 86400:   # lists grow. Half of one is a download that broke off
+                raise RuntimeError("the list came in much shorter than last time, so the earlier copy was kept")
             os.makedirs(folder, mode=0o700, exist_ok=True)
-            E.write_atomic(file, tidy(body) if tidy else body.decode("utf-8", "replace"))
+            E.write_atomic(file, text)
         except Exception:
             if not os.path.isfile(file):
                 raise
@@ -1300,7 +1327,7 @@ def story_jobs(case, kinds, first, last, item):
 
     def scholars():
         status, d, _ = E.look("https://api.openalex.org/authors?per-page=25&search=" + urllib.parse.quote(f"{first} {last}"), timeout=20)
-        if status != 200 or not isinstance(d, dict):
+        if status != 200 or not isinstance(d, dict) or "results" not in d:
             raise RuntimeError(f"HTTP {status}")
         rows = [r for r in d.get("results") or [] if isinstance(r, dict) and same(r.get("display_name"))]
         rows.sort(key=lambda r: -(r.get("works_count") or 0))

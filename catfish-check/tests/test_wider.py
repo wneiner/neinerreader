@@ -165,7 +165,7 @@ class Coins(unittest.TestCase):
         self.assertEqual(self.look(address=addr, **{site: page("<html>one moment</html>")})[1]["Bitcoin Who's Who 1A1zP1eP"], "error")
 
     def test_other_chains(self):
-        stellar, cardano, doge = "G" + "A" * 55, "addr1" + "v" * 53, "DH5yaieqoZN36fDVciNyRueRGvGLR3mr7L"
+        stellar, cardano, doge = "GAWXCFSCW4TLARABMJ6KT65MGL24QUYPWGIDZRG3AISYOF4SDJEID4FK", "addr1vpu5vlrf4xkxv2qpwngf6cjhtw542ayty80v8dyr49rf5eg0yu80w", "DH5yaieqoZN36fDVciNyRueRGvGLR3mr7L"
         w, _ = self.look(address=stellar, **{"https://horizon.stellar.org/": page({"balances": [{"asset_type": "credit", "asset_code": "USDC", "asset_issuer": "GFAKE", "balance": "999999"}, {"asset_type": "native", "balance": "12.5"}]})})
         self.assertEqual((w["chain"], [f["value"] for f in w["facts"]]), ("Stellar", ["12.50 XLM"]))   # anyone can make a coin called USDC there
         self.assertIn("no record", text_of(self.look(address=stellar)[0]))

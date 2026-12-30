@@ -31,7 +31,8 @@ SITES = {
     "untappd.com": ("Untappd", r"/user/([^/]+)"), "tradingview.com": ("TradingView", r"/u/([^/]+)"), "farcaster.xyz": ("Farcaster", r"/([^/]+)/?$"), "warpcast.com": ("Farcaster", r"/([^/]+)/?$"),
     "bandlab.com": ("BandLab", r"/([^/]+)/?$"), "fansly.com": ("Fansly", r"/([^/]+)"), "audiomack.com": ("Audiomack", r"/([^/]+)/?$"), "myspace.com": ("Myspace", r"/([^/]+)/?$"), "openstreetmap.org": ("OpenStreetMap", r"/user/([^/]+)"),
     "lemmy.world": ("Lemmy", r"/u/([^/]+)"), "instructables.com": ("Instructables", r"/member/([^/]+)"), "strava.com": ("Strava", r"/athletes/([^/]+)"), "allmylinks.com": ("AllMyLinks", r"/([^/]+)/?$"), "bio.site": ("Bio Site", r"/([^/]+)/?$")}
-NOT_A_NAME = {"share", "sharer", "intent", "home", "p", "reel", "reels", "explore", "watch", "channel", "hashtag", "search", "pages", "groups", "profile.php", "login", "company", "status", "stories", "music", "playlist", "about", "legal", "help", "people", "public", "photo", "photo.php", "story.php", "permalink.php", "events", "marketplace", "media", "embed", "gaming", "policies", "settings"}
+NOT_A_NAME = {"share", "sharer", "intent", "home", "p", "reel", "reels", "explore", "watch", "channel", "hashtag", "search", "pages", "groups", "profile.php", "login", "company", "status", "stories", "music", "playlist", "about", "legal", "help", "people", "public", "photo", "photo.php", "story.php", "permalink.php", "events", "marketplace", "media", "embed", "gaming", "policies", "settings",
+              "joinchat", "addstickers", "addlist", "addtheme", "proxy", "socks", "pin", "pins", "ideas", "i", "accounts", "plugins", "compose", "dialog", "tr", "l.php", "sharer.php", "messages", "notifications", "directory", "tv", "oauth", "privacy", "terms", "ads", "business", "download"}
 NO_HANDLE = {"same", "none", "no", "never", "me", "below", "link", "in", "see", "dm", "soon", "here", "above", "banned", "deleted", "off", "not", "private", "ask", "inbox", "yes", "add", "born", "raised", "based", "native", "living", "made", "follow", "and", "the", "coming", "free", "live", "only", "videos", "donations", "nurse", "mom", "dad", "realtor", "teacher", "new", "my", "your", "find", "check", "official", "subscribe", "message", "username", "handle", "available", "business", "personal", "family", "friends", "music", "photos", "same as", "same_as"}
 IN_WORDS = re.compile(r"(?<![\w@])(instagram|insta|ig|snapchat|snap|sc|tiktok|tik tok|tt|twitter|telegram|tg|youtube|yt|facebook|fb|threads|twitch|onlyfans|cash ?app|venmo|paypal)(?:\s*:\s*[@$]?|\s*[\-–>|]+\s*[@$]|(?<!\bsc)\s*[\-–>]\s*(?=\w*[\d._]\w)|\s+is\s+@|\s*[@$])(?!https?:|www\.|[\w.+-]+@|(?:[\w-]+\.)+(?:com|net|ee|gg)\b|(?:[\w-]+\.)+(?:me|tv|be)/)([A-Za-z0-9_][\w.]{2,29})", re.I)   # "Greenville, SC | Nurse" names no account
 WORD_SITE = {"ig": "Instagram", "insta": "Instagram", "instagram": "Instagram", "snap": "Snapchat", "sc": "Snapchat", "snapchat": "Snapchat", "tt": "TikTok", "tiktok": "TikTok", "tik tok": "TikTok", "twitter": "X",
@@ -45,6 +46,9 @@ PHONE = re.compile(r"(?<![\w/])\+\d[\d ().-]{8,16}\d(?!\w)")
 NO_BIO = re.compile(r"\b(?:(?:account|user|profile|person|channel) (?:doesn t|does not|hasn t|has not|has no|didn t)|no (?:bio|description)|bio yet|hey there i am using|nothing here|write (?:a|your) bio)\b")   # the site's words, not theirs
 
 
+PROOF = ("have the same crypto wallet", "use the same picture", "seem to show the same person in different pictures")
+
+
 def account(url):
     """("Instagram", "bob") for a link to a profile, ("web", "example.com") for another site, or None."""
     if not isinstance(url, str):
@@ -54,11 +58,22 @@ def account(url):
         host = (u.hostname or "").lower().removeprefix("www.").removeprefix("m.")
     except ValueError:
         return None
+    if host.endswith(".tumblr.com") and host.count(".") == 2:   # bob.tumblr.com
+        return ("Tumblr", host.split(".")[0]) if host.split(".")[0] not in ("assets", "media", "static", "api", "64", "at") else None
+    short = host.split(".", 1)[-1]
+    if host not in SITES and short in SITES and re.fullmatch(r"[a-z]{2}|[a-z]{2}-[a-z]{2}|old|new|np|mobile|web|touch|mbasic|business|es-la", host.split(".")[0]) and short.count("."):   # uk.linkedin.com, old.reddit.com
+        host = short
     path = unquote(u.path) + ("?" + u.query if u.query and "ycombinator" in host else "")
     if host in SITES:
         site, rx = SITES[host]
         m = re.match(rx, path)
         name = m.group(1).strip("@ ") if m else ""
+        if site == "Telegram" and name == "s" and (channel := re.match(r"/s/(\w+)", path)):   # the public view of a channel
+            name = channel.group(1)
+        if site == "Telegram" and name.startswith("+"):   # an invitation
+            return None
+        if name == "profile.php" and (number := re.search(r"(?:^|&)id=(\d{5,})", u.query or "")):
+            name = number.group(1)
         if name == "people" and (number := re.match(r"/people/[^/]+/(\d{5,})", path)):   # facebook.com/people/Mark-Webb/1000123
             name = number.group(1)
         return (site, name.lower()) if name and name.lower() not in NOT_A_NAME else None
@@ -135,7 +150,7 @@ def connect(case, enrich, images, same_picture, same_face=(), written=None):
         while parent[i] != i:
             i = parent[i]
         return i
-    ties = []
+    ties, found = [], []   # found: (one, the other, reasons, whether strangers could not have that in common)
     for i, a in enumerate(nodes):
         for j in range(i + 1, len(nodes)):
             b, why = nodes[j], []
@@ -158,9 +173,15 @@ def connect(case, enrich, images, same_picture, same_face=(), written=None):
                 why.append(("describe themselves in the same words", a["label"], b["label"]))
             if full_name(a["name"]) and full_name(a["name"]) == full_name(b["name"]):
                 why.append((f"use the name {a['name']}", a["label"], b["label"]))
+            sure = there or back or any(isinstance(w, tuple) and w[0] in PROOF for w in why) or len(why) >= 2
             if why:
-                parent[root(j)] = root(i)
-                ties.append((i, why))
+                found.append((i, j, why, bool(sure)))
+    pictured = [bool(n["pic"]) and any(same_picture(n["pic"], s) or frozenset((n["pic"]["file"], s["file"])) in same_face for s in sent) for n in nodes]
+    for i, j, why, sure in sorted(found, key=lambda t: not t[3]):   # the certain ones first
+        if not sure and root(i) != root(j) and any(p and root(k) in (root(i), root(j)) for k, p in enumerate(pictured)):
+            continue   # a site or a name in common is something strangers share too. It doesn't make their photo the other one's
+        parent[root(j)] = root(i)
+        ties.append((i, why))
     groups = {}
     for i in range(len(nodes)):
         groups.setdefault(root(i), []).append(i)

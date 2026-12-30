@@ -48,16 +48,16 @@ const hasTag = (list, tag, level) => (list || []).some((x) => x && (x.signals ||
 // The same wording and thresholds on the case page and the overview.
 function verdict(score, strong, ticked, pending, threat) {
   const v = judged(score, strong, ticked, pending);
-  if (threat && score > 0) v.sub = "Don't pay and don't answer. What helps is under \"What to do now\".";
+  if (threat) v.sub = "Don't pay and don't answer. What helps is under \"What to do now\".";
   return v;
 }
 function judged(score, strong, ticked, pending) {
   if (!ticked) return { key: "none", level: "info", label: "Not reviewed yet",
     sub: pending ? "The checks suggest ticking " + plural(pending, "box", "boxes") + " on the checklist. Tick the ones you agree with." : "Nothing stood out in the automatic checks. That is not proof they are genuine." };
-  if (score <= 0) return pending
+  if (score <= 0 && !strong) return pending
     ? { key: "partial", level: "info", label: "Partly reviewed", sub: plural(pending, "suggestion") + " still to look at." }
     : { key: "low", level: "good", label: "Low concern so far", sub: "Nothing strong so far. Keep verifying before you trust them with anything." };
-  if (score <= 2) return { key: "few", level: "warn", label: "A few things to check", sub: "Ask for a live video call before going further." };
+  if (score > 0 && score <= 2) return { key: "few", level: "warn", label: "A few things to check", sub: "Ask for a live video call before going further." };
   if (score <= 4 || !strong) return { key: "several", level: "bad", label: "Several warning signs", sub: "Pause. Don't share money, codes, photos or personal details until you have verified them." };
   return { key: "many", level: "bad", label: "Many warning signs, including strong ones", sub: "Stop sending anything and verify first. If you decide to stop, you don't owe them an explanation." };
 }
@@ -68,11 +68,12 @@ function extLink(url, label, cls) {
   if (!u) return document.createTextNode(label || url || "");
   return el("a", { class: "ext" + (cls ? " " + cls : ""), href: u, target: "_blank", rel: "noopener noreferrer" }, label || url, el("span", { class: "sr", text: " (opens in a new tab)" }));
 }
-const badge = (level, text, tip) => el("span", { class: "badge " + level, "data-tip": tip, text });
+const badge = (level, text, tip) => el("span", { class: "badge " + level, "data-tip": tip, tabindex: tip ? "0" : null, text });   // a finger and the keyboard have to reach the explanation too
 const signalList = (signals, style) => signals && signals.length
   ? el("div", { class: "flags", style }, signals.map((f) => el("div", { class: "flag " + f.level }, el("span", { text: f.text }, safeUrl(f.url) ? " " : null, safeUrl(f.url) ? extLink(f.url, f.label || "Look") : null)))) : null;
+// A value can come out of their file, so an address in it stays plain text. Only what the program looked up itself gets a link.
 const factList = (facts) => facts && facts.length
-  ? el("dl", { class: "kv" }, facts.flatMap((f) => [el("dt", { text: f.label }), el("dd", null, safeUrl(f.value) ? extLink(f.value) : f.value)])) : null;
+  ? el("dl", { class: "kv" }, facts.flatMap((f) => [el("dt", { text: f.label }), el("dd", null, safeUrl(f.url) ? extLink(f.url, f.value) : f.value)])) : null;
 const pills = (links) => links && links.length ? el("div", { class: "pill-links" }, links.filter((l) => safeUrl(l.url)).map((l) => extLink(l.url, l.label))) : null;
 // Opened through the local page ("app"), things are added with its form. Opened as a file, with a command to copy.
 const IN_APP = /^http/.test(location.protocol) && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && location.pathname.startsWith("/cases/");

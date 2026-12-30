@@ -21,7 +21,7 @@ from datetime import datetime, timedelta, timezone
 
 import scamlist
 import tongues
-from common import COUNTRY, MORE_COUNTRIES, PLACE_ALIASES, country_name, country_of, fold, looks_like_name, names_match, plural, the_country
+from common import land_with_clock, COUNTRY, MORE_COUNTRIES, PLACE_ALIASES, country_name, country_of, fold, looks_like_name, names_match, plural, the_country
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -372,7 +372,7 @@ def clock_statements(theirs, their_tz, my_tz):
     return seen
 
 
-def clock_here(theirs, their_tz, my_tz):
+def clock_here(theirs, their_tz, my_tz, country=""):
     """What "it's 10 pm here" says about their time zone. A direct statement, so two that agree are enough."""
     seen = clock_statements(theirs, their_tz, my_tz)
     if not seen:
@@ -386,14 +386,16 @@ def clock_here(theirs, their_tz, my_tz):
         return [{"level": "info", "text": f"They wrote \"{text}\" ({day}), which fits the time where they say they live"}]
     if len(apart) * 2 <= len(seen) and len(seen) > 2:
         return [{"level": "info", "text": f"{len(seen) - len(apart)} of the {len(seen)} times they said what time it was, it fits where they say they live. On {day} they wrote \"{text}\", which fits a place around {zone}. A trip explains that"}]
+    if (land := land_with_clock(off, [c for c in lands(theirs) if c != country], there)):
+        return [{"level": "info", "text": f"They wrote \"{text}\" ({day}), when it was {there:%H:%M} where they say they live. That fits {the_country(land)}, which they wrote about too"}]
     return [{"level": "bad" if len(apart) >= 2 else "warn", "tag": "hours", "n": place, "short": f"Writes \"{text}\" when it's {there:%H:%M} where they say they live", "text": f"They wrote \"{text}\" ({day}), when it was {there:%H:%M} where they say they live. That fits a place around {zone}" + (f". It happened {len(apart)} times" if len(apart) > 1 else ". A trip, a joke or a typing mistake explains one of these")}]
 
 
 # ---- money of another country
 
-MONEY_OF = (("NG", r"₦\s?\d|\b\d[\d,.]*\s?(?:k )?naira\b", "naira"), ("GH", r"gh[₵c]\s?\d|\b\d[\d,.]*\s?cedis?\b", "cedi"), ("MY", r"(?<!in )(?<!at )(?<!to )(?:\brm\d{2}|(?-i:\bRM \d{2}))|\b\d[\d,.]*\s?ringgit\b", "ringgit"), ("PH", r"₱\s?\d|\bphp\s?\d", "Philippine pesos"), ("ZA", r"\b\d[\d,.]*\s?rands?\b(?! (?:paul|report|corp\w*|study|studies))", "rand"),
-            ("IN", r"₹\s?\d|\b\d[\d,.]*\s?rupees\b", "rupees"), ("KE", r"\bksh\.?\s?\d", "Kenyan shillings"), ("CI", r"\bf?cfa\s?\d|\b\d[\d,.]*\s?f?cfa\b", "CFA francs"), ("CN", r"\b\d[\d,.]*\s?(?:rmb|yuan)\b", "yuan"), ("TR", r"₺\s?\d|\b\d[\d,.]*\s?(?:turkish )?lira\b", "lira"),
-            ("TH", r"฿\s?\d|\b\d[\d,.]*\s?baht\b", "baht"), ("AE", r"\baed\s?\d|\b\d[\d,.]*\s?dirhams?\b", "dirhams"), ("GB", r"£\s?\d|\b\d[\d,.]*\s?quid\b", "pounds"), ("EU", r"€\s?\d|\b\d[\d,.]*\s?euros?\b", "euros"))
+MONEY_OF = (("NG", r"₦\s?\d|(?<![\d,.])\d[\d,.]{0,20}\s?(?:k )?naira\b", "naira"), ("GH", r"gh[₵c]\s?\d|(?<![\d,.])\d[\d,.]{0,20}\s?cedis?\b", "cedi"), ("MY", r"(?<!in )(?<!at )(?<!to )(?:\brm\d{2}|(?-i:\bRM \d{2}))|(?<![\d,.])\d[\d,.]{0,20}\s?ringgit\b", "ringgit"), ("PH", r"₱\s?\d|\bphp\s?\d", "Philippine pesos"), ("ZA", r"(?<![\d,.])\d[\d,.]{0,20}\s?rands?\b(?! (?:paul|report|corp\w*|study|studies))", "rand"),
+            ("IN", r"₹\s?\d|(?<![\d,.])\d[\d,.]{0,20}\s?rupees\b", "rupees"), ("KE", r"\bksh\.?\s?\d", "Kenyan shillings"), ("CI", r"\bf?cfa\s?\d|(?<![\d,.])\d[\d,.]{0,20}\s?f?cfa\b", "CFA francs"), ("CN", r"(?<![\d,.])\d[\d,.]{0,20}\s?(?:rmb|yuan)\b", "yuan"), ("TR", r"₺\s?\d|(?<![\d,.])\d[\d,.]{0,20}\s?(?:turkish )?lira\b", "lira"),
+            ("TH", r"฿\s?\d|(?<![\d,.])\d[\d,.]{0,20}\s?baht\b", "baht"), ("AE", r"\baed\s?\d|(?<![\d,.])\d[\d,.]{0,20}\s?dirhams?\b", "dirhams"), ("GB", r"£\s?\d|(?<![\d,.])\d[\d,.]{0,20}\s?quid\b", "pounds"), ("EU", r"€\s?\d|(?<![\d,.])\d[\d,.]{0,20}\s?euros?\b", "euros"))
 
 
 # Ways to pay that belong to certain countries: (countries, others where it exists or the word means something else, pattern, name).
@@ -613,7 +615,7 @@ def other_money(theirs, country):
     for code, rx, name in MONEY_OF:
         if code == country:
             continue
-        hits = [(i, m, h) for i, m in theirs if (h := re.search(rx, m["text"], re.I))]
+        hits = [(i, m, h) for i, m in theirs if (h := re.search(rx, m["text"][:4000], re.I))]
         if len(hits) >= 2:
             i, m, h = hits[0]
             return [{"level": "info", "text": f"{len(hits)} of their messages have amounts in {name} (\"{quote(m['text'], h, 25)}\", {when(m, i)}), though they say they live in {the_country(country)}. Travel, family or work abroad explain that. If they never mentioned any, ask", **({"land": code, "via": name} if code not in ("EU", "GB", "IN", "AE", "CI") else {})}]
@@ -664,9 +666,12 @@ BIG_NAMES = re.compile(r"\b((?i:United Nations|Federal Bureau of Investigation|I
 def sender_of(text):
     """The large organisation a document says it is from: one of its first lines starts with the name. A résumé that mentions the World Bank isn't from the World Bank."""
     lines = [x for x in str(text or "")[:5000].splitlines() if x.strip()][:4]
+    lines = lines[:next((k for k, x in enumerate(lines) if re.match(r"\W*(?:(?:invoice|bill(?:ed)?|sold|ship(?:ped)?|deliver(?:ed)?|quot(?:e|ation)|attn|attention|customer|client|to|dear)\b[\w ]{0,12}(?:to|for)?\s*:|(?:invoice|bill(?:ed)?|sold) (?:to|for)\b|(?:invoice|rechnung|facture|factura) ?(?:no\.?|nr\.?|#)? ?\d)", x, re.I)), 4)]   # who a bill goes to didn't write it
     person = lambda x: 2 <= len(x.split()) <= 4 and looks_like_name(x.strip()) and fold(x.split()[0]) in names()["first"] and fold(x.split()[-1]) in names()["last"]   # noqa: E731
     lines = lines[:next((k for k, x in enumerate(lines) if person(x) or re.search(r"\b(?:thesis|essay|seminar|model (?:un|conference)|conference|party (?:at|on)|bbq|lecture|course (?:work|on|in)|project (?:by|on|group)|term paper|policy (?:paper|essay|on))\b|\band (?:\w+ )?policy\b", x, re.I)), 4)]   # what comes under a name is about that person: "World Bank, intern 2010"
     m = next((m for m in (re.match(r"\W*(?i:(?:the|u\.?s\.?|united states|from|office of|confidential|official|subject|federal|department of)\W+){0,3}" + BIG_NAMES.pattern[2:], x) for x in lines) if m), None)
+    if m and re.match(r"\W*(?:[\w&]+ ){0,2}(?:association|club|society|union|veterans|retirees|alumni|supporters|fans?|museum|credit union|day|cup|road|street|avenue)\b", m.string[m.end(1):], re.I):   # the Army Bowling Club isn't the army
+        m = None
     name = " ".join(m.group(1).split()) if m else ""
     return name if len(name) <= 3 else name.title().replace(" Of ", " of ").replace(" And ", " and ").replace(" The ", " the ")
 
@@ -812,7 +817,7 @@ def read_chat(messages, them, case, their_tz, my_tz, stamp):
         for i, m in theirs:
             for n in VOCATIVE.findall(m["text"]):
                 n = fold(n)
-                if n in names()["first"] and n not in NOT_NAMES and n[:3] != first[:3] and n not in fold(mine) and n not in fold(case.get("name")) and n not in fold(them):
+                if n in names()["first"] and n not in NOT_NAMES and names_match(f"{n} smith", f"{first} smith") is not True and n[:3] != first[:3] and n not in fold(mine) and n not in fold(case.get("name")) and n not in fold(them):
                     called[n] += 1
                     place = place or i + 1
         if called and sum(called.values()) <= 5:   # more than that is a nickname
@@ -846,13 +851,13 @@ def read_chat(messages, them, case, their_tz, my_tz, stamp):
         if len(uk) >= 3:
             signals.append({"level": "info", "text": "They say they live in the United States but use British spelling and words (" + ", ".join(w for w, _ in uk.most_common(4)) + "). That is what schools teach in the UK and in many countries of Africa, Asia and Oceania. Ask where they grew up"})
 
-    signals += parcels(theirs) + ship_numbers(theirs) + scripts(theirs) + copied(theirs) + clock_here(theirs, their_tz, my_tz) + other_money(theirs, country_of(case.get("location", ""))) + local_services(theirs, country_of(case.get("location", "")))
+    signals += parcels(theirs) + ship_numbers(theirs) + scripts(theirs) + copied(theirs) + clock_here(theirs, their_tz, my_tz, country_of(case.get("location", ""))) + other_money(theirs, country_of(case.get("location", ""))) + local_services(theirs, country_of(case.get("location", "")))
     told, weather = tell(theirs, stamp)
     given = {}
     for i, m in theirs:
         year = m["at"].year if m["at"] else None
         for n in ages(m["text"]):
-            if 18 <= n <= 90:
+            if 18 <= n <= 90 and not re.search(r"\b(?:in my (?:head|heart|mind)|next (?:year|month|week|birthday)|party|haha\w*|lol|joking|kidding|feels? like|basically|mentally|spiritually|soon|tomorrow|again)\b|[😂🤣😅😜😉]", m["text"], re.I):
                 given.setdefault(n, (when(m, i), i + 1))
         for hit in BORN.finditer(m["text"]):
             if year:

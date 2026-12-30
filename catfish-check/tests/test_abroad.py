@@ -1,7 +1,6 @@
 """Scams that are spread over several messages, in the six languages that have their own list in abroad.txt, each next to an ordinary chat with the same words. All of them were written for this test."""
 
 import os
-import re
 import sys
 import unittest
 from datetime import datetime, timedelta

@@ -92,11 +92,11 @@ def money_to(chat, enrich, case):
         number = str(a.get("iban") or "")
         seen.add(re.sub(r"\W", "", number))
         out.append(f"{a.get('what') or 'IBAN'}: {number}" + (f" ({', '.join(x for x in (a.get('bank'), a.get('country')) if x)})" if a.get("bank") or a.get("country") else ""))
-    out += [f"IBAN: {v}" for v in values("ibans") if re.sub(r"\W", "", v) not in seen] + [f"US routing number: {v}" for v in values("routings") if v not in seen] + [f"Cash App: {v}" for v in values("cashtags")]
+    out += [f"IBAN: {v}" for v in values("ibans") if re.sub(r"\W", "", v) not in seen] + [f"US routing number: {v}" for v in values("routings") if v not in seen] + [f"Cash App: {v}" for v in values("cashtags")] + values("payments")
     known = {w.get("address"): w for w in (enrich or {}).get("wallets") or []}
     for v in dict.fromkeys(list(known) + values("wallets") + list(case.get("wallets") or [])):
         chain = (known.get(v) or {}).get("chain")
-        out.append("Crypto wallet" + (f" ({chain})" if chain else "") + f": {v}")
+        out.append("Crypto wallet" + (f" ({chain})" if chain else "") + f": {v}" + (" (a character in it seems wrong, compare it with the message)" if (known.get(v) or {}).get("wrong") else ""))
     return list(dict.fromkeys(out))
 
 

@@ -129,6 +129,12 @@ SHORTENERS = {"bit.ly", "tinyurl.com", "t.co", "goo.gl", "maps.app.goo.gl", "ow.
               "wp.me", "flic.kr", "aka.ms", "1drv.ms", "abnb.me", "yelp.to", "lin.ee"}
 
 # Shops, forms and pages that anyone can open under one address. A scam page there says nothing about the site itself.
+IP_LOGGERS = {"grabify.link", "iplogger.org", "iplogger.com", "iplogger.ru", "2no.co", "yip.su", "blasze.com",
+              "blasze.tk", "ps3cfw.com", "iplis.ru", "02ip.ru", "ezstat.ru", "whatstheirip.com", "ipgrabber.ru",
+              "grabify.org", "lovebird.guru", "trulove.guru", "dateing.club", "shrekis.life", "headshot.monster",
+              "gaming-at-my.best", "progaming.monster", "yourmy.monster", "imageshare.best", "screenshot.best",
+              "gamingfun.me", "catsnthing.com", "catsnthings.fun", "curiouscat.club", "joinmy.site",
+              "fortnitechat.site", "fortnight.space", "stopify.co", "leancoding.co", "screenshare.host"}
 SHARED_SITES = {"gumroad.com", "medium.com", "notion.so", "linktr.ee", "ko-fi.com", "patreon.com", "etsy.com", "ebay.com", "eventbrite.com", "calendly.com",
                 "typeform.com", "jotform.com", "scribd.com", "issuu.com", "tumblr.com", "steamcommunity.com", "archive.org", "trustpilot.com", "change.org", "gofundme.com",
                 "surveymonkey.com", "docs.google.com", "drive.google.com", "forms.gle", "bing.com", "storage.googleapis.com", "about.me", "wix.com", "canva.com", "airtable.com", "beacons.ai"}
@@ -496,6 +502,33 @@ def home_zone(location):
     return COUNTRY_ZONES.get(code) or _zone_table().get(code, "")
 
 
+@functools.lru_cache(maxsize=None)
+def _zones_in():
+    zones = {}
+    try:
+        with open("/usr/share/zoneinfo/zone.tab", encoding="utf-8") as f:
+            for line in f:
+                if not line.startswith("#") and line.count("\t") >= 2:
+                    code, _, zone = line.rstrip("\n").split("\t")[:3]
+                    zones.setdefault(code, []).append(zone)
+    except OSError:
+        pass
+    return zones
+
+
+def land_with_clock(offset, countries, on=None):
+    """The first of these countries where clocks show this many hours from UTC on that day, or ''."""
+    when = (on or datetime.now()).replace(tzinfo=None)
+    for code in countries:
+        for zone in _zones_in().get(code) or ([_zone_table()[code]] if code in _zone_table() else []):
+            try:
+                if abs(when.replace(tzinfo=ZoneInfo(zone)).utcoffset().total_seconds() / 3600 - offset) <= 1:
+                    return code
+            except (ValueError, KeyError, OSError):
+                continue
+    return ""
+
+
 @functools.lru_cache(maxsize=1)
 def _zone_table():
     """{country: time zone} for every country whose clocks all show the same time, from the table that comes with Linux."""
@@ -515,7 +548,7 @@ def _zone_table():
 
 def country_of(text):
     """ISO country code for a free-text place, or '' when it can't be told."""
-    text = where_now(text)
+    text = re.sub(r"\bnorthern ireland\b(?:,?\s*(?:uk|united kingdom))?", "United Kingdom", re.sub(r"\bnew south wales\b(?:,?\s*australia)?", "Australia", where_now(text), flags=re.I), flags=re.I)
     low = fold(text).strip()
     if not low or re.fullmatch(r"\W*ontario,?\s+ca\W*", low):   # a city in California, or the province in Canada
         return ""
@@ -629,7 +662,7 @@ IBAN_LEN = {"AD": 24, "AE": 23, "AL": 28, "AT": 20, "AZ": 28, "BA": 20, "BE": 16
             "EE": 20, "EG": 29, "ES": 24, "FI": 18, "FK": 18, "FO": 18, "FR": 27, "GB": 22, "GE": 22, "GI": 23,
             "GL": 18, "GR": 27, "GT": 28, "HR": 21, "HU": 28, "IE": 22, "IL": 23, "IQ": 23, "IS": 26, "IT": 27,
             "JO": 30, "KW": 30, "KZ": 20, "LB": 28, "LC": 32, "LI": 21, "LT": 20, "LU": 20, "LV": 21, "LY": 25,
-            "MC": 27, "MD": 24, "ME": 22, "MK": 19, "MN": 20, "MR": 27, "MT": 31, "MU": 30, "NI": 28, "NL": 18,
+            "HN": 28, "YE": 30, "MC": 27, "MD": 24, "ME": 22, "MK": 19, "MN": 20, "MR": 27, "MT": 31, "MU": 30, "NI": 28, "NL": 18,
             "NO": 15, "OM": 23, "PK": 24, "PL": 28, "PS": 29, "PT": 25, "QA": 29, "RO": 24, "RS": 22, "RU": 33,
             "SA": 24, "SC": 31, "SD": 18, "SE": 24, "SI": 19, "SK": 24, "SM": 27, "SO": 23, "ST": 25, "SV": 28,
             "TL": 23, "TN": 24, "TR": 26, "UA": 29, "VA": 22, "VG": 24, "XK": 20}
@@ -690,10 +723,18 @@ def is_stock(host):
     return any(host == s or host.endswith("." + s) for s in STOCK)
 
 
+def tidy_link(raw):
+    """A link without what is pasted around it: quotes, a full stop, bold marks, and "hxxps://evil[.]com" as people write a dangerous one."""
+    url = re.sub(r"[\u200b-\u200f\u2060\ufeff]", "", str(raw or "")).strip().strip("\"'`“”„‘’«»<>*…，。！）")
+    url = re.sub(r"^hxxp", "http", url.strip(" _~"), flags=re.I).replace("[.]", ".").replace("(.)", ".")
+    head = re.match(r"[^?#]*", url).group(0)
+    return head.replace("\\", "/") + url[len(head):]   # browsers read evil.com\\@google.com as evil.com
+
+
 def host_of(url):
     """Lowercase ASCII host of a link, or '' if it isn't a usable address. Never raises: links come from strangers."""
     try:
-        host = (urlsplit(url).hostname or "").strip(". ").removeprefix("www.")
+        host = (urlsplit(tidy_link(url)).hostname or "").strip(". ,;:!…”“„»*，。！）").removeprefix("www.")
         if not host.isascii():
             host = host.encode("idna").decode("ascii")
     except (ValueError, UnicodeError):

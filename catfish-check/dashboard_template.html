@@ -500,14 +500,18 @@ const DATA = /*__CATFISH_DATA__*/null;
     ["Email", C.email], ["Phone", C.phone], ["Location", C.location]];
   for (const [k, v] of chipDefs) if (v) $("chips").append(el("span", { class: "chip" }, el("b", { text: k }), v, ["User", "Email", "Phone"].includes(k) ? copyBtn(v.replace(/^@/, ""), k.toLowerCase()) : null));
 
+  const tied = linked.filter((l) => l.matches.some((m) => m.strength === "strong"));   // a username or a name in common can be chance
+
   // ---------- checklist. auto() returns {text, card} when the checks spotted this item.
   const CHECKS = [
-    { id: "photo_other", w: 2, text: "A photo of theirs appears elsewhere under a different name", auto: () => (images.some((im) => state.photos[im.file] === "match") && { text: "You marked a photo as found under another name", card: "photos-card" }) || (cross.some((c) => c.tag === "faces" && c.level === "warn") && { text: "Their photos don't seem to show one person", card: "photos-card" })  || (hasTag(images, "stolen") && { text: "A photo is on the list of photos that scammers use", card: "photos-card" }) || (hasTag(images, "elsewhere") && { text: "Google found a photo on other pages. Look whose name is with it", card: "photos-card" }) },
+    { id: "photo_other", w: 2, text: "A photo of theirs appears elsewhere under a different name", auto: () => (images.some((im) => state.photos[im.file] === "match") && { text: "You marked a photo as found under another name", card: "photos-card" }) || (hasTag(images, "stolen") && { text: "A photo is on the list of photos that scammers use", card: "photos-card" }) || (hasTag(images, "elsewhere") && { text: "Google found a photo on other pages. Look whose name is with it", card: "photos-card" }) },
+    { id: "faces", w: 1, text: "Their photos don't seem to show one and the same person", auto: () => cross.some((c) => c.tag === "faces" && c.level === "warn") && { text: "The face comparison says so. It is easily fooled, so look for yourself", card: "photos-card" } },
     { id: "photo_stock", w: 2, text: "A photo of theirs is a stock, model or AI-generated image", auto: () => (images.some((im) => state.photos[im.file] === "stock") && { text: "You marked a photo as stock or AI", card: "photos-card" }) || (hasTag(images, "stock") && { text: "Google found a photo on a stock photo site", card: "photos-card" }) || (aiFlagged.length && { text: plural(aiFlagged.length, "photo") + (aiFlagged.length === 1 ? " carries" : " carry") + " an AI label", card: "photos-card" }) || (aiWarn.length && { text: plural(aiWarn.length, "photo") + (aiWarn.length === 1 ? " has" : " have") + " weaker signs of AI", card: "photos-card" }) },
-    { id: "linked", w: 2, text: "The same photo, phone, email or handle shows up in another case", auto: () => linked.length && { text: "Matches " + plural(linked.length, "other case"), card: "linked-card" } },
+    { id: "linked", w: 2, text: "The same photo, phone, email or username shows up in another case", auto: () => tied.length && { text: "Matches " + plural(tied.length, "other case"), card: "linked-card" } },
     { id: "bio", w: 2, text: "A major part of their story doesn't hold up (name, job, location, age)", auto: () => (nameIssues.length && { text: "A different name turned up in the checks", card: cross.some((c) => c.tag === "name") ? "cross-card" : "contact-card" }) || (placeIssues.length && { text: "Several findings point to another country", card: "cross-card" }) || (chat && hasTag([chat], "story") && { text: "Things they said about themselves don't fit together", card: "chat-card" }) || (chat && hasTag([chat], "weather") && { text: "The weather they described wasn't there", card: "chat-card" }) || (storyMiss.length && { text: "No record found for the registration they would need", card: "story-card" }) },
     { id: "video", w: 2, text: "They avoid or keep cancelling a live video call", auto: () => pat("novideo") && { text: plural(pat("novideo").count, "message") + " in the chat " + (pat("novideo").count === 1 ? "matches" : "match") + " excuses about video or calls", card: "chat-card" } },
-    { id: "money", w: 3, text: "They asked for money, gift cards, crypto or a login code, promised you a fortune, or pitched an investment", auto: () => (asks("money") && { text: plural(asks("money").count, "message") + (asks("money").count === 1 ? " matches" : " match") + " money requests", card: "chat-card" }) || (asks("investment") && { text: "Messages match an investment pitch", card: "chat-card" }) || (asks("tasks") && { text: "Messages match an offer of easy money", card: "chat-card" }) || (asks("recovery") && { text: "They offer to get lost money back", card: "chat-card" }) || (asks("codes") && { text: "They asked for a login or verification code", card: "chat-card" }) || (asks("story") && { text: "They told a story that ends with a bill", card: "chat-card" }) || (asks("fortune") && { text: "They promised a fortune, a prize, a cheap loan or a box", card: "chat-card" }) || (asks("plea") && { text: "They called for help with money", card: "chat-card" }) || (pat("letter") && pat("letter").level !== "info" && { text: "Messages are worded like letters about money", card: "chat-card" }) || ((wallets.length || ibans.length) && { text: "They gave you a wallet or bank account", card: "sent-card" }) },
+    { id: "money", w: 3, text: "They asked for money, gift cards, crypto or a login code, promised you a fortune, or pitched an investment", auto: () => (asks("money") && { text: plural(asks("money").count, "message") + (asks("money").count === 1 ? " matches" : " match") + " money requests", card: "chat-card" }) || (asks("investment") && { text: "Messages match an investment pitch", card: "chat-card" }) || (asks("tasks") && { text: "Messages match an offer of easy money", card: "chat-card" }) || (asks("recovery") && { text: "They offer to get lost money back", card: "chat-card" }) || (asks("codes") && { text: "They asked for a login or verification code", card: "chat-card" }) || (asks("story") && { text: "They told a story that ends with a bill", card: "chat-card" }) || (asks("fortune") && { text: "They promised a fortune, a prize, a cheap loan or a box", card: "chat-card" }) || (asks("plea") && { text: "They called for help with money", card: "chat-card" }) || (pat("letter") && pat("letter").level !== "info" && { text: "Messages are worded like letters about money", card: "chat-card" }) },
+    { id: "payto", w: 1, text: "They gave you a crypto wallet or an account to pay into", auto: () => (wallets.length || ibans.length) && { text: "It is under What they sent", card: "sent-card" } },
     { id: "threat", w: 3, text: "They threatened you, or want money to keep pictures or secrets to themselves", auto: () => asks("threat") && { text: plural(asks("threat").count, "message") + (asks("threat").count === 1 ? " reads" : " read") + " like a threat", card: "chat-card" } },
     { id: "access", w: 2, text: "They asked for your papers, a login or a way into your phone, or to pass on money or parcels", auto: () => { const hit = ["remote", "identity", "mule"].map(asks).find(Boolean); return hit && { text: hit.label, card: "chat-card" }; } },
     { id: "pressure", w: 2, text: "They used your feelings to get something out of you", auto: () => asks("pressure") && { text: plural(asks("pressure").count, "message") + (asks("pressure").count === 1 ? " reads" : " read") + " like it", card: "chat-card" } },
@@ -520,12 +524,13 @@ const DATA = /*__CATFISH_DATA__*/null;
     { id: "abroad", w: 1, text: "They claim a job overseas (oil rig, military, doctor abroad, ship)", auto: () => (story && (story.kinds || []).some((k) => ["military", "oil", "sea"].includes(k)) && { text: "The job they gave is one scammers often claim", card: "story-card" }) || (pat("persona") && { text: "Mentioned in the chat", card: "chat-card" }) },
     { id: "script", w: 1, text: "Their messages look copied, or meant for somebody else", auto: () => chat && hasTag([chat], "script") && { text: "See the notes on the conversation", card: "chat-card" } },
     { id: "lovebomb", w: 1, text: "Intense affection very early, talk of fate or marriage", auto: () => pat("lovebomb") && chat.signals.some((s) => s.tag === "love" && s.level === "warn") && { text: "Declarations of love by day " + pat("lovebomb").first_day, card: "chat-card" } },
-    { id: "live_ok", w: -2, text: "You had a live video call and they matched their photos" },
+    { id: "live_ok", w: -2, text: "You had a live video call and they matched their photos (doesn't count against a serious sign)" },
     { id: "aligned", w: -1, text: "Several independent details check out (name, job, mutual friends)" },
   ];
   const maxScore = CHECKS.filter((c) => c.w > 0).reduce((a, c) => a + c.w, 0);
   const suggestions = () => CHECKS.map((c) => ({ c, hint: c.auto && c.auto() })).filter((x) => x.hint);
-  const scoreNow = () => CHECKS.reduce((a, c) => a + (state.checks[c.id] ? c.w : 0), 0);
+  // A good sign takes points off small doubts, never off a strong one: a scammer can pass a video call and still ask for money.
+  const scoreNow = () => { const strong = CHECKS.some((c) => c.w >= 2 && state.checks[c.id]); return CHECKS.reduce((a, c) => a + (state.checks[c.id] && !(strong && c.w < 0) ? c.w : 0), 0); };
 
   // Built once, then updated in place, so ticking a box never moves the keyboard focus or the scroll position.
   const checkParts = {};
@@ -558,10 +563,10 @@ const DATA = /*__CATFISH_DATA__*/null;
   const threatened = () => Boolean(asks("threat") || state.checks.threat);   // found in the chat, or ticked by the reader
   {
     const box = $("threat-help");
-    box.append(el("p", { class: "xs", style: "margin:0 0 6px" }, el("b", { text: "If they are threatening you: " }), "you did nothing that deserves this, and it happens to very many people."),
+    box.append(el("p", { class: "xs", style: "margin:0 0 6px" }, el("b", { text: POSING ? "If they threaten you with pictures or secrets: " : "If they are threatening you: " }), "you did nothing that deserves this, and it happens to very many people."),
       el("ul", { class: "plain", style: "margin:0 0 12px" },
         el("li", { text: "Don't pay, and stop answering. The FBI and Britain's National Crime Agency advise both, because the demands go on. Take screenshots of everything, then block and report the account." }),
-        el("li", null, "Keep the pictures off the big platforms, free of charge: ", extLink("https://stopncii.org/", "StopNCII.org"), " if you were 18 or over in them, ", extLink("https://takeitdown.ncmec.org/", "Take It Down"), " if you were younger."),
+        el("li", null, "If they have pictures of you, keep those off the big platforms, free of charge: ", extLink("https://stopncii.org/", "StopNCII.org"), " if you were 18 or over in them, ", extLink("https://takeitdown.ncmec.org/", "Take It Down"), " if you were younger."),
         el("li", null, "Tell the police and somebody you trust. In the US: ", extLink("https://www.ic3.gov/", "ic3.gov"), ". In the UK: 101, and the ", extLink("https://revengepornhelpline.org.uk/", "Revenge Porn Helpline"), "."),
         el("li", { text: "Nobody needs to be paid to solve this. Firms that offer it often cheat people a second time." })));
   }
@@ -618,6 +623,7 @@ const DATA = /*__CATFISH_DATA__*/null;
   }
 
   // ---------- summary: verdict, reasons, next step
+  const GIVEN = Boolean(images.length || handles.length || email || phone || chat || sentAll.length || D.headers || C.profile_url || C.name || C.location || C.occupation || C.employer);
   function reasons() {
     const out = [];
     const add = (level, text, card) => out.push({ level, text, card });
@@ -629,7 +635,7 @@ const DATA = /*__CATFISH_DATA__*/null;
       }
       return t;
     };
-    for (const l of linked) add("bad", "Shares " + l.matches.map((m) => m.kind).filter((v, i, a) => a.indexOf(v) === i).join(", ") + " with your case \"" + l.title + "\"", "linked-card");
+    for (const l of linked) add(tied.includes(l) ? "bad" : "warn", (tied.includes(l) ? "Shares " : "May be chance: shares ") + l.matches.map((m) => m.kind).filter((v, i, a) => a.indexOf(v) === i).join(", ") + " with your case \"" + l.title + "\"", "linked-card");
     for (const c of cross) if (c.level !== "info") add(c.level, c.mild ? c.text : first(c.text), "cross-card");
     for (const s of (chat ? chat.signals : [])) if (s.level === "bad") add("bad", first(s.text), "chat-card");
     if (chat && (chat.reader || {}).verdict === "scam" && chat.reader.sure) add("warn", "The language model on this PC takes the chat for a scam", "chat-card");
@@ -650,13 +656,15 @@ const DATA = /*__CATFISH_DATA__*/null;
     const pending = sug.filter((x) => !state.checks[x.c.id]);
     const v = verdict(s, ticked.some((c) => c.w >= 2), ticked.length, pending.length, Boolean(state.checks.threat || (asks("threat") || {}).level === "bad"));
     $("threat-help").hidden = !threatened();
-    $("ask-video").hidden = threatened();   // nobody should talk to a blackmailer
+    $("ask-video").hidden = threatened() && !POSING;   // nobody should talk to a blackmailer
     $("kit-card").hidden = !kitReason(); $("kit-why").textContent = kitReason() ? kitReason() + "." : "";
     { const jump = document.querySelector('#jump a[href="#kit-card"]'); if (jump) jump.hidden = !kitReason(); }
     if (POSING) $("ask-video").textContent = "Stop answering, and call the bank, the police or the person yourself, on a number you already had. Not on one from this chat.";
     const why = reasons();
     if (v.key === "none" && !pending.length && why.some((x) => x.level !== "info")) v.sub = "Nothing to tick, but the checks have something to say. Look at it before you trust them.";
     else if (gaps.length && v.key === "none" && !pending.length) v.sub = "Nothing stood out, but some checks didn't get an answer. This is not an all-clear.";
+    if (!GIVEN && v.key === "none") Object.assign(v, { label: "Nothing to check yet", sub: "Add a photo, a username, a phone number, an email address or your chat." });
+    if (v.key === "low" && why.some((x) => x.level === "bad")) Object.assign(v, { key: "partial", level: "info", label: "Partly reviewed", sub: "You ticked nothing serious, but the checks found something that is. Look at it below first." });
     if (gaps.length && v.key === "low") Object.assign(v, { level: "info", sub: "Nothing strong so far, but some checks didn't get an answer. Keep verifying." });
     $("summary-card").dataset.level = v.level;
     const shown = ticked.length ? s : "–";   // a 0 before anything is reviewed would read as a clean result
@@ -669,7 +677,7 @@ const DATA = /*__CATFISH_DATA__*/null;
     const act = $("summary-actions"); act.textContent = "";
     if (pending.length) act.append(el("a", { class: "btn sm", href: "#checklist-card", text: "Review " + plural(pending.length, "suggestion") }),
       el("button", { type: "button", class: "sm", "data-tip": "Only do this once you've looked at the evidence for each one",
-        onclick: () => { if (confirm("Tick all " + pending.length + " suggested items? Only do this if you've looked at the evidence for each.")) { for (const x of pending) state.checks[x.c.id] = true; update(); } } }, "Tick all suggested"));
+        onclick: () => { if (confirm("Tick all " + pending.length + " suggested items? Only do this if you've looked at the evidence for each.")) { for (const x of pending) state.checks[x.c.id] = true; update(); $("verdict").tabIndex = -1; $("verdict").focus(); } } }, "Tick all suggested"));
     Object.assign(state, { score: s, verdict: v.key, label: v.label, level: v.level, ticked: ticked.length, pending: pending.length });
     if (fromOtherTab !== true) save();
     renderChecks();
@@ -678,12 +686,13 @@ const DATA = /*__CATFISH_DATA__*/null;
     if (!gaps.length) return;
     const box = $("unchecked");
     box.hidden = false;
-    box.querySelector("summary").textContent = "What couldn't be checked (" + gaps.length + ")";
+    box.querySelector("summary").textContent = "What couldn't be checked";
     box.querySelector("ul").append(...gaps.map((g) => el("li", null, el("a", { href: "#" + g.card, text: g.text }))));
   }
   function renderReasons() {
     const list = reasons().slice(0, 4);
     const box = $("reasons");
+    if (!list.length && !GIVEN) { box.append(el("li", null, badge("info", "Empty"), el("span", { text: "Nothing was given to check yet, so this page can't say anything about them." }))); return; }
     if (!list.length) { box.append(el("li", null, badge("info", "Nothing flagged"), el("span", { text: gaps.length ? "Nothing serious turned up, but some checks didn't get an answer, so this is not an all-clear." : "The automatic checks found no serious problems in what you gave them. The more you add, the more they can check." }))); return; }
     for (const r of list) box.append(el("li", null, badge(r.level, r.level === "bad" ? "Serious" : "Caution"), el("a", { href: "#" + r.card, text: r.text })));
   }
@@ -701,10 +710,10 @@ const DATA = /*__CATFISH_DATA__*/null;
   const multi = acc.rows.filter((r) => r.sources.length > 1).length;
   $("kpis").append(
     kpi("Photos", String(images.length), aiFlagged.length ? aiFlagged.length + " with an AI label" : images.length ? localImgs + " saved · " + (images.length - localImgs) + " by link" : "None added yet", { alert: aiFlagged.length > 0, card: "photos-card" }),
-    kpi("Accounts found", ranAny && (acc.rows.length || acc.reach === "ok") ? fmtNum(acc.rows.length) : "–", ranAny && acc.reach !== "ok" ? "Incomplete: many sites didn't answer" : ranAny ? multi + " found by 2+ tools · " + plural(handles.length, "handle") : "No username search yet", { card: "accounts-card" }),
-    kpi("Email", email ? (email.probe_ran && (email.services.length || email.reach === "ok") ? plural(email.services.length, "site") : email.probe_ran ? "Unclear" : "Checked") : "–", email ? (email.probe_ran && email.reach !== "ok" ? "Many sites didn't answer" : email.probe_ran ? "where the address has an account" : "Site check not run") : "No email given", { card: "contact-card", small: true, alert: hasLevel([email], "bad") }),
-    kpi("Phone", phone ? (phone.parsed || phone.twilio ? phone.type : "Not readable") : "–", phone ? ([phone.region, phone.carrier].filter(Boolean).join(" · ") || "No carrier data") : "No phone given", { small: true, alert: isVoip, card: "contact-card" }),
-    kpi("Linked cases", String(linked.length), linked.length ? "Share evidence with this one" : "Compared with " + plural(D.other_cases || 0, "other case"), { alert: linked.length > 0, card: linked.length ? "linked-card" : "summary-card" }),
+    kpi("Accounts found", ranAny && (acc.rows.length || acc.reach === "ok") ? fmtNum(acc.rows.length) : "–", ranAny && acc.reach !== "ok" ? "Incomplete: many sites didn't answer" : ranAny ? multi + " found by more than one search · " + plural(handles.length, "username") : "No username search yet", { card: "accounts-card" }),
+    kpi("Email", email ? (email.probe_ran && (email.services.length || email.reach === "ok") ? plural(email.services.length, "site") : email.probe_ran ? "Unclear" : D.enriched === false ? "Not checked yet" : "Checked") : "–", email ? (email.probe_ran && email.reach !== "ok" ? "Many sites didn't answer" : email.probe_ran ? "where the address has an account" : "Site check not run") : "No email given", { card: "contact-card", small: true, alert: hasLevel([email], "bad") }),
+    kpi("Phone", phone ? ((phone.flags || []).some((f) => f.tag === "invented") ? "Not a real number" : phone.parsed || phone.twilio ? phone.type : "Not readable") : "–", phone ? ([phone.region, phone.carrier].filter(Boolean).join(" · ") || "No carrier data") : "No phone given", { small: true, alert: isVoip, card: "contact-card" }),
+    kpi("Linked cases", String(linked.length), tied.length ? "Share evidence with this one" : linked.length ? "Something in common, which can be chance" : "Compared with " + plural(D.other_cases || 0, "other case"), { alert: tied.length > 0, card: linked.length ? "linked-card" : "summary-card" }),
     kpi("Your score", "–", "", { id: "kpi-score", subId: "kpi-score-sub", card: "checklist-card" }),
   );
 
@@ -885,6 +894,10 @@ const DATA = /*__CATFISH_DATA__*/null;
       card.append(frames, body);
       grid.append(card);
     }
+    for (const im of images) {   // links to a second copy of a picture lead to the card that shows it
+      const card = im.same_as && [...grid.children].find((c) => c.id === "photo-" + encodeURIComponent(im.same_as));
+      if (card) card.prepend(el("span", { id: "photo-" + encodeURIComponent(im.file) }));
+    }
     box.append(grid);
     if (location.hash.startsWith("#photo-")) { const t = document.getElementById(location.hash.slice(1)); if (t) t.scrollIntoView(); }
   }
@@ -931,8 +944,8 @@ const DATA = /*__CATFISH_DATA__*/null;
     const showHandle = handles.length > 1;
     box.append(el("div", { class: "table-wrap" }, el("table", { class: "accts", "aria-label": "Accounts found for their usernames" },
       el("thead", null, el("tr", null, el("th", { scope: "col" }, el("span", { class: "sr", text: "Starred" })), el("th", { scope: "col", text: "Site" }),
-        showHandle ? el("th", { scope: "col", text: "Handle" }) : null, el("th", { scope: "col", text: "Profile" }), el("th", { scope: "col" }, term("Found by", TOOL_TIP + ". Two tools agreeing is a better sign than one")))), tbody)));
-    box.append(el("p", { class: "hint", style: "margin:10px 0 0", text: "A matching handle alone proves little: many people share usernames. Stars are your own bookmarks for accounts that look like the same person (same photos, bio or location). They don't change the score." }));
+        showHandle ? el("th", { scope: "col", text: "Username" }) : null, el("th", { scope: "col", text: "Profile" }), el("th", { scope: "col" }, term("Found by", TOOL_TIP + ". Two tools agreeing is a better sign than one")))), tbody)));
+    box.append(el("p", { class: "hint", style: "margin:10px 0 0", text: "A matching username alone proves little: many people share usernames. Stars are your own bookmarks for accounts that look like the same person (same photos, bio or location). They don't change the score." }));
     box.append(leftOut() || "");
 
     // Rows are built once and shown or hidden, so filtering 300+ rows stays instant.
@@ -985,7 +998,7 @@ const DATA = /*__CATFISH_DATA__*/null;
       pw.map((w) => el("div", { class: "item" }, el("div", { class: "head" }, el("span", { class: "title", text: "Dating profile history" })),
         el("p", { class: "detail", text: w.first ? "First saved by " + (w.by || "the Wayback Machine") + " on " + fmtDay(w.first) + " (" + w.age + ")." : "The Wayback Machine has never saved this profile. That is normal for app profiles." }),
         w.link ? pills([{ label: "Open the oldest copy", url: w.link }]) : null))),
-      el("p", { class: "caution", text: "Accounts found by username may belong to someone else who uses the same handle. Don't contact them." }));
+      el("p", { class: "caution", text: "Accounts found by username may belong to someone else who uses the same username. Don't contact them." }));
   }
 
   // ---------- story
@@ -1185,7 +1198,7 @@ const DATA = /*__CATFISH_DATA__*/null;
       const cmd = (C[field] ? D.command + "-" + field : D.command) + " --" + field + " " + shellQuote(value);
       return el("button", { type: "button", class: "sm no-print", "data-tip": cmd, onclick: () => copy(cmd, "the command. Paste it in your terminal"), text: "Check it" });
     };
-    const kinds = [["links", "Links"], ["wallets", "Crypto wallets"], ["emails", "Email addresses"], ["phones", "Phone numbers"], ["ibans", "Bank accounts"], ["routings", "US routing numbers"], ["swifts", "SWIFT codes"], ["sortcodes", "UK sort codes"], ["ifscs", "Indian bank codes"], ["accounts", "Account numbers"], ["payees", "Names on accounts"], ["cashtags", "Cash App names"], ["addresses", "Street addresses"]].filter(([k]) => (found[k] || []).length);
+    const kinds = [["links", "Links"], ["wallets", "Crypto wallets"], ["emails", "Email addresses"], ["phones", "Phone numbers"], ["ibans", "Bank accounts"], ["routings", "US routing numbers"], ["swifts", "SWIFT codes"], ["sortcodes", "UK sort codes"], ["payments", "Payment apps"], ["ifscs", "Indian bank codes"], ["accounts", "Account numbers"], ["payees", "Names on accounts"], ["cashtags", "Cash App names"], ["addresses", "Street addresses"]].filter(([k]) => (found[k] || []).length);
     if (kinds.length) {
       box.append(el("div", { class: "sub-title", text: "Things they wrote in the chat" }),
         el("p", { class: "hint no-print", style: "margin:0 0 8px" }, "Links and wallets are checked automatically under ", el("a", { href: "#sent-card", text: "what they sent" }), IN_APP ? ". Use 'Check it' to look up an email or number." : ". 'Check it' copies the command that looks up an email or number."),
@@ -1283,9 +1296,10 @@ const DATA = /*__CATFISH_DATA__*/null;
     if (!phone) { box.append(empty("No phone number yet. Add it if you have one.", D.command + " --phone \"+1 415 555 0132\"", { case: C.id, at: "phone" })); return; }
     $("phone-src").textContent = phone.twilio ? "Number analysis + paid lookup" : "Number analysis";
     if (phone.parsed) {
-      const rows = [["Number", phone.international], ["Type", phone.type], ["Registered in", [phone.location, phone.region].filter(Boolean).join(" · ")],
+      const madeUp = (phone.flags || []).some((f) => f.tag === "invented");
+      const rows = [["Number", phone.international], ["Type", madeUp ? "Not a real number" : phone.type], ...(madeUp ? [] : [["Registered in", [phone.location, phone.region].filter(Boolean).join(" · ")],
         ["Carrier", phone.carrier || "Unknown"], ["Time zone", (phone.timezones || []).join(", ")],
-        ...(phone.twilio ? [] : [["Whose it is", "Not known. Free sources don't say who owns a number. Try the searches under Quick searches, or the paid lookup, which shows the name the phone company has"]])];
+        ...(phone.twilio ? [] : [["Whose it is", "Not known. Free sources don't say who owns a number. Try the searches under Quick searches, or the paid lookup, which shows the name the phone company has"]])])];
       box.append(el("dl", { class: "kv" }, rows.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", null, v || "–", k === "Number" ? [" ", copyBtn(phone.e164, "phone number")] : null)])));
     } else {
       box.append(el("dl", { class: "kv" }, el("dt", { text: "You entered" }), el("dd", { text: phone.input })));
@@ -1334,13 +1348,15 @@ const DATA = /*__CATFISH_DATA__*/null;
   }
 
   // ---------- jump bar: only sections that are showing, with a dot where something is serious
+  const alerts = new Set();   // the sections with something serious, also for the folded page on a phone
   function renderJump() {
-    const defs = [["linked-card", "Linked cases", linked.length > 0], ["claims-card", "Claim by claim", (D.claims || []).some((c) => c.verdict === "bad")], ["names-card", "Names", ((D.names || {}).rows || []).some((r) => r.level === "bad")], ["cross-card", "Doesn't add up", cross.some((c) => c.level === "bad")], ["identity-card", "Connections", false], ["photos-card", "Photos", aiFlagged.length > 0],
+    const defs = [["linked-card", "Linked cases", tied.length > 0], ["claims-card", "Claim by claim", (D.claims || []).some((c) => c.verdict === "bad")], ["names-card", "Names", ((D.names || {}).rows || []).some((r) => r.level === "bad")], ["cross-card", "Doesn't add up", cross.some((c) => c.level === "bad")], ["identity-card", "Connections", false], ["photos-card", "Photos", aiFlagged.length > 0],
       ["accounts-card", "Usernames", false], ["story-card", "Their story", false], ["chat-card", "Conversation", !!(chat && (chat.patterns || []).some((p) => p.level === "bad"))],
       ["sent-card", "What they sent", hasLevel(sentAll, "bad")], ["timeline-card", "Timeline", false],
       ["contact-card", "Email & phone", hasLevel([email, phone, D.headers], "bad")], ["kit-card", "Report it", false], ["links-card", "Quick searches", false], ["checklist-card", "Checklist", false]];
     defs.sort((x, y) => { const p = $(x[0]), q = $(y[0]); return !p || !q || p === q ? 0 : p.compareDocumentPosition(q) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1; });
     for (const [id, label, alert] of defs) {
+      if (alert) alerts.add(id);
       const node = $(id);
       if (!node || node.hidden && id !== "kit-card") continue;   // that one appears when a box is ticked
       $("jump").append(el("a", { href: "#" + id }, label, alert ? [el("span", { class: "dot", "aria-hidden": "true" }), el("span", { class: "sr", text: " (has a serious warning)" })] : null));
@@ -1362,9 +1378,9 @@ const DATA = /*__CATFISH_DATA__*/null;
     for (const card of document.querySelectorAll(".main section.card")) {
       const head = card.querySelector(":scope > header");
       if (!head || ["linked-card", "cross-card"].includes(card.id)) continue;
-      const bad = card.querySelectorAll(".flag.bad").length, warn = card.querySelectorAll(".flag.warn").length;
+      const bad = card.querySelectorAll(".flag.bad").length || (alerts.has(card.id) || [...card.querySelectorAll("section, [id]")].some((x) => alerts.has(x.id)) ? 1 : 0), warn = card.querySelectorAll(".flag.warn").length;
       if (!bad && !warn && card.querySelector(".empty")) head.append(el("span", { class: "sum hint xs", text: "Nothing here yet" }));
-      if (bad || warn) head.append(el("span", { class: "sum" }, badge(bad ? "bad" : "warn", bad ? bad + " serious" : warn + " to check")));
+      if (bad || warn) head.append(el("span", { class: "sum" }, badge(bad ? "bad" : "warn", bad ? (bad > 1 ? bad + " serious" : "Serious") : warn + " to check")));
       const b = el("button", { type: "button", class: "fold no-print", "aria-label": card.querySelector("h2").textContent });
       b.addEventListener("click", () => setFold(card, !card.classList.contains("folded")));
       head.append(b);

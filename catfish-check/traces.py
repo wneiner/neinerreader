@@ -458,8 +458,10 @@ def telegram_group(parts, r, case):
 
 
 def whatsapp_group(code, r):
-    title = got("https://chat.whatsapp.com/" + urllib.parse.quote(code), as_json=False, pick=lambda h: json.dumps([meta(h, "og:title")]))
-    title = json.loads(title)[0] if title else ""
+    title = got("https://chat.whatsapp.com/" + urllib.parse.quote(code), as_json=False, pick=lambda h: json.dumps([meta(h, "og:title"), "whatsapp" in h.lower()]))
+    title, theirs = json.loads(title) if title else ("", True)
+    if not theirs:
+        raise RuntimeError("the page wasn't WhatsApp's")
     if not title:
         r["signals"].append(E.sig("info", "The WhatsApp group invite no longer works, or WhatsApp doesn't show its name"))
         return
@@ -548,6 +550,8 @@ def monzo(name, r, case):
     def pick(h):
         return json.dumps([meta(h, "og:title"), (re.search(rf">([^<>]{{3,60}})</[^>]+>(?:\s*<[^>]+>)*\s*@(?:<!-- -->)?{re.escape(name)}\b", h, re.I) or ["", ""])[1]])
     title, full = json.loads(got("https://monzo.me/" + urllib.parse.quote(name), as_json=False, pick=pick) or '["", ""]')
+    if not title and not full:
+        raise RuntimeError("the page wasn't one of Monzo's")
     shown = plain(full) or re.sub(r"^Pay ", "", title) if title.startswith("Pay ") else ""
     if not shown:
         r["signals"].append(E.sig("info", "There is no Monzo page under this name"))
@@ -569,7 +573,9 @@ def app_facts(r, name, seller, made, ratings, what):
 
 def apple_app(app_id, r):
     d = got("https://itunes.apple.com/lookup?id=" + app_id)
-    a = next(iter((d or {}).get("results") or []), None)
+    if not isinstance((d or {}).get("results"), list):
+        raise RuntimeError("the service sent something else than an answer")
+    a = next(iter(d["results"]), None)
     if not a:
         r["signals"].append(E.sig("warn", "This app is no longer in the App Store. Apple may have removed it"))
         return

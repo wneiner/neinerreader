@@ -1,12 +1,11 @@
 """Tests for the third round of sources: dating profiles, safety filters, imitated brands, seized wallets, scam reports, records, copied quotes and parcels."""
 
-import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))

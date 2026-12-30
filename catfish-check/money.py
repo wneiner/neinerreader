@@ -9,7 +9,7 @@ import json
 import re
 from datetime import datetime, timezone
 
-from common import country_name, country_of, plural, the_country
+from common import country_name, country_of, plural, the_country, true_iban
 from sources import got, kept
 from traces import routing
 
@@ -150,7 +150,12 @@ def card(r, home):
 
 def typed(raw):
     """(kind, value) of what somebody typed in the bank account field: "ibans", "accounts", or the code of a whole bank: "routings", "swifts", "ifscs"."""
-    v = re.sub(r"[^A-Za-z0-9]", "", str(raw)).upper()
+    raw = re.sub(r"^\W*(?:iban|swift(?:/bic)?|bic|routing|account|acct|acc)\b(?: ?(?:number|no|code))?\W*", "", str(raw), flags=re.I)
+    if whole := true_iban(raw):   # words behind it, like the name of the bank
+        return "ibans", whole
+    if m := re.fullmatch(r"\W*(?:sort[ -]?code\W*)?(\d\d)-(\d\d)-(\d\d)\W*|\W*sort[ -]?code\W*(\d\d)[ -]?(\d\d)[ -]?(\d\d)\W*", raw, re.I):
+        return "sortcodes", "-".join(x for x in m.groups() if x)
+    v = re.sub(r"[^A-Za-z0-9]", "", re.sub(r"\([^)]*\)", "", raw)).upper()
     if re.fullmatch(r"[A-Z]{4}0[A-Z0-9]{6}", v) and re.search(r"\d{4}", v):
         return "ifscs", v
     if re.fullmatch(r"[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?", v):
@@ -160,10 +165,19 @@ def typed(raw):
     return ("accounts" if v.isdigit() else "ibans"), v
 
 
+def all_typed(case):
+    """typed() for everything in the field. A sort code and an account number written together are two things."""
+    out = []
+    for raw in case.get("ibans") or []:
+        both = re.fullmatch(r"\W*(?:sort[ -]?code\W*)?(\d\d[- ]\d\d[- ]\d\d)\D+(\d{6,10})\W*", str(raw), re.I)
+        out += [("sortcodes", both.group(1).replace(" ", "-")), ("accounts", both.group(2))] if both else [typed(raw)]
+    return out
+
+
 def bank_numbers(case, found, cards=()):
     """Entries for the bank numbers in the chat, in the form iban_checks() makes, and the lookups that fill them in. found: {"routings": [...], ...}"""
     home, out, jobs = country_of(case.get("location", "")), [], []
-    mine = [typed(x) for x in case.get("ibans") or []]
+    mine = all_typed(case)
     for key, what, look in (("routings", "US routing number", us_number), ("ifscs", "Indian bank code", ifsc), ("swifts", "SWIFT code", swift), ("sortcodes", "UK sort code", sort_code)):
         for value in list(dict.fromkeys([v for k, v in mine if k == key] + found.get(key, [])))[:4]:
             cc = {"routings": "US", "sortcodes": "GB", "ifscs": "IN"}.get(key) or value[4:6]

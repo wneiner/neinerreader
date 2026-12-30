@@ -17,9 +17,9 @@ Only short excerpts are stored in the results. The chat itself stays in input/.
 import json
 import os
 import re
+import unicodedata
 import sys
 import zipfile
-import zlib
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from html import escape
@@ -28,6 +28,7 @@ from urllib.parse import quote_plus
 
 import aliases
 import clues
+import coins
 import plots
 import reader
 import stretch
@@ -35,7 +36,7 @@ import tempo
 import tongues
 import tricks
 import wording
-from common import COUNTRY, fold, home_zone, load_case, name_relation, name_tokens, phone_text, plural, true_iban, write_atomic
+from common import COUNTRY, IBAN_LEN, IP_LOGGERS, SHORTENERS, fold, home_zone, load_case, name_relation, name_tokens, phone_text, plural, tidy_link, true_iban, write_atomic
 
 try:
     from zoneinfo import ZoneInfo
@@ -176,6 +177,9 @@ PATTERNS = [
 # Friends and dates split small bills. Only a small, stated amount for something shared counts, and nothing that
 # sounds like need: "send me $20 for the tickets" yes, "please send $40 for my phone bill" no.
 SHARED = re.compile(r"\b(dinner|lunch|brunch|breakfast|drinks?|pizza|takeaway|takeout|coffees?|tickets?|cinema|movie|concert|gig|cab|taxi|uber|lyft|parking|bar|tips?|toll|entrance|at the door|(?:your|ur) (?:half|share|part|ticket|seat)|split)\b", re.I)
+COSTS = re.compile(r"\b(?:airbnb|hotel|cabin|room|tickets?|dinner|taxi|groceries|concert|trip|car)\b[^.!?]{0,20}\b(?:was|were|cost|came to)\b", re.I)
+SPLIT = re.compile(r"\b(?:(?:your|ur) (?:half|share|part)|half of (?:the|it)|split (?:it|the)|we split|\d+ each|each of us|for (?:both of us|the (?:both|two) of us|us both)|we (?:both|agreed)|as (?:we )?(?:agreed|always|usual)|you owe me|i owe you|"
+                   r"joint account|(?:te|ti) devo\b|je te dois\b|ich schulde? dir|ik ben je|i (?:already |just )?(?:paid|booked|bought)\b(?! you)[^.!?]{0,60}\b(?:send|transfer|venmo|paypal|zelle|pay) me)", re.I | re.S)
 NEEDY = re.compile(r"\b(please|need|urgent\w*|emergency|help|borrow|lend|loan|visa|flight|plane|airport|bus|train|visit you|see you|come to you|gift ?cards?|crypto|bitcoin|btc|usdt|(?:pay|paying|give) (?:you|u|it) back|asap|right now|immediately|"
                    r"fees?|customs|bills?|rent|phone|data|account|wire|western union|money ?gram)\b", re.I)
 AMOUNT = re.compile(r"[$€£]\s?(\d[\d,]*)|(?<![\d,.])(\d[\d,]{0,14})(?:\.\d{1,4})?\s?(?:[$€£]|usd|dollars?|euros?|pounds|bucks)", re.I)
@@ -211,6 +215,8 @@ def clause(text, at):
 
 def harmless(text, hit):
     """Whether the words around it say that nobody is asked for money here."""
+    if RETOLD.search(text[max(0, hit.start() - 120):hit.start()]) or A_SCAM.search(text):
+        return True
     before, after, said = clause(text, hit.start()), text[hit.end():hit.end() + 80], hit.group()
     sentence = re.split(r"[.!?;\n]|\bbut\b", text[max(0, hit.start() - 120):hit.start()])[-1]
     if re.search(r"\byou never\s*$", before, re.I) or UNLESS.search(after):
@@ -282,10 +288,22 @@ SERIOUS = {   # what the page says about it: (what it looks like, what to do)
 BY_KEY = {key: re.compile(rx, re.I) for key, _, _, rx in PATTERNS}
 
 
+RETOLD = re.compile(r"\b(?:got|gets|received|had|get) (?:a|an|this|these|one of (?:those|these)) (?:\w+ )?(?:texts?|messages?|emails?|calls?|sms)\b[^.!?]{0,60}$|\b(?:my (?!love|dear|darling|heart)\w+|a (?:guy|friend|woman|man|colleague|neighbou?r)\b[^.!?]{0,25}|he|she|they) (?:was|were|got) (?:told|asked|promised|tricked)\b[^.!?]{0,60}$", re.I)
+A_SCAM = re.compile(r"\b(?:obviously|clearly|such|total|typical|what|probably) an? (?:\w+ )?(?:scam|fraud|fake)\b|\b(?:is|was) a scam\b|\b(?:the )?(?:bank|police) stopped (?:it|him|her|them)\b", re.I)
+OTHER_TIME = re.compile(r"\b(?:tomorrow|on (?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:saturday|sunday|friday|monday) instead|tonight (?:at|after)|(?:at|after) \d{1,2}\b|in an hour|when i(?:'m| am| get) (?:home|back)|audio works|next to me)\b", re.I)
+JUST_TALK = re.compile(r"\b(?:don'?t tell (?:anyone|anybody),? but i (?!need|want you|have a (?:plan|way))|until (?:i|we)(?:'ve| have)? (?:told|tell|know|announce)|surprise|birthday|present)\b", re.I)
+
+
 def innocent(key, text, hit, around=""):
     """Whether words that sound like this kind of request are a joke, a film, a job of their own or a warning. around: what they wrote just before and after."""
     before = re.split(r"[.!?;\n]|\bbut\b", text[max(0, hit.start() - 120):hit.start()])[-1]
     near = text[max(0, hit.start() - 160):hit.end() + 160]
+    if key in ("threat", "tasks", "fortune", "investment", "codes") and (RETOLD.search(before) or A_SCAM.search(text)):
+        return True
+    if key == "novideo" and OTHER_TIME.search(text) or key == "secrecy" and JUST_TALK.search(near):
+        return True
+    if key == "investment" and re.search(r"\b(?:my (?:company|firm|team|job|work)|our company|i work|we (?:make|build|sell)|i (?:make|build))\b", before, re.I) and not re.search(r"\b(?:you|your|u)\b", near, re.I):   # somebody's job
+        return True
     if key == "threat":
         if HEARSAY.search(before):
             return True
@@ -331,7 +349,7 @@ FOR_YOUR_PAY = re.compile(rf"\biban\b.{{0,25}}{_PAY}|{_PAY}.{{0,25}}\biban\b", r
 
 def weight(key, text, hit, around=""):
     near = text[max(0, hit.start() - 90):hit.end() + 70]
-    foreign = tongues.language(text) not in ("en", "")
+    foreign = (tongue := tongues.language(text)) not in ("en", "") or tongue == "" and hit.re is not BY_KEY[key]   # "Mandami 480 euro" is too short to tell its language, but it was found with Italian words
     if key == "money" and foreign and FOR_YOUR_PAY.search(tongues.bare(near)):   # your account, for the salary. Fake jobs ask that too, so a caution
         return 1
     if key == "money" and re.search(r"gift ?card", near, re.I) and GROUP_GIFT.search(around + near):   # colleagues who collect for somebody
@@ -345,6 +363,8 @@ def weight(key, text, hit, around=""):
         if TO_READER.search(near) or foreign or key == "money" and I_NEED.search(near) and SORE.search(near):
             return 2 if big and not (re.search(r"\bcards?\b", near, re.I) and re.search(r"\b(?:birthday|christmas|wedding|present)\b", near, re.I)) else 1
         return 0.5 if I_NEED.search(hit.group()) else 0   # "I need $600 more for the deposit" asks nobody
+    if key == "emergency" and not foreign and re.search(r"\bknee|football|because i (?:typed|forgot|moved|lost)|nearly cried|for two weeks\b", text, re.I) and not re.search(r"\b(?:pay|money|help|send|fee|need (?:you|\d))\b|[$€£]", text, re.I):   # a bad day, told
+        return 0
     if key == "fortune" and like_a_letter(text):
         return 2
     if key == "fortune":
@@ -398,7 +418,7 @@ APOSTROPHES = {0x2019: "'", 0x2018: "'", 0x02bc: "'", 0x00b4: "'", 0x60: "'", 0x
 
 def wanted(key, text, abroad=(), around=""):
     """The first place in a message that counts for this kind, as a match, or None. abroad: the other languages to look in."""
-    text = re.sub(r"\n(?=\s*[$€£]?\d)", " ", text.translate(APOSTROPHES))   # "can you send me" and "$200" on the next line
+    text = re.sub(r"\n(?=\s*[$€£]?\d)|(?<=[a-z,])\n(?=[a-z])", " ", text.translate(APOSTROPHES))   # "can you send me" and "$200" on the next line
     if key == "money" and splitting_costs(text):
         return None
     if key in ("fortune", "plea"):   # long letters, with lines broken anywhere
@@ -456,33 +476,44 @@ def in_pieces(key, rows, extra=()):
 
 
 def splitting_costs(text):
+    text = re.sub(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b", " ", text)   # an account number is no amount
     amounts = [int((a or b).replace(",", "") or 0) for a, b in AMOUNT.findall(text)]
     if not amounts:
         amounts = [int(n) for n in re.findall(r"\b(?:venmo|zelle|pay|send|cash ?app) me (\d{1,3})\b(?! ?(?:pesos|reais|k\b))", text, re.I)]   # "you can venmo me 25 for the pizza"
-    if not amounts:   # "300 pesos" and the like, which the rule for amounts doesn't know
-        return False
     text = re.sub(r"\b(?:i )?(?:hope|did|have) (?:you|u)\b[^.!?\n]*[.!?\n]", " ", text, flags=re.I)   # "I hope you had a good coffee. Send me $50"
     plain = tongues.bare(text)
+    for_both = SPLIT.search(text) and not re.search(r"\b(?:urgent\w*|emergency|hospital|surgery|stuck|stranded|asap|right now|immediately|gift ?cards?|crypto|bitcoin|btc|usdt|customs|visa|western union|money ?gram|lend|loan|borrow)\b", text, re.I)
+    if for_both or COSTS.search(text):   # "the Airbnb was 480, so transfer 240": nobody writes the sign each time
+        amounts += [int(n) for n in re.findall(r"(?<![\d.,/:])\d{2,4}(?![\d.,/:]*\d| ?(?:am|pm|h\b|uhr))", text)]
+        for_both = for_both or len(amounts) >= 2 and 10 <= min(amounts) <= max(amounts) * 0.55 and not NEEDY.search(re.sub(r"please|(?:my|to this) account", "", text, flags=re.I))
+    if not amounts:   # "300 pesos" and the like, which the rule for amounts doesn't know
+        return False
+    if for_both and max(amounts) <= 1000:   # "I paid 320 for the Airbnb, can you send me your 160?"
+        return True
     return max(amounts) <= 60 and bool(SHARED.search(text) or tongues.SHARED.search(plain)) and not (NEEDY.search(text) or tongues.NEEDY.search(plain))
 
 
+_TAIL = r"(?:\[\.\]|(?!,https?:)[^\s<>\"')\]”“„»…*，。！？）】])"   # what a link can go on with: phones put curly quotes and stars right behind one
 # Things written in the chat that the other checks can use.
 FOUND = {
     # Endings that are also words ("love you.me too") only count when a path follows.
-    "links": r"\bhttps?://[^\s<>\"')\]]{1,2000}|(?<![\w@.-])(?:[a-z0-9-]{1,63}\.){1,5}"
-             r"(?:(?:com|net|org|io|xyz|top|vip|site|online|club|shop|cc)\b(?:/[^\s<>\"')\]]{0,2000})?"
-             r"|(?:co|app|live|pro|info|me|ly|link)/[^\s<>\"')\]]{1,2000})(?!@)",
-    "wallets": r"\b(?:bc1[a-z0-9]{20,80}|[13][a-km-zA-HJ-NP-Z1-9]{25,34}|0x[0-9a-fA-F]{40}|T[1-9A-HJ-NP-Za-km-z]{33}|ltc1[a-z0-9]{20,80}|r[1-9A-HJ-NP-Za-km-z]{27,34}|(?:EQ|UQ)[A-Za-z0-9_-]{46})(?![\w-])|\baddr1[a-z0-9]{50,110}\b|\bG[A-Z2-7]{55}\b",
+    "links": rf"(?<![a-z0-9])h(?:tt|xx)ps?://{_TAIL}{{1,2000}}|(?<![\w@.-])(?:www\.(?:[a-z0-9-]{{1,63}}\.){{1,5}}[a-z]{{2,24}}\b(?:/{_TAIL}{{0,2000}})?"
+             rf"|(?:{'|'.join(sorted(map(re.escape, SHORTENERS | IP_LOGGERS), key=len, reverse=True))})/{_TAIL}{{2,2000}}|\d{{1,3}}(?:\.\d{{1,3}}){{3}}(?::\d{{2,5}})?/{_TAIL}{{1,2000}}"
+             rf"|[a-z0-9]+-[a-z0-9-]{{2,60}}\.(?:us|uk|app|live|pro|info|me|co|store|finance|trade|trading|exchange|fund|capital|today|world|space|website|tech|link|click|work|one|asia|digital|agency|group|money|cash|bank)\b(?:/{_TAIL}{{0,2000}})?"
+             rf"|(?:[a-z0-9-]{{1,63}}\.){{1,5}}(?:(?:(?:com|co|net|org)\.[a-z]{{2}}|com|net|org|io|xyz|top|vip|site|online|club|shop|store|cc|ai|biz|finance|exchange|trading|icu|cyou|sbs|cfd|buzz|crypto)\b(?:/{_TAIL}{{0,2000}})?"
+             rf"|(?:co|app|live|pro|info|me|ly|link|us|uk|eu|de|fr|es|nl|ru|cn|br|ng|gh|za|ca|au|pl|tk|ml|ga|cf|gq|pw|ws|gg|tv|fund|trade|world|website|space|tech|fun|click|work|today|life|dev|page|one|asia|bid|win|digital|money|cash|bank)/{_TAIL}{{1,2000}}))(?!@)",
+    "wallets": r"\b(?:bc1[a-z0-9]{20,80}|[13][a-km-zA-HJ-NP-Z1-9]{25,34}|0x[0-9a-fA-F]{40}|T[1-9A-HJ-NP-Za-km-z]{33}|ltc1[a-z0-9]{20,80}|r[1-9A-HJ-NP-Za-km-z]{27,34}|(?:EQ|UQ)[A-Za-z0-9_-]{46}|BC1[A-Z0-9]{20,80}|[LM][a-km-zA-HJ-NP-Z1-9]{25,33}|D[5-9A-HJ-NP-U][1-9A-HJ-NP-Za-km-z]{32}|[48][0-9AB][1-9A-HJ-NP-Za-km-z]{93}|[1-9A-HJ-NP-Za-km-z]{43,44})(?![\w-])|\baddr1[a-z0-9]{50,110}\b|\bG[A-Z2-7]{55}\b",
     "emails": r"(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,5}\b",
     "phones": r"(?<![\w/])\+?\d[\d ().-]{8,16}\d(?!\w)",
     "addresses": clues.STREET.pattern,
-    "routings": r"(?i:\brouting|\baba)\b[^\d\n]{0,30}(\d{9})\b(?!\d)",
-    "sortcodes": r"(?i:\bsort ?code)\b[^\d\n]{0,20}(\d\d[- ]?\d\d[- ]?\d\d)\b(?![- ]?\d)",
-    "accounts": r"(?i:\b(?:account|acct|a/c)\.? ?(?:number|no\.?|num|#)(?: is)?[ :.#-]{0,4}|\b(?:acct|a/c)[ :#]{1,3})(\d{6,26})\b(?!\d)",
+    "routings": r"(?i:\brouting|\baba|\brtn)\b[^\d\n]{0,30}(\d{9}|\d{3}[ -]\d{3}[ -]\d{3})\b(?!\d)",
+    "sortcodes": r"(?i:\bsort[ -]?code)\b[^\d\n]{0,20}(\d\d[- ]?\d\d[- ]?\d\d)\b(?![- ]?\d)",
+    "accounts": r"(?i:\b(?:account|acct|acc|a/c)\.? ?(?:number|no\.?|num|#)(?: is)?[ :.#-]{0,4}|\b(?:acct|acc|a/c)[ :#]{1,3}|\baccount: ?)(\d{6,26})\b(?!\d)",
     "cashtags": r"(?<![\w$])\$[A-Za-z][A-Za-z0-9_-]{2,19}\b",
     "ifscs": r"(?i:\bifsc)\b(?i:[ /:.#-]|code|number|is){0,20}\b([A-Z]{4}0[A-Z0-9]{6})\b",
     "swifts": r"(?i:\bswift|\bbic)\b(?i:[ /:.#-]|code|number|is|bic|swift){0,25}\b([A-Z]{4}(?:" + "|".join(COUNTRY) + r")[A-Z0-9]{2}(?:[A-Z0-9]{3})?)\b",   # the country in the middle keeps words out
-    "ibans": r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b",
+    "ibans": r"\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]{4}){2,7}(?:[ -]?[A-Z0-9]{1,4})?\b|(?<=(?i:iban) )[a-z]{2}\d{2}(?: ?[a-z0-9]{4}){2,7}(?: ?[a-z0-9]{1,4})?\b|(?<=(?i:iban): )[a-z]{2}\d{2}(?: ?[a-z0-9]{4}){2,7}(?: ?[a-z0-9]{1,4})?\b",
+    "payments": r"(?i:\b(venmo|zelle|pay ?pal|cash ?app|chime|upi|g ?pay|google pay|revolut|wise|bizum|pix)\b(?: (?:id|me|is|it to|to|tag|name|handle|user|username)){0,2}[ :=-]{1,3}(@[a-z0-9][\w.-]{2,40}|[\w.+-]{2,40}@[a-z][\w.-]{2,40}|\+?\d[\d ().-]{6,16}\d|(?<=: )(?!(?:it|me|the|and|you|send|yes|no|ok)\b)[a-z][\w.-]*\d[\w.-]*))",
 }
 
 
@@ -970,10 +1001,27 @@ def fmt_offset(h):
 
 # ---------------------------------------------------------------- analysis
 
+_LOOKS_LATIN = str.maketrans("аеорсхуіјѕАЕОРСХІЈЅТНМКВ", "aeopcxyijsAEOPCXIJSTHMKB")
+
+
+def readable(text):
+    """The text as the eye reads it: no invisible characters, one kind of space, plain letters. "S\u200bend  m\u0435" gets past every word list, and nobody types that by accident."""
+    text = re.sub("[\u00ad\u200b\u2060\ufeff\u202a-\u202e]|(?<=[A-Za-z])[\u200c-\u200f]+(?=[A-Za-z])", "", text)
+    text = "".join(unicodedata.normalize("NFKC", c) if "\U0001d400" <= c <= "\U0001d7ff" or "\uff21" <= c <= "\uff5a" or "\uff10" <= c <= "\uff19" else c for c in text)
+    if re.search("[\u0400-\u04ff]", text):
+        text = re.sub(r"[^\W\d_]+", lambda w: w.group().translate(_LOOKS_LATIN) if re.search("[a-zA-Z]", w.group()) else w.group(), text)
+    if len(re.findall(r"\w[.*]\w[.*]\w", text)) >= 4 and re.search(r"(?:[A-Za-z]\.){3}", text):   # s.e.n.d
+        text = re.sub(r"(?<=\w)\.(?=\w)", "", text)
+    text = re.sub(r"(?<!\w)[*_~]([^\W_][^\s*_~]*(?: [^\s*_~]+)*)[*_~](?!\w)", r"\1", text)   # bold letters in WhatsApp
+    text = re.sub("(?<=[A-Za-z,]) ([\U0001f300-\U0001faff\u2600-\u27bf]\ufe0f?) (?=[a-z])", " ", text) if len(re.findall("[A-Za-z,] [\U0001f300-\U0001faff\u2600-\u27bf]\ufe0f? [a-z]", text)) >= 3 else text   # one between all the words
+    text = re.sub(r"(?<![^\W\d_])(?:[^\W\d_] ){3,}[^\W\d_](?![^\W\d_])", lambda w: w.group().replace(" ", ""), text)   # s e n d
+    return re.sub(r"[^\S\n]+", " ", text)
+
+
 def analyse(messages, case, phone_tz=""):
     them, how = pick_them(messages, case)
     sent_cards = clues.cards([(i, m) for i, m in enumerate(messages) if m["sender"] == them], stamp) if them else []
-    messages = [dict(m, text=m["text"].translate(APOSTROPHES)) for m in messages]
+    messages = [dict(m, text=readable(m["text"].translate(APOSTROPHES))) for m in messages]
     messages = clues.without_secrets(messages)   # nothing below this line sees a whole card number or a password
     senders = dict(Counter(m["sender"] for m in messages))
     base = {"senders": senders, "count": len(messages),
@@ -1152,7 +1200,7 @@ def read_tricks(messages, extra, start, out, paid=False):
     """Well-known tricks by name: said in one message, or in two they sent right after each other. paid: only what the reader wrote about money already sent."""
     seen = {}   # {name: [(place, text, match)]}
     for i, m in enumerate(messages):
-        mine, after = m["sender"] != out["them"], messages[i + 1] if i + 1 < len(messages) else None
+        mine, after = m["sender"] != out["them"], next((x for x in messages[i + 1:i + 3] if x["sender"] == m["sender"]), None)   # with one short answer of the other in between at most
         if m.get("passed") and fold(m["passed"]) != fold(m["sender"]):
             continue
         here = tricks.find(m["text"], extra, mine)
@@ -1160,6 +1208,11 @@ def read_tricks(messages, extra, start, out, paid=False):
             end = len(m["text"])
             here += [(name, hit) for name, hit in tricks.find(m["text"] + "\n" + after["text"], extra, mine) if hit.start() < end < hit.end() and name not in {n for n, _ in here}]
         for name, hit in here:
+            whole = m["text"] + ("\n" + after["text"] if after else "")
+            if name == "short of money" and (splitting_costs(m["text"]) or re.search(r"\b(?:for (?:your|ur) (?:ticket|seat|share|part|half)|from (?:last )?(?:mon|tues|wednes|thurs|fri|satur|sun)day|i (?:already |just )?(?:paid|bought|booked)\b)", m["text"], re.I) and not NEEDY.search(m["text"])):
+                continue
+            if RETOLD.search(whole[max(0, len(whole[:hit.start()]) - 100):hit.start()]) or re.search(r"\b(?:told|asked|got) (?:her|him|them|my \w+)\b", whole[max(0, hit.start() - 60):hit.start() + 5], re.I):
+                continue
             text = m["text"] if hit.end() <= len(m["text"]) else m["text"] + "\n" + after["text"]
             seen.setdefault(name, []).append((i, text, hit))
     if "police fetch it" in seen:
@@ -1234,7 +1287,7 @@ def read_words(theirs, messages, out):
     start = messages[0]["at"]
     # --- which language, because the word lists only know some
     spoken = tongues.of_chat(m["text"] for _, m in theirs)
-    extra = [code for code, _ in spoken if code in tongues.WORDS]
+    extra = [code for code, _ in spoken if code in tongues.WORDS] or (list(tongues.WORDS) if not spoken else [])   # too little text to tell
     main = spoken[0][0] if spoken else ""
     if main and main != "en":
         name, reads = tongues.NAMES[main], main in tongues.WORDS
@@ -1324,15 +1377,27 @@ def read_words(theirs, messages, out):
         out["signals"].append({"level": "warn", "tag": "steps", "text": f"The chat goes the way many romance scams go, step by step: {told}. Each step alone means little, and real couples go through some of them too"})
 
     # --- things they wrote that other checks can use
-    found, more = {}, {}
+    found, more, odd = {}, {}, []
     for kind, rx in FOUND.items():
         cre = re.compile(rx, re.I if kind in ("links", "emails") else 0)
         seen = {}
         for i, m in everything:   # an account to pay into counts whoever wrote it down
-            accounts = [true_iban(x) for x in re.findall(FOUND["ibans"], m["text"])] if kind == "phones" else ()
-            for hit in cre.findall(m["text"]):
+            accounts = [re.sub(r"\W", "", x).upper() for k in ("ibans", "routings", "sortcodes", "accounts") for x in re.findall(FOUND[k], m["text"]) if k != "ibans" or true_iban(x) or re.search(r"\biban\b", m["text"], re.I)] if kind == "phones" else ()
+            if kind == "wallets":
+                hits = coins.in_text(m["text"], rx)
+            elif kind == "payments":
+                hits = [f"{x[0]}: {x[1]}" for x in cre.findall(m["text"])]
+            else:
+                hits = cre.findall(m["text"])
+            for hit in hits:
                 hit = hit.rstrip(".,;:!?")
-                if kind == "ibans" and not true_iban(hit) or accounts and any(re.sub(r"\D", "", hit) in a for a in accounts):   # letters and digits that only look like one, and pieces of one
+                if kind == "links":
+                    hit = tidy_link(hit)
+                if kind == "routings":
+                    hit = re.sub(r"\D", "", hit)
+                if kind == "ibans" and not true_iban(hit) and re.search(r"\biban\b", m["text"], re.I) and hit[:2].upper() in IBAN_LEN and abs(len(re.sub(r"\W", "", hit)) - IBAN_LEN[hit[:2].upper()]) <= 2:
+                    odd.append(re.sub(r"\W", "", hit).upper())
+                if kind == "ibans" and not true_iban(hit) or kind == "phones" and re.search(rf"(?<!\d){re.escape(hit)}/", m["text"]) or accounts and any(re.sub(r"\D", "", hit) in a for a in accounts):   # letters and digits that only look like one, and pieces of one
                     continue
                 if kind == "ibans":
                     hit = " ".join(re.findall(".{1,4}", true_iban(hit)))
@@ -1345,6 +1410,8 @@ def read_words(theirs, messages, out):
             more[kind] = len(seen) - MAX_FOUND
     if payees := clues.payees(everything, out["senders"], stamp):
         found["payees"] = payees
+    for x in list(dict.fromkeys(odd))[:3]:
+        out["signals"].append({"level": "info", "tag": "account", "text": f"The chat has a bank account number that can't be right: {x}. One of its characters is wrong or missing, so it wasn't checked. Compare it with the message"})
     out["found"], out["found_more"] = found, more
 
     # --- distinctive sentences: scripts get reused word for word
@@ -1471,7 +1538,7 @@ def main():
     problem = "Could not read any messages from the chat file. "
     try:
         path, messages = load_chat(case_dir)
-    except (OSError, zipfile.BadZipFile, zipfile.LargeZipFile, zlib.error, NotImplementedError, RuntimeError) as exc:
+    except Exception as exc:   # a damaged zip can fail in many ways
         # Say so instead of leaving the last chat's results on the page as if they were about this one.
         path, messages = "chat", []
         problem = "The chat file is a zip with a password. Unpack it first and add the .txt file. " if "encrypted" in str(exc) else "The backup has text messages with several people. Fill in their phone number, or their name as it is in your contacts. " if isinstance(exc, SeveralPeople) else "The chat file is damaged. Export it again. "

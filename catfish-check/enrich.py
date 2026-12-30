@@ -44,6 +44,7 @@ from datetime import datetime, timedelta, timezone
 import aliases
 import chat
 import clues
+import coins
 import money
 import onpage
 import records
@@ -51,8 +52,8 @@ import sites
 import sources
 import traces
 import warned
-from common import (IBAN_LEN, MAJOR_SITES, SHARED_SITES, SHORTENERS, clean_person_name, country_name, country_of, fold, host_of, load_case, looks_like_name, names_match, plural, registry_spelling, sha256,
-                    true_iban, us_state, the_country, write_atomic)
+from common import (IBAN_LEN, IP_LOGGERS, MAJOR_SITES, SHARED_SITES, SHORTENERS, clean_person_name, country_name, country_of, fold, host_of, load_case, looks_like_name, names_match, plural, registry_spelling, sha256,
+                    tidy_link, true_iban, us_state, the_country, write_atomic)
 
 UA = "Mozilla/5.0 (compatible; catfish-check/3.0; personal safety research)"
 CACHE = os.path.join(os.environ.get("CATFISH_TOOLS", os.path.expanduser("~/.local/share/catfish-check")), "cache")
@@ -76,17 +77,14 @@ FREE_MAIL = {"gmail.com", "googlemail.com", "yahoo.com", "ymail.com", "outlook.c
              "msn.com", "icloud.com", "me.com", "aol.com", "proton.me", "protonmail.com", "pm.me", "gmx.com",
              "gmx.net", "mail.com", "yandex.com", "yandex.ru", "zoho.com", "tutanota.com", "tuta.io"}
 PROTON = {"proton.me", "protonmail.com", "pm.me", "protonmail.ch"}
-IP_LOGGERS = {"grabify.link", "iplogger.org", "iplogger.com", "iplogger.ru", "2no.co", "yip.su", "blasze.com",
-              "blasze.tk", "ps3cfw.com", "iplis.ru", "02ip.ru", "ezstat.ru", "whatstheirip.com", "ipgrabber.ru",
-              "grabify.org", "lovebird.guru", "trulove.guru", "dateing.club", "shrekis.life", "headshot.monster",
-              "gaming-at-my.best", "progaming.monster", "yourmy.monster", "imageshare.best", "screenshot.best",
-              "gamingfun.me", "catsnthing.com", "catsnthings.fun", "curiouscat.club", "joinmy.site",
-              "fortnitechat.site", "fortnight.space", "stopify.co", "leancoding.co", "screenshare.host"}
 # Hosts where each customer gets a subdomain, so the subdomain is the "site".
 HOSTED = {"zendesk.com", "freshdesk.com", "intercom.help", "gitbook.io", "notion.site", "substack.com", "bigcartel.com", "square.site", "teachable.com",
           "blogspot.com", "wordpress.com", "wixsite.com", "weebly.com", "github.io", "netlify.app", "vercel.app",
           "web.app", "firebaseapp.com", "pages.dev", "herokuapp.com", "godaddysites.com", "square.site", "carrd.co",
-          "webflow.io", "myshopify.com", "sites.google.com", "notion.site", "glitch.me", "repl.co", "onrender.com"}
+          "webflow.io", "myshopify.com", "sites.google.com", "notion.site", "glitch.me", "repl.co", "onrender.com",
+          "workers.dev", "r2.dev", "ngrok-free.app", "ngrok.io", "ngrok.app", "trycloudflare.com", "duckdns.org", "azurewebsites.net", "azurestaticapps.net", "windows.net", "cloudfront.net", "framer.app", "framer.website", "lovable.app",
+          "surge.sh", "no-ip.org", "ddns.net", "fly.dev", "up.railway.app", "replit.app", "replit.dev", "bubbleapps.io", "wixstudio.com", "webnode.page", "mystrikingly.com", "softr.app", "typedream.app", "bitballoon.com", "s3.amazonaws.com", "gitlab.io", "blogspot.co.uk", "blogspot.de"}
+OPEN_ENDINGS = {"me.uk", "org.uk", "uk.com", "us.com", "eu.com", "co.com", "de.com", "gb.net", "eu.org", "my.id", "web.id", "biz.id", "in.net", "com.co", "za.com", "ru.com", "sa.com", "br.com", "cn.com", "jpn.com"}   # sold like an ending of their own
 SECOND_LEVEL = {"co", "com", "net", "org", "ac", "gov", "edu", "or", "ne", "go", "gob", "mil", "nom", "sch", "ltd", "plc"}
 MAIL_RELAYS = re.compile(r"google\.com|googlemail\.com|outlook\.com|protection\.outlook|hotmail\.com|yahoo\.com|yahoodns|"
                          r"icloud\.com|apple\.com|amazonses\.com|protonmail|proton\.me|sendgrid|mailgun|mailchimp|zoho\.|"
@@ -118,6 +116,7 @@ WATCHLISTS = [
     ("SEC PAUSE list", ""),   # read from a copy, see traces.sec_list
 ]
 WATCHLIST_MIN = 50   # fewer entries than this means the page wasn't read properly
+OFFICIAL_PAPER = re.compile(r"\b(?:bank\w*|statement|court|judge|ministry|embassy|consulate|customs|police|army|military|federal|government|pay ?slip|salary|payroll|passport|visa|identity card|licen[cs]e|certificate|insurance|hospital|contract|loan|lottery|inheritance|united nations|irs|hmrc)\b", re.I)
 DOC_EDITORS = ("photoshop", "illustrator", "canva", "gimp", "ilovepdf", "smallpdf", "sejda", "pdfescape",
                "pixelmator", "affinity", "inkscape", "pdffiller", "dochub", "online2pdf")
 THIRD_PARTY = "This may be an unrelated person, or someone whose details were stolen. Don't contact them"
@@ -142,7 +141,11 @@ def _open(req, timeout, follow=True, limit=8 << 20):
     opener = urllib.request.build_opener() if follow else urllib.request.build_opener(NoRedirect)
     try:
         with opener.open(req, timeout=timeout) as r:
-            return unpacked(r.read(limit), r.headers, limit), r.status, dict(r.headers)
+            body = r.read(limit)
+            whole = str(r.headers.get("Content-Length") or "")
+            if whole.isdigit() and len(body) < min(int(whole), limit) and req.get_method() != "HEAD":   # Python says nothing about this
+                raise ConnectionError(f"the answer was cut off after {len(body):,} of {int(whole):,} bytes")
+            return unpacked(body, r.headers, limit), r.status, dict(r.headers)
     except urllib.error.HTTPError as e:
         return unpacked(e.read(1 << 20), e.headers, 1 << 20), e.code, dict(e.headers)
 
@@ -234,7 +237,7 @@ def http(url, headers=None, timeout=12, as_json=True, method="GET", follow=True,
         data = json.loads(text)
     except ValueError:
         return status, None, hdrs
-    if cacheable and status in (200, 404) and not (host == "dns.google" and data.get("Status", 0) not in (0, 3)):
+    if cacheable and status in (200, 404) and real_answer(url, (status, data)):
         try:
             os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
             write_atomic(path, json.dumps({"status": status, "body": data}))
@@ -243,17 +246,37 @@ def http(url, headers=None, timeout=12, as_json=True, method="GET", follow=True,
     return status, data, hdrs
 
 
+NOT_THE_PAGE = re.compile(r"<title[^>]*>\s*(?:just a moment|attention required|access denied|access to this page|are you (?:a )?(?:human|robot)|verify(?:ing)? (?:that )?you|human verification|security (?:check|verification)|robot check|(?:re)?captcha|"
+                          r"pardon our interruption|before you continue|checking your browser|request (?:blocked|rejected)|too many requests|service unavailable|ddos|log ?in\b|sign ?in\b|sign ?up\b)[^<]{0,60}</title>", re.I)
+NO_SUCH = re.compile(r"not[ _-]?found|no such|n[o']t exist|unknown (?:user|account|name|address)|no (?:user|account|result|record|match)|invalid (?:user|name|handle)|never", re.I)
+
+
+def refusal(body):
+    """True for an answer that is only an error message, sent as if all was well: {"error": "rate limit exceeded"}."""
+    if not isinstance(body, dict):
+        return False
+    says = next((v for k, v in body.items() if str(k).lower() in ("error", "errors", "errormessage", "error_message", "message", "fault") and v and not isinstance(v, bool)), None)
+    if says is None:
+        return False
+    rest = {k: v for k, v in body.items() if str(k).lower() not in ("error", "errors", "errormessage", "error_message", "message", "fault", "status", "statuscode", "code", "errorcode", "success", "ok", "timestamp", "path", "requestid", "request_id") and v not in (None, [], {}, "", 0, False)}
+    return not rest and not re.fullmatch(r"\W*(?:ok|success\w*|done|fine)\W*", str(says), re.I) and not NO_SUCH.search(json.dumps(says) if not isinstance(says, str) else says)
+
+
 def real_answer(url, got, as_json=True, raw=False, also=(), empty_ok=False):
     """False for refusals, server errors and pages that aren't an answer at all, like a "prove you're human" page."""
     status, body = got[0], got[1]
     if status not in (200, 301, 302, 303, 307, 308, 404, *also):
         return False
-    if raw or not as_json or status == 404:
+    if raw or status == 404:
         return True
+    if not as_json:
+        return not (status == 200 and isinstance(body, str) and NOT_THE_PAGE.search((body or "")[:20_000]))
     if body is None:
         return empty_ok
     if isinstance(body, dict):
-        if (body.get("success") is False and "not found" not in str(body.get("error", "")).lower()) or body.get("Errors") or (url.startswith("https://dns.google/") and body.get("Status", 0) not in (0, 3)):
+        if refusal(body) or url.startswith("https://api.blockchair.com/") and not body.get("data"):
+            return False
+        if (body.get("success") in (False, 0) and "success" in body and "not found" not in str(body.get("error", "")).lower()) or body.get("Errors") or (url.startswith("https://dns.google/") and body.get("Status", 0) not in (0, 3)):
             return False
     return True
 
@@ -273,7 +296,7 @@ def look(url, headers=None, timeout=12, as_json=True, method="GET", follow=True,
         got = http(url, headers=headers, timeout=timeout, as_json=as_json, method=method, follow=follow, raw=raw, **({"data": data} if data else {}))
     except Exception as exc:
         problem = exc
-    if got is not None and pick and got[0] == 200:
+    if got is not None and pick and got[0] == 200 and not (isinstance(got[1], str) and NOT_THE_PAGE.search(got[1][:20_000])):
         got = got[0], pick(got[1] or ""), got[2]
     if got is not None and real_answer(url, got, as_json, raw, also, empty_ok):
         if path:
@@ -293,6 +316,8 @@ def look(url, headers=None, timeout=12, as_json=True, method="GET", follow=True,
         pass
     if problem:
         raise problem
+    if got[0] == 200:   # a page came, but not the answer
+        raise RuntimeError("the service sent something else than an answer")
     return got
 
 
@@ -405,7 +430,7 @@ def registrable(host):
     for n in (3, 2):
         if ".".join(parts[-n:]) in HOSTED and len(parts) > n:
             return ".".join(parts[-(n + 1):])
-    if len(parts[-1]) == 2 and parts[-2] in SECOND_LEVEL:
+    if len(parts[-1]) == 2 and parts[-2] in SECOND_LEVEL or ".".join(parts[-2:]) in OPEN_ENDINGS:
         return ".".join(parts[-3:])
     return ".".join(parts[-2:])
 
@@ -421,6 +446,8 @@ def save_image(case_dir, name, url):
     if status != 200 or len(body) < 2000 or "image" not in hdrs.get("Content-Type", "image"):
         return have
     safe = stem + (".png" if body[:4] == b"\x89PNG" else ".jpg")
+    if os.path.exists(os.path.join(case_dir, "images", safe)) and safe not in saved_pictures(case_dir):   # not one that was downloaded here
+        return have
     try:
         with open(os.path.join(case_dir, "images", safe), "wb") as f:
             f.write(body)
@@ -543,10 +570,12 @@ def email_checks(case, case_dir):
             out["signals"].append(sig("info", f"The email address contains their username @{u}, so the two likely belong to the same person"))
 
     def gravatar():
-        status, _, _ = look(f"https://www.gravatar.com/avatar/{md5}?d=404&s=400", raw=True)
+        status, picture, hdrs = look(f"https://www.gravatar.com/avatar/{md5}?d=404&s=400", raw=True)
         answered(status)
         if status != 200:
             return
+        if (picture or b"").lstrip()[:1] in (b"<", b"{") or "text/" in str((hdrs or {}).get("Content-Type", "")):
+            raise RuntimeError("the service sent something else than a picture")
         out["facts"].append(fact("Gravatar", "Has a profile picture"))
         out["found_image"] = save_image(case_dir, f"found-gravatar-{md5[:8]}", f"https://www.gravatar.com/avatar/{md5}?s=600&d=404")
         st, prof, _ = look(f"https://www.gravatar.com/{md5}.json")
@@ -568,7 +597,7 @@ def email_checks(case, case_dir):
 
     def disposable():
         text = cached_text("disposable_domains.txt", "https://raw.githubusercontent.com/disposable-email-domains/"
-                           "disposable-email-domains/main/disposable_email_blocklist.conf", good=lambda t: "<" not in t[:500])
+                           "disposable-email-domains/main/disposable_email_blocklist.conf", good=lambda t: not re.search(r"[<{\[\"]", t[:500]) and "." in t)
         if domain in set(text.split()):
             out["signals"].append(sig("bad", "Disposable (throwaway) email provider"))
 
@@ -590,6 +619,8 @@ def email_checks(case, case_dir):
     def proton():
         status, text, _ = look("https://api.protonmail.ch/pks/lookup?op=index&search=" + urllib.parse.quote(addr), as_json=False)
         answered(status)
+        if status == 200 and "info:" not in (text or "") and "pub:" not in (text or ""):
+            raise RuntimeError("the service sent something else than an answer")
         m = re.search(r"^pub:[^:]*:[^:]*:[^:]*:(\d{9,11}):", text or "", re.M)
         if m:
             made = datetime.fromtimestamp(int(m.group(1)), timezone.utc)
@@ -678,9 +709,9 @@ def header_checks(case, case_dir):
         raw = raw[real.start():]   # "Show original" at Gmail has a table above the source
     # The modern parser decodes names properly but can fail on deliberately broken headers; the old one never does.
     try:
-        return forwarded(case, _read_headers(email.message_from_bytes(raw, policy=email.policy.default)), raw)
+        return forwarded(case, _read_headers(email.message_from_bytes(shorter(raw), policy=email.policy.default)), raw)
     except Exception:
-        return forwarded(case, _read_headers(email.message_from_bytes(raw)), raw)
+        return forwarded(case, _read_headers(email.message_from_bytes(shorter(raw))), raw)
 
 
 def forwarded(case, out, raw):
@@ -702,6 +733,13 @@ def forwarded(case, out, raw):
         return out
     kept = [f for f in out["facts"] if f["label"] in ("From",)]
     return {"facts": kept, "hops": [], "name": "", "forwarded": True, "signals": [sig("warn", "This email was passed on by you, so its headers are about you and not about the person who wrote it first. Open the first email itself, choose \"Show original\" or \"View source\" there, and copy that")]}
+
+
+def shorter(raw):
+    """The headers without the endless ones: Python's reader takes minutes over a Reply-To of 100 KB, and no real one is that long."""
+    head, gap, body = raw.partition(b"\r\n\r\n" if b"\r\n\r\n" in raw[:4 << 20] and raw.find(b"\r\n\r\n") < (raw.find(b"\n\n") if b"\n\n" in raw else 1 << 40) else b"\n\n")
+    lines = re.split(rb"\n(?![ \t])", head)
+    return b"\n".join(line[:4000] if re.match(rb"(?i)(?:from|to|cc|bcc|reply-to|return-path|sender|delivered-to|date|message-id|subject|x-original-to):", line) else line[:20_000] for line in lines[:600]) + gap + body
 
 
 def _read_headers(msg):
@@ -884,6 +922,8 @@ def profile_checks(case, case_dir):
     def telegram(u):
         status, html, _ = look(f"https://t.me/{urllib.parse.quote(u)}", as_json=False, headers={"Accept": "text/html"})
         answered(status)
+        if status == 200 and "tgme_" not in (html or "") and "telegram" not in (html or "").lower():
+            raise RuntimeError("the page wasn't Telegram's")
         if status != 200 or "tgme_page_title" not in (html or ""):
             return
 
@@ -938,9 +978,9 @@ def wayback_checks(case, links):
     def at_wayback(target):
         status, d, _ = look("https://web.archive.org/cdx/search/cdx?output=json&limit=1&fl=timestamp&url="
                             + urllib.parse.quote(target, safe=""), timeout=20)
-        if status != 200:
+        if status != 200 or not isinstance(d, list):
             raise RuntimeError(f"HTTP {status}")
-        if isinstance(d, list) and len(d) > 1:
+        if len(d) > 1:
             ts = d[1][0]
             when = datetime.strptime(ts[:8], "%Y%m%d").replace(tzinfo=timezone.utc)
             out.append({"url": target, "first": iso_day(when), "age": age_text(when),
@@ -974,6 +1014,7 @@ CLAIMS = [
 # Which entries in the medical registry fit the job they claim, by the start of the registry's own specialty codes.
 MEDICAL_JOBS = (("physician assistant", r"\bphysician'?s?'? (assistant|associate)\b", ("363A",)), ("nurse", r"\bnurse\b", ("163W", "164", "363L", "364S", "3675")), ("dentist", r"\bdentist\b", ("122",)), ("pharmacist", r"\bpharmacist\b", ("1835",)),
                 ("chiropractor", r"\bchiropractor\b", ("111N",)), ("paramedic", r"\b(paramedic|medic)\b", ("146",)), ("doctor", r"", ("20", "1223S")))
+NOT_THE_JOB = re.compile(r"\b(?:retired|former(?:ly)?|ex|was|secretary|assistant|receptionist|student|trainee|intern|(?:works?|working|assistant|secretary) (?:to|for)|(?:to|for) an? )\b", re.I)
 FINRA_CLAIM = r"\b(stock ?broker|financial advis[eo]r|investment advis[eo]r|wealth manager|registered rep)"
 
 
@@ -1003,7 +1044,7 @@ def story_checks(case, flights=(), ships=()):
         def ask(where):
             params = {"version": "2.1", "first_name": reg_first, "last_name": reg_last, "limit": 200, **where}
             status, d, _ = look("https://npiregistry.cms.hhs.gov/api/?" + urllib.parse.urlencode(params), timeout=20)
-            if status != 200 or not isinstance(d, dict) or d.get("Errors"):
+            if status != 200 or not isinstance(d, dict) or d.get("Errors") or "results" not in d:
                 raise RuntimeError(str((d or {}).get("Errors") or f"HTTP {status}")[:120])
             found = [r for r in d.get("results") or [] if same_name(*(f"{x.get('first_name', '')} {x.get('last_name', '')}" for x in [r.get("basic") or {}, *(r.get("other_names") or [])]))]
             return found, len(d.get("results") or []) >= 200
@@ -1041,7 +1082,7 @@ def story_checks(case, flights=(), ships=()):
     def orcid():
         status, d, _ = look("https://pub.orcid.org/v3.0/expanded-search/?rows=6&q=" +
                             urllib.parse.quote('given-names:"{}" AND family-name:"{}"'.format(*(re.sub(r'["\\\\]', "", n) for n in (first, last)))), timeout=20)
-        if status != 200 or not isinstance(d, dict):
+        if status != 200 or not isinstance(d, dict) or not ("expanded-result" in d or "num-found" in d):
             raise RuntimeError(f"HTTP {status}")
         res = [{"label": f"{r.get('given-names', '')} {r.get('family-names', '')}".strip(),
                 "sub": ", ".join((r.get("institution-name") or [])[:3]), "url": "https://orcid.org/" + r.get("orcid-id", "")}
@@ -1053,9 +1094,9 @@ def story_checks(case, flights=(), ships=()):
     def brokercheck():
         status, d, _ = look("https://api.brokercheck.finra.org/search/individual?" + urllib.parse.urlencode(
             {"query": f"{reg_first} {reg_last}", "hl": "true", "includePrevious": "true", "nrows": 100, "start": 0, "r": 25, "wt": "json"}), timeout=20)
-        if status != 200 or not isinstance(d, dict):
+        if status != 200 or not isinstance(d, dict) or not isinstance(d.get("hits"), dict):
             raise RuntimeError(f"HTTP {status}")
-        answer = d.get("hits") or {}
+        answer = d["hits"]
         people = lambda s: [f"{s.get('ind_firstname', '')} {s.get('ind_lastname', '')}", *map(str, s.get("ind_other_names") or [])]   # noqa: E731
         hits = [h for h in answer.get("hits") or [] if same_name(*people(h.get("_source") or {}))]
         active = lambda h: "Active" in (h.get("_source", {}).get("ind_bc_scope"), h.get("_source", {}).get("ind_ia_scope"))   # noqa: E731
@@ -1075,7 +1116,7 @@ def story_checks(case, flights=(), ships=()):
                  "A matching name is not confirmation. " + THIRD_PARTY + ".", res)
         else:
             item("US broker / adviser registry (FINRA)", "not_found", f"No FINRA registration under \"{reg_first} {reg_last}\". This matters only "
-                 "if they say they are a US broker or adviser: people who sell investments in the US have to be registered.", level="warn")
+                 "if they say they are a US broker or adviser: people who sell investments in the US have to be registered, under the name they had then.", level="warn" if loc_country == "US" or state else "info")
 
     jobs = []
     can_lookup = bool(reg_first and reg_last)
@@ -1111,7 +1152,7 @@ def story_checks(case, flights=(), ships=()):
             {"label": "Find the state PE board (NCEES)", "url": "https://ncees.org/state-licensing-boards/"},
             {"label": "Search name + license", "url": "https://www.google.com/search?q=" + q(f'"{full}" professional engineer license')}])
     if "finance" in kinds:
-        if can_lookup and in_us and re.search(FINRA_CLAIM, occupation):
+        if can_lookup and in_us and re.search(FINRA_CLAIM, occupation) and not NOT_THE_JOB.search(occupation):
             jobs.append(("FINRA BrokerCheck", brokercheck))
         item("Investment claims", "manual", "An offer to teach you trading or to share an \"insider\" platform matches the "
              "pig-butchering pattern. Add any site they send you to this check.", links=[
@@ -1245,6 +1286,18 @@ def foreign_letters(host):
     return sig("info", f"The address has letters outside a to z: {shown}. Normal for sites in many languages. Check it isn't a copy of a name you know")
 
 
+def onward(url):
+    """The address a big site's own forwarding link leads to, or ''."""
+    host = host_of(url)
+    if not host:
+        return ""
+    parts = urllib.parse.urlsplit(url)
+    if (host, parts.path.rstrip("/")) not in {("google.com", "/url"), ("l.facebook.com", "/l.php"), ("lm.facebook.com", "/l.php"), ("l.instagram.com", ""), ("youtube.com", "/redirect"), ("l.messenger.com", "/l.php"), ("vk.com", "/away.php"), ("steamcommunity.com", "/linkfilter")}:
+        return ""
+    query = urllib.parse.parse_qs(parts.query)
+    return next((v[0] for k in ("q", "url", "u", "to") if (v := query.get(k)) and re.match(r"https?://", v[0], re.I) and host_of(v[0])), "")
+
+
 def link_checks(case, extra=(), pictured=(), case_dir="", mailed=()):
     """Every link they sent, the ones in the chat (extra) and in pictures and documents (pictured), and the site behind their email address (mailed)."""
     watch, scam, official, opened, lists_read, official_read = {}, {}, {}, {}, 0, 0
@@ -1261,13 +1314,21 @@ def link_checks(case, extra=(), pictured=(), case_dir="", mailed=()):
             return None, exc, ""
 
     def one(raw, source):
-        url = raw if re.match(r"^https?://", raw, re.I) else "http://" + raw
+        url = tidy_link(raw)
+        url = url if re.match(r"^https?://", url, re.I) else "http://" + url
+        for _ in range(3):   # google.com/url?q=... and the like: the real address is in the link itself
+            inside = onward(url)
+            if not inside:
+                break
+            url = inside
         r = {"input": raw, "final": url, "domain": "", "hops": [], "facts": [], "signals": [], "links": [], "source": source,
              "country": "", "registered": "", "expanded": True}
         host = host_of(url)
         if not host:
             r["signals"].append(sig("info", "This isn't a complete web address, so it couldn't be checked"))
             return r
+        if re.match(r"https?://[^/?#]*@", url, re.I):
+            r["signals"].append(sig("bad", f"The link is written to look like another site. The part before the @ means nothing: it opens {host}", "copies"))
         if registrable(host) in IP_LOGGERS:
             r["domain"] = registrable(host)
             r["signals"].append(sig("bad", "This is an IP-logger link. Opening it shows them your IP address and rough location. Don't open it"))
@@ -1307,6 +1368,8 @@ def link_checks(case, extra=(), pictured=(), case_dir="", mailed=()):
             return r
         if made := clues.posted(r["final"]):
             r["facts"].append(fact("Put online", f"{iso_day(made)} ({age_text(made)})"))
+        if domain in MAJOR_SITES and (shared := next((s for s in SHARED_SITES | HOSTED if host == s or host.endswith("." + s)), "")):
+            domain = r["domain"] = shared
         if domain in MAJOR_SITES:
             r["signals"].append(sig("info", f"{domain} is a well-known site. The page on it could still be anything"))
             return r
@@ -1393,7 +1456,7 @@ def link_checks(case, extra=(), pictured=(), case_dir="", mailed=()):
         check(f"Licensed crypto firms {domain}", sites.licence, host, domain, r)
         fake = sites.imitates(host, domain)
         if fake and (r.get("rank") or (r["registered"] and days_since(parse_date(r["registered"])) > 8 * 365)):   # fakes are new and nobody visits them
-            fake = None if fake["level"] == "warn" else sig("warn", fake["text"] + ". It is " + ("one of the million most visited sites" if r.get("rank") else "an old site") + ", so it may be a firm of its own", "copies")
+            fake = None if fake["level"] != "bad" else sig("warn", fake["text"] + ". It is " + ("one of the million most visited sites" if r.get("rank") else "an old site") + ", so it may be a firm of its own", "copies")
         if fake:
             r["signals"].append(fake)
         check(f"Known exchanges {domain}", sites.exchange, host, domain, r.pop("title", ""), r)
@@ -1470,40 +1533,30 @@ def wallet_checks(case, extra=()):
         return f"${n:,.0f}" if isinstance(n, (int, float)) else "?"
 
     def one(addr, source):
-        addr = addr.strip()
-        if addr.lower().startswith("bc1"):
-            addr = addr.lower()
+        addr = coins.tidy(addr)
         w = {"address": addr, "chain": "", "facts": [], "signals": [], "source": source, "first_used": "", "links": [
             {"label": "Chainabuse reports", "url": "https://www.chainabuse.com/address/" + addr}]}
-        if re.fullmatch(r"(bc1[a-z0-9]{20,80}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})", addr):
-            w["chain"] = "Bitcoin"
-        elif re.fullmatch(r"0x[0-9a-fA-F]{40}", addr):
-            w["chain"] = "Ethereum / EVM"
-        elif re.fullmatch(r"T[1-9A-HJ-NP-Za-km-z]{33}", addr):
-            w["chain"] = "Tron"
-        elif re.fullmatch(r"(ltc1[a-z0-9]{20,80}|[LM][a-km-zA-HJ-NP-Z1-9]{25,34})", addr):
-            w["chain"] = "Litecoin"
-        elif re.fullmatch(r"r[1-9A-HJ-NP-Za-km-z]{24,34}", addr):
-            w["chain"] = "XRP"
-        elif re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{43,44}", addr):
-            w["chain"] = "Solana"
-        elif re.fullmatch(r"(EQ|UQ)[A-Za-z0-9_-]{46}", addr):
-            w["chain"] = "TON"
-        elif re.fullmatch(r"addr1[a-z0-9]{50,110}", addr):
-            w["chain"] = "Cardano"
-        elif re.fullmatch(r"G[A-Z2-7]{55}", addr):
-            w["chain"] = "Stellar"
-        elif re.fullmatch(r"D[5-9A-HJ-NP-U][1-9A-HJ-NP-Za-km-z]{32}", addr):
-            w["chain"] = "Dogecoin"
-        else:
+        w["chain"], right = coins.coin(addr)
+        if not w["chain"]:
             w["signals"].append(sig("info", "Not the format of a Bitcoin, Ethereum, Tron, TON, Solana, XRP, Litecoin, Dogecoin, Cardano or Stellar address. Check it was copied in full"))
             return w
+        if right is False and w["chain"].startswith("Eth"):   # it still leads to the same wallet, so the lookups go on
+            w["wrong"] = True
+            w["signals"].append(sig("info", "The capital letters in this address don't fit together, so a character in it may be wrong. Compare it with the message it came from"))
+        elif right is False:
+            w["wrong"] = True
+            w["signals"].append(sig("info", f"This address has a mistake in it: the check built into {w['chain'].split(' /')[0]} addresses doesn't come out right, so a character is wrong or missing. It wasn't looked up. Compare it with the message it came from"))
+            return w
+        if w["chain"] == "Monero":
+            w["signals"].append(sig("info", "Monero keeps every payment secret, so nobody can look up what this wallet did. Exchanges in many countries stopped selling it for that reason"))
 
         def blockchair(chain):
             status, d, _ = look(f"https://api.blockchair.com/{chain}/dashboards/address/{addr}?limit=0", timeout=20)
             if status != 200 or not isinstance(d, dict):
                 raise RuntimeError(f"HTTP {status}")
-            a = next(iter((d.get("data") or {}).values()), {}).get("address", {})
+            a = (next(iter((d.get("data") or {}).values()), None) or {}).get("address")
+            if not isinstance(a, dict) or a.get("transaction_count") is None:
+                raise RuntimeError("the answer had no numbers in it")
             txs = a.get("transaction_count") or 0
             # Its Ethereum answers can say 0 transactions for a wallet full of money, so a 0 is only believed for Bitcoin.
             sure = chain == "bitcoin" or chain == "dogecoin" and a.get("balance_usd") is not None
@@ -1595,7 +1648,7 @@ def wallet_checks(case, extra=()):
         w["signals"].append(sig("warn", "Crypto payments can't be reversed or traced back to a person"))
         return settle(w)
 
-    mine = list(case.get("wallets") or [])
+    mine = list(dict.fromkeys(filter(None, map(coins.tidy, case.get("wallets") or []))))
     others = [a for a in extra if a not in mine]
     room = max(0, MAX_WALLETS - len(mine))
     if len(others) > room:
@@ -1610,7 +1663,7 @@ def iban_checks(case, found=None, cards=()):
     """The accounts they typed in, and with found (what the chat has, by kind) the ones from the chat."""
     found = found or {}
     loc_country = country_of(case.get("location", ""))
-    mine = [v for kind, v in map(money.typed, case.get("ibans") or []) if v and kind in ("ibans", "accounts")]
+    mine = [v for kind, v in money.all_typed(case) if v and kind in ("ibans", "accounts")]
     # In a chat, letters and digits can look like an IBAN by accident. Those fail the checksum.
     theirs = [i for i in dict.fromkeys(map(true_iban, found.get("ibans", []))) if i and i not in mine]
     out, more = money.bank_numbers(case, found, cards)
@@ -1762,7 +1815,7 @@ def document_checks(case_dir):
     except (OSError, ValueError, AttributeError):
         pictured = {}
     out = []
-    for name in files:
+    def one(name):
         m = meta.get(name)
         path = os.path.join(doc_dir, name)
         with open(path, "rb") as f:
@@ -1793,9 +1846,6 @@ def document_checks(case_dir):
                 d["facts"].append(fact(label, val[:120]))
         tools = " ".join(str(m.get(k, "")) for k in ("CreatorTool", "Creator", "Producer", "Software", "HistorySoftwareAgent")).lower()
         hit = next((e for e in DOC_EDITORS if re.search(rf"\b{e}(?![a-z])", tools)), None)   # Canvas is a school's program
-        if hit:
-            d["signals"].append(sig("warn", f"Made or edited with {hit.title()}. Banks, courts and government offices rarely "
-                                            "issue documents from this kind of tool", "edited"))
         c, c_zone = _doc_time(m.get("CreateDate"))
         mod, m_zone = _doc_time(m.get("ModifyDate"))
         if c:
@@ -1831,7 +1881,19 @@ def document_checks(case_dir):
             read_document(d, words, claimed, own)
         elif isinstance(pictured, dict) and isinstance(pictured.get(d["sha256"]), dict):
             read_document(d, str(pictured[d["sha256"]].get("text") or ""), claimed, own)
-        out.append(d)
+        if hit:
+            read = words if words.strip() else str((pictured.get(d["sha256"]) or {}).get("text") or "") if isinstance(pictured.get(d["sha256"]), dict) else ""
+            home_made = hit in ("canva", "affinity", "inkscape") and read.strip() and not OFFICIAL_PAPER.search(name.replace("_", " ") + " " + read)   # a CV or a plumber's bill is made there every day
+            d["signals"].append(sig("info", f"Made with {hit.title()}, like many CVs, invitations and bills of small firms. A bank, a court or an office wouldn't use it", "edited") if home_made else
+                                sig("warn", f"Made or edited with {hit.title()}. Banks, courts and government offices rarely issue documents from this kind of tool", "edited"))
+        return d
+
+    for name in files:
+        try:
+            out.append(one(name))
+        except Exception as exc:   # one damaged or booby-trapped file mustn't take the findings about the others with it
+            print(f"  ! {name}: {type(exc).__name__}", file=sys.stderr)
+            out.append({"file": name, "facts": [], "signals": [sig("warn", "This file couldn't be read, because something in it is damaged or was made to break programs. Ask for it again as a PDF or a photo", "edited")], "sha256": "", "author": "", "created": "", "ids": [], "unread": True})
     return out
 
 
@@ -2002,6 +2064,17 @@ def photo_links(case_dir):
     return list(dict.fromkeys(found))
 
 
+def photo_wallets(case_dir):
+    """Crypto addresses in QR codes and in writing on the pictures they sent."""
+    try:
+        with open(os.path.join(case_dir, "results", "photos.json"), encoding="utf-8") as f:
+            read = json.load(f).get("read") or {}
+        found = [coins.tidy(x) for r in read.values() if isinstance(r, dict) for k in ("qr", "wallets") for x in r.get(k) or [] if not re.match(r"https?:", str(x), re.I)]
+    except (OSError, ValueError, AttributeError, TypeError):
+        return []
+    return [a for a in dict.fromkeys(found) if (got := coins.coin(a))[0] and got[1] is not False]   # a letter misread from a picture isn't their mistake
+
+
 def chat_part(case_dir, part):
     try:
         with open(os.path.join(case_dir, "results", "chat.json"), encoding="utf-8") as f:
@@ -2069,6 +2142,7 @@ def main():
     links = answer or []
     out = {
         "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "about": {k: case.get(k) or "" for k in ("name", "phone", "email", "usernames", "variants", "links", "wallets", "ibans", "occupation", "employer", "location", "profile_url")},   # what these answers are about
         "email": email_checks(case, case_dir),
         "headers": headers,
         "phone": phone_checks(case),
@@ -2077,7 +2151,7 @@ def main():
         "links": links,
         "wayback": wayback_checks(case, links),
         "weather": check("Weather", traces.weather, case, chat_weather(case_dir), chat_sky(case_dir)) if chat_weather(case_dir) or chat_sky(case_dir) else None,
-        "wallets": check("Wallets", offline_ok(wallet_checks), case, wrote.get("wallets", [])) or [],
+        "wallets": check("Wallets", offline_ok(wallet_checks), case, list(dict.fromkeys(wrote.get("wallets", []) + photo_wallets(case_dir)))) or [],
         "ibans": check("IBAN", iban_checks, case, wrote, [c for c in chat_part(case_dir, "cards") if re.fullmatch(r"\d{8}", str(c.get("bin")))]) or [],
         "documents": papers,
         "mrz": check("MRZ", mrz_checks, case),

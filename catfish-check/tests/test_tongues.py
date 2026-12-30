@@ -1,7 +1,6 @@
 """Tests for chats that aren't in English: which language it is, the scam phrases of six of them, names and ages, and saying so when a language can't be read."""
 
 import os
-import re
 import sys
 import unittest
 from datetime import datetime, timedelta

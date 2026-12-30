@@ -27,12 +27,14 @@ import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
+import coins
 import enrich
 import sources
 from common import load_case, parse_gps, plural, sha256, write_atomic
 
 try:
     from PIL import Image, ImageOps
+    Image.MAX_IMAGE_PIXELS = 40_000_000   # twice that is refused. A small file can hold a picture that fills all memory
 except ImportError:
     Image = None
 
@@ -106,7 +108,7 @@ def read_picture(path):
                 seen.append("\n".join(" ".join(w) for w in rows.values()))
         text = "\n".join(seen)
         for kind in ("links", "emails", "phones", "wallets"):
-            hits = (h.rstrip(".,;:!?") for h in re.findall(chat.FOUND[kind], text, re.I if kind in ("links", "emails") else 0))
+            hits = coins.in_text(text, chat.FOUND[kind]) if kind == "wallets" else (h.rstrip(".,;:!?") for h in re.findall(chat.FOUND[kind], text, re.I if kind in ("links", "emails") else 0))
             out[kind] = list(dict.fromkeys(h for h in hits if kind != "phones" or len(re.sub(r"\D", "", h)) >= 10))[:5]
         out["handles"] = list(dict.fromkeys(h for h in HANDLE.findall(text) if not h.isdigit()))[:5]
         mark = WATERMARKS.search(text)
@@ -125,13 +127,14 @@ def read_all(case_dir, kept):
             if os.path.splitext(f)[1].lower() in PHOTO_TYPES and not re.match(r"found-[a-z0-9]+-", f):
                 files.setdefault(sha256(os.path.join(folder, f)), os.path.join(folder, f))
     kept = {k: v for k, v in kept.items() if k in files}
-    todo = [k for k in files if k not in kept][:MAX_READ]
+    todo, unread = [k for k in files if k not in kept][:MAX_READ], []
 
     def one(k):
         try:
             return k, read_picture(files[k])
-        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+        except Exception as exc:   # Pillow has many ways to fail on a damaged or booby-trapped picture, and the other pictures still have to be read
             print(f"  ! {os.path.basename(files[k])}: {type(exc).__name__}", file=sys.stderr)
+            unread.append(os.path.basename(files[k]))
             return k, None
     with ThreadPoolExecutor(3) as pool:
         kept.update((k, v) for k, v in pool.map(one, todo) if v)

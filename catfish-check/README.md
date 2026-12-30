@@ -244,7 +244,8 @@ trailing digits) and runs them through Sherlock only.
 ```
 
 Running `run` again with the same name adds to the case. New photos and handles are added, other
-flags overwrite old values, and saved details are reused. The slow username and email scans are
+flags overwrite old values, and saved details are reused. A new chat or new email headers replace the old ones,
+which stay in the case under `input/earlier/`. The slow username and email scans are
 reused unless the handles changed (add `--refresh` to redo them; if the new scan is blocked, the earlier
 one stays), so adding one photo takes seconds. Each run also cross-checks the case against all your others and refreshes any it matches.
 
@@ -481,7 +482,7 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 python3 -m unittest discover -s tests
 ```
 
-790 tests cover the offline logic directly, every online service through canned responses in
+816 tests cover the offline logic directly, every online service through canned responses in
 `tests/mock_services.py`, how accounts are joined, and regression cases for false positives (innocent chat messages,
 accented names, foreign phone numbers, common job titles). `tests/test_whole.py` runs the whole program on a made-up scammer
 with 44 planted clues, which all have to reach the page, and on six honest people, who have to come out clean. They don't prove the live services still answer in that format.
@@ -496,7 +497,7 @@ with 44 planted clues, which all have to reach the page, and on six honest peopl
     dashboard.html       open this
     images/              copies of the photos (+ flipped/)
     documents/           documents they sent
-    input/               chat export and email headers
+    input/               chat export and email headers (replaced ones in earlier/)
     results/             raw tool output, enrich.json, chat.json, runlog.jsonl, index.json,
                          imgcache.json (so rebuilds don't re-read every photo),
                          answers/ (what each online lookup said last),

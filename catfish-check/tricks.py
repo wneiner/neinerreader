@@ -41,6 +41,18 @@ TRICKS = {
     "found your money": ("bad", "recovery", "Lost money was \"found\", for a fee", "People who were cheated once are looked for with such offers. The real authorities don't charge for it"),
     "task needs a deposit": ("bad", "tasks", "Paid tasks where you have to put money in", "They pay a little at first. After that every step costs more than the last, and nothing comes back"),
     "refund needs a login": ("bad", "identity", "A refund that needs your card or bank login", "Tax offices and energy companies pay to an account number. They don't ask for a card or a login by message"),
+    "short of money": ("warn", "money", "Is short of money and asks you", "Before you send anything to somebody you never met: ask yourself why it is you, and not their family, employer or bank. Money sent to a stranger almost never comes back"),
+    "arrest unless paid": ("bad", "threat", "Threatens you with arrest, a fine or deportation", "No police, court, tax or immigration office does that by phone or chat, and \"digital arrest\" doesn't exist. Hang up, and call the office on a number you look up yourself"),
+    "bail": ("bad", "money", "Money for bail or a court, because somebody is in trouble", "Call the person on the number you always had, or somebody close to them. No court sends a courier for cash"),
+    "recorded you": ("bad", "threat", "Threatens to show a recording of you", "Don't pay, and stop answering. Paying brings the next demand. Keep the messages. What helps is under \"What to do now\""),
+    "uses your account": ("bad", "mule", "Wants to use your bank account or card", "It's how stolen money is passed on, and the account holder is the one the police find. Don't lend an account, and send nothing on"),
+    "parcels for others": ("bad", "mule", "Parcels to receive, relabel and send on", "Such goods are bought with stolen cards, and your address is the one on them. The wages don't come"),
+    "carry a bag": ("bad", "mule", "Wants you to carry a bag for somebody", "People have gone to prison for years for what was hidden in such a bag. Never carry one you didn't pack yourself"),
+    "prize costs": ("bad", "fortune", "A prize that costs postage or needs your card", "It's about the card: a small payment there often starts a costly subscription, or empties the card"),
+    "fake support": ("bad", "remote", "Technical \"support\" that wants you to press keys or read out numbers", "Microsoft, Apple and banks don't call or write about viruses. With those keys or numbers a stranger gets into your computer"),
+    "card to prove age": ("bad", "identity", "Your card is needed \"to prove your age\"", "A card proves no age. It gets charged every month, or its number is sold"),
+    "pet with extra costs": ("warn", "money", "A pet you haven't seen, with one cost after another", "First comes the shipping, then a crate, then insurance. Go and see the animal, or leave it"),
+    "allowance costs first": ("bad", "story", "Promises you an allowance, but you pay first", "Whoever wants to give you money doesn't need yours first"),
     "you paid": ("info", "paid", "You wrote that you sent money", "If you have never met them, call your bank or the card company today and say it was a scam. The first hours count most, and \"What to do now\" says what else helps"),
 }
 YOURS = {"pays per message", "you paid"}   # what the reader says counts too

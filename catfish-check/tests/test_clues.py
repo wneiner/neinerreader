@@ -245,7 +245,7 @@ class Money(unittest.TestCase):
     def test_bitcoin_owner_and_other_coins(self):
         btc = "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"
         self.assertIn("belongs to Kraken", text_of(self.wallet(btc, {"https://www.walletexplorer.com/": page({"found": True, "label": "Kraken.com"})})))
-        self.assertIn("1.5000 LTC", [f["value"] for f in self.wallet("LcHKx7oEb2GbiMZPGmbgt4D1VnZRZHwkbh")["facts"]])
+        self.assertIn("1.5000 LTC", [f["value"] for f in self.wallet("LdhAFf9tEbdZsZANz3HeFcNfdmFmvui4dD")["facts"]])
         self.assertIn("2.0000 SOL", [f["value"] for f in self.wallet("9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM")["facts"]])
         self.assertIn("no record", text_of(self.wallet("rEb8TK3gBgk5auZkwc6sHnwrGVJH8DuaLh")))
 

@@ -13,7 +13,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import clues
-from common import HOW, country_name, country_of, fold, home_zone, name_relation, names_match, only_surname_differs, plural, the_country
+from common import HOW, country_name, country_of, fold, home_zone, land_with_clock, name_relation, names_match, only_surname_differs, plural, the_country
 
 A3 = dict(x.split(":") for x in ("ARE:AE AUT:AT AUS:AU BEL:BE BGR:BG BRA:BR CAN:CA CHE:CH CIV:CI CMR:CM CHN:CN COL:CO CYP:CY CZE:CZ D:DE DEU:DE DNK:DK EST:EE EGY:EG ESP:ES FIN:FI FRA:FR GBR:GB GEO:GE GHA:GH GRC:GR HKG:HK HRV:HR HUN:HU IDN:ID IRL:IE ISR:IL "
           "IND:IN ITA:IT JPN:JP KEN:KE KHM:KH KOR:KR LTU:LT LUX:LU LVA:LV MAR:MA MMR:MM MLT:MT MEX:MX MYS:MY NGA:NG NLD:NL NOR:NO NZL:NZ OMN:OM PHL:PH PAK:PK POL:PL PRT:PT ROU:RO RUS:RU SAU:SA SYC:SC SWE:SE SGP:SG THA:TH TUR:TR UKR:UA USA:US VNM:VN ZAF:ZA").split())
@@ -64,11 +64,12 @@ def clocks(case, enrich, chat, images, tied, rare):
     once marks the ones from a single day, which a trip explains."""
     out, e, chat = [], enrich or {}, chat or {}
     zone = case.get("their_timezone") or home_zone(case.get("location", ""))
+    told_lands = [c for c in chat.get("lands") or [] if c != country_of(case.get("location", ""))]   # a soldier who writes "I'm in Germany until March" has a German clock
     now, hours, head = offset_of(zone), chat.get("hours") or {}, e.get("headers") or {}
 
     def add(what, source, offset, home, once=False):
         if isinstance(offset, (int, float)) and isinstance(home, (int, float)):
-            out.append({"what": what, "source": source, "offset": offset, "home": home, "once": once})
+            out.append({"what": what, "source": source, "offset": offset, "home": home, "once": once, "told": land_with_clock(offset, told_lands, day_of(chat.get("last"))) if gap(offset, home) > 2 else ""})
 
     def that_day(stamp):
         try:
@@ -121,17 +122,24 @@ def agreeing(seen):
     return best if len(best) >= 2 else []
 
 
+def day_of(stamp):
+    try:
+        return datetime.fromisoformat(str(stamp)[:10]).replace(hour=12)
+    except ValueError:
+        return None
+
+
 def said_ages(chat):
     return [n for t in (chat or {}).get("told") or [] if isinstance(t, dict) and t.get("label") == "Age" for q in t.get("quotes") or [] for n in clues.ages(str(q.get("text"))) if 18 <= n <= 90]
 
 
-def passport_age(mrz):
-    """Their age by the birth date in the code lines of a passport or ID card, or None."""
+def passport_age(mrz, chat=None):
+    """Their age by the birth date in the code lines of a passport or ID card, or None. At the time of the chat, which can be a while ago."""
     born = next((f.get("value") for f in (mrz or {}).get("fields") or [] if f.get("label") == "Born"), "")
     m = re.fullmatch(r"(\d{4})-(\d\d)-(\d\d)", str(born))
     if not m or not (mrz or {}).get("valid"):
         return None
-    today, (y, mo, d) = datetime.now(), map(int, m.groups())
+    today, (y, mo, d) = day_of((chat or {}).get("last")) or datetime.now(), map(int, m.groups())
     return today.year - y - ((today.month, today.day) < (mo, d))
 
 
@@ -186,25 +194,34 @@ def build(case, enrich, chat, phone, email, images, identity, linked, names, pla
     for shown, members in other.items():   # "Peter L." and "Peter Lindqvist" are one name
         key = next((k for k in merged if names_match(shown, k) is True or names_match(k, shown) is True), shown)
         merged.setdefault(max(key, shown, key=len), merged.pop(key, []) + members)
-    against = [(f"{shown}: {', '.join(independent(m))}" + (". The first name is the same, so it can be a married name" if (married := only_surname_differs(shown, name)) else ". Only a first name, so it can be a nickname or an English name" if (lone := len(shown.split()) < 2) else ""), {"surname"} if married or lone else keys(m)) for shown, m in merged.items()]
+    paper = lambda m: all(str(x["source"]).startswith("Document ") for x in m)   # noqa: E731  a payslip is written by a clerk
+    if len(merged) > 1:   # a clerk's name on one paper and the last owner of the phone number are two innocent things, not one lie told twice
+        most = max(len(keys(m)) for m in merged.values())
+        merged_keys = {s: {"one of the other names"} if most < 2 else keys(m) for s, m in merged.items()}
+    else:
+        merged_keys = {s: keys(m) for s, m in merged.items()}
+    hints += [f"{shown}: {', '.join(independent(m))}. That can be whoever made the paper" for shown, m in merged.items() if paper(m) and len(merged) > 1]
+    merged = {s: m for s, m in merged.items() if not (paper(m) and len(merged) > 1)}
+    against = [(f"{shown}: {', '.join(independent(m))}" + (". The first name is the same, so it can be a married name" if (married := only_surname_differs(shown, name)) else ". Only a first name, so it can be a nickname or an English name" if (lone := len(shown.split()) < 2) else ""), {"surname"} if married or lone else merged_keys[shown]) for shown, m in merged.items()]
     solid, typed = [x for x in fits if x["source"] in OUTSIDE], [x for x in fits if x["source"] not in OUTSIDE]
     add("Name", name, [f"Same name: {', '.join(independent(solid))}"] if solid else [], against, [*dict.fromkeys(close), *hints, note], soft=[f"Same name: {', '.join(independent(typed))}. " + ("Scammers do send stolen papers" if any("Passport" in x["source"] for x in typed) else "They typed that in themselves")] if typed else [], serious=any(len(independent(m)) >= 2 and len(shown.split()) > 1 and not only_surname_differs(shown, name) for shown, m in merged.items()))
 
     # age
     ages = said_ages(chat)
     proofs = [(p["age"], f"{label(p)} says {p['age']}", {"handle": p["handle"], "site": p["platform"]}) for p in e.get("profiles") or [] if isinstance(p.get("age"), int)]
-    if (by_passport := passport_age(e.get("mrz"))) is not None:
+    if (by_passport := passport_age(e.get("mrz"), chat)) is not None:
         proofs.append((by_passport, f"The passport or ID they sent makes them {by_passport}", {}))
     if ages:
-        near = lambda n: min(abs(n - a) for a in ages) <= 2   # noqa: E731
+        since = max(0, datetime.now().year - (day_of(chat.get("last")) or datetime.now()).year)   # a profile shows their age today
+        near = lambda n, x={}: min(min(abs(n - a), abs(n - since - a) if x else 99) for a in ages) <= 2   # noqa: E731,B006
         try:
             years = int(str(chat["last"])[:4]) - int(str(chat["first"])[:4])   # birthdays during a long chat
         except (KeyError, ValueError):
             years = 0
         several = [str(a) for a in dict.fromkeys(ages)] if max(ages) - min(ages) >= 2 + years else [str(ages[-1])]
         add("Age", " and ".join(several), [], ([(f"In the chat they said {' and '.join(several)}", {"chat"})] if len(several) > 1 else []) +
-            [(t, keys([dict(x, source="passport")])) for n, t, x in proofs if counts(x) and not near(n)], [t + ", but the username is a common one" for n, t, x in proofs if not counts(x)],
-            soft=[t + (", which fits only one of them" if len(several) > 1 else ". Compare the photo with their face" if not x else ". They typed that in themselves") for n, t, x in proofs if counts(x) and near(n)])
+            [(t, keys([dict(x, source="passport")])) for n, t, x in proofs if counts(x) and not near(n, x)], [t + ", but the username is a common one" for n, t, x in proofs if not counts(x)],
+            soft=[t + (", which fits only one of them" if len(several) > 1 else ". Compare the photo with their face" if not x else ". They typed that in themselves") for n, t, x in proofs if counts(x) and near(n, x)])
     elif proofs:
         add("Age", "They didn't say", open_=[t for _, t, x in proofs if counts(x)])
 
@@ -220,18 +237,20 @@ def build(case, enrich, chat, phone, email, images, identity, linked, names, pla
         weather = (e.get("weather") or {}).get("rows") or [] if isinstance(e.get("weather"), dict) else []
         good, wrong = [r for r in weather if r.get("fits")], [r for r in weather if not r.get("fits")]
         doubt = len(wrong) >= 2 and len(wrong) * 3 > len(weather)   # one odd remark among many is a figure of speech
-        strong, small = [m for m in other.values() if len(independent([x for x in m if not x.get("weak")])) >= 2], {country_name(c) for c in small_clues(places, home, (chat or {}).get("lands") or ())}
+        named = {country_name(c) for c in (chat or {}).get("lands") or ()}   # who says that they are from there, or there now, hides nothing
+        strong, small = [m for c, m in other.items() if c not in named and len(independent([x for x in m if not x.get("weak")])) >= 2], {country_name(c) for c in small_clues(places, home, (chat or {}).get("lands") or ())}
+        apart = len([c for c, m in other.items() if c not in named and any(not x.get("weak") for x in m)]) > 1 and not strong   # one page from Portugal and one email from Italy is somebody who travels
         add("Where they live", case.get("location"), ([f"{own}: {', '.join(independent(solid))}"] if solid else []) + ([f"What they wrote about the weather, the sun or holidays, {plural(len(good), 'time')}"] if good else []),
-            [(f"{country}: {', '.join(independent(m))}", keys([x for x in m if not x.get("weak")])) for country, m in other.items() if any(not x.get("weak") for x in m)] + [(f"{country}: {', '.join(independent(m))}. Small clues, but of different kinds", {"small clues"}) for country, m in other.items() if country in small] + ([f"What they wrote about the weather, the sun or holidays, {plural(len(wrong), 'time')}"] if doubt else []),
-            [f"{country}: {', '.join(independent(m))}. Weak on its own" for country, m in other.items() if all(x.get("weak") for x in m) and country not in small] + ([f"What they wrote about the weather, the sun or holidays didn't fit {plural(len(wrong), 'time')}"] if wrong and not doubt else []) + [note], serious=bool(strong),
+            [(f"{country}: {', '.join(independent(m))}", {"places"} if apart else keys([x for x in m if not x.get("weak")])) for country, m in other.items() if country not in named and any(not x.get("weak") for x in m)] + [(f"{country}: {', '.join(independent(m))}. Small clues, but of different kinds", {"small clues"}) for country, m in other.items() if country in small] + ([f"What they wrote about the weather, the sun or holidays, {plural(len(wrong), 'time')}"] if doubt else []),
+            [f"{country}: {', '.join(independent(m))}. Weak on its own" for country, m in other.items() if all(x.get("weak") for x in m) and country not in small] + [f"{country}: {', '.join(independent(m))}. They wrote about {country} themselves, so ask how it fits together" for country, m in other.items() if country in named and any(not x.get("weak") for x in m)] + ([f"What they wrote about the weather, the sun or holidays didn't fit {plural(len(wrong), 'time')}"] if wrong and not doubt else []) + [note], serious=bool(strong),
             soft=([f"{own}: {', '.join(independent(typed))}. They typed that in themselves"] if typed else []) + ([f"{own}: {', '.join(soft)}. Anyone can get those"] if soft else []))
 
     # clock
     seen = clocks(case, enrich, chat, images, tied, rare)
     if seen:
-        off = [c for c in seen if gap(c["offset"], c["home"]) >= 3]
+        off = [c for c in seen if gap(c["offset"], c["home"]) >= 3 and not c.get("told")]
         words = lambda c: f"{c['what'][0].upper() + c['what'][1:]} UTC{c['offset']:+g}"   # noqa: E731
-        add("Their time zone", f"UTC{seen[0]['home']:+g}", [words(c) for c in seen if gap(c["offset"], c["home"]) <= 2], [(words(c), {"clocks"}) for c in off], [words(c) for c in seen if 2 < gap(c["offset"], c["home"]) < 3], serious=bool(agreeing(seen)))
+        add("Their time zone", f"UTC{seen[0]['home']:+g}", [words(c) for c in seen if gap(c["offset"], c["home"]) <= 2], [(words(c), {"clocks"}) for c in off], [words(c) for c in seen if 2 < gap(c["offset"], c["home"]) < 3 and not c.get("told")] + [f"{words(c)}, which fits {the_country(c['told'])}. They wrote about that country" for c in seen if c.get("told")], serious=bool((group := agreeing(seen)) and not all(c.get("told") for c in group)))
 
     # work
     job = " at ".join(x for x in (case.get("occupation"), case.get("employer")) if x)
@@ -243,7 +262,7 @@ def build(case, enrich, chat, phone, email, images, identity, linked, names, pla
         theirs = [p for p in e.get("profiles") or [] if p.get("job") and counts({"handle": p["handle"], "site": p["platform"]})]
         alike = lambda a: any(w[:6] in fold(job) for w in re.findall(r"[a-z]{4,}", fold(a)))   # noqa: E731
         add("Work", job, [],
-            [f"{i['title']}: nobody of that name, though they would need to be there" for i in items if i["status"] == "not_found" and i.get("level") == "warn"] + [f"{i['title']}: a firm of that name" for i in warned] + ["Their email address has the name of the employer in it, but isn't at the employer's real site"] * bool(posing),
+            [f"{i['title']}: nobody of that name. " + ("Every lawyer who works there has to be on it" if "lawyers" in i["title"] else "People who hold that job in the US are normally on it, under the name they were registered with") for i in items if i["status"] == "not_found" and i.get("level") == "warn"] + [f"{i['title']}: a firm of that name" for i in warned] + ["Their email address has the name of the employer in it, but isn't at the employer's real site"] * bool(posing),
             [f"{i['title']}: nothing under that name, which happens to honest people too" for i in items if i["status"] == "not_found" and i.get("level") != "warn"] + [f"{label(p)} says {p['job']}, " + ("which they wrote themselves" if alike(p["job"]) else "which is something else. Ask about it") for p in theirs],
             soft=[f"{i['title']}: somebody of that name is on it, which can be another person" if "mployer" not in i["title"] and not i["title"].startswith("Company") else f"{i['title']}: the company exists, which says nothing about them" for i in items if i["status"] == "found"])
 
@@ -255,7 +274,7 @@ def build(case, enrich, chat, phone, email, images, identity, linked, names, pla
         found += [(f"{im['file']} carries a label that says it was made by AI", {im["file"]}) for im in sent if im.get("ai_level") == "bad"]
         unsure = [t + ". Look whose name is with it" for im in sent for t in first(im, ("elsewhere",))]   # it can be their own page at work
         for l in linked:
-            if any(m.get("kind") == "photo" and m.get("strength") == "strong" for m in l.get("matches") or []):
+            if any(m.get("kind") == "photo" and m.get("strength") == "strong" and m.get("a", sent[0]["file"]) in {im["file"] for im in sent} for m in l.get("matches") or []):
                 if name and l.get("name") and names_match(l["name"], name) is False:
                     found.append((f"The same photo is in your case \"{l['title']}\", where the name was {l['name']}", {"case"}))
                 else:

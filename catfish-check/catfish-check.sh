@@ -399,6 +399,10 @@ slugify() {
     [[ "$1" =~ ^[[:space:][:punct:]]*$ ]] && die "that name has no letters or digits in it: $1"
     s="case-$(printf '%s' "$1" | sha256sum | cut -c1-8)"
   fi
+  # "Anna (Tinder)" and "Olga (Tinder)" in Russian letters both come down to "tinder", so what was left out goes into the name as a short code.
+  if [[ "$s" != case-???????? ]] && LC_ALL=C grep -q '[^ -~]' <<<"$1" && [[ "$(jq -r '.title // ""' "$CASES_HOME/$s/case.json" 2>/dev/null)" != "$1" ]]; then
+    s="$s-$(printf '%s' "$1" | sha256sum | cut -c1-8)"
+  fi
   # Folder names have a length limit, and overview.html is the page listing every case.
   if (( ${#s} > 100 )) && [[ ! -d "$CASES_HOME/$s" ]]; then s="${s:0:90}-$(printf '%s' "$1" | sha256sum | cut -c1-8)"; fi
   [[ "$s" == overview.html ]] && s="overview"
@@ -601,7 +605,7 @@ valid_email() { [[ "$1" =~ ^[A-Za-z0-9_][^@[:space:]]*@[^@[:space:]/]+\.[^@[:spa
 valid_phone() { (( $(printf '%s' "$1" | tr -cd '0-9' | wc -c) >= 7 )); }
 
 # keep_file SOURCE FOLDER  Copies without ever overwriting or dropping a different file of the same name.
-# Returns 1 when that exact file is already there.
+# Returns 1 when that exact file is already there, and 2 when it couldn't be saved, for example on a full disk.
 keep_file() {
   local name dest tag
   name="${3:-$(basename -- "$1")}"
@@ -613,6 +617,8 @@ keep_file() {
     name="$(printf '%s' "$name" | head -c 100 | iconv -c -f UTF-8 -t UTF-8 2>/dev/null)-$tag$end"
   fi
   [[ -n "$name" && "$name" != .* ]] || name="file${name}"
+  # The tool's own names for pictures it found and frames it took. A photo they sent doesn't get to pass for one, because fewer checks run on those.
+  [[ "$name" =~ ^(found|video)- ]] && name="sent-$name"
   dest="$2/$name"
   [[ -e "$dest" ]] && cmp -s -- "$1" "$dest" && return 1
   if [[ -e "$dest" ]]; then
@@ -620,7 +626,46 @@ keep_file() {
     if [[ "$name" == *.* ]]; then dest="$2/${name%.*}-$tag.${name##*.}"; else dest="$2/$name-$tag"; fi
     [[ -e "$dest" ]] && return 1
   fi
-  cp -- "$1" "$dest"
+  if cp -- "$1" "$2/.saving.$$" && mv -- "$2/.saving.$$" "$dest"; then return 0; fi   # never half a photo under its own name
+  rm -f -- "$2/.saving.$$"
+  skipped+=("couldn't be saved, so it isn't in the case: $1. Check that the disk isn't full")
+  return 2
+}
+
+# set_aside FILE  The chat or email a case had is evidence. A new one never erases it.
+set_aside() {
+  [[ -s "$1" ]] || { rm -f -- "$1"; return 0; }
+  local dir="${1%/*}/earlier" base="${1##*/}" to
+  mkdir -p "$dir"
+  to="$dir/${base%.*}-$(date -r "$1" +%Y%m%d-%H%M%S).${base##*.}"
+  [[ -e "$to" ]] && ! cmp -s -- "$1" "$to" && to="${to%.*}-$(sha256sum <"$1" | cut -c1-6).${base##*.}"
+  mv -- "$1" "$to" && ASIDE="$to"
+}
+
+# new_chat KIND  Puts input/.new-chat in place, if there is anything in it to read. The earlier chat is kept in input/earlier.
+new_chat() {
+  local dir="$CASE_DIR/input" old n
+  ASIDE=""
+  old="$(compgen -G "$dir/chat.*" | head -1 || true)"
+  if [[ -n "$old" ]] && cmp -s -- "$old" "$dir/.new-chat"; then rm -f -- "$dir/.new-chat"; return 0; fi
+  [[ -n "$old" ]] && set_aside "$old"
+  mv -- "$dir/.new-chat" "$dir/chat.$1"
+  [[ -n "$ASIDE" ]] || return 0
+  n="$("$PY" -c 'import sys
+sys.path.insert(0, sys.argv[1])
+import chat
+try:
+    print(len(chat.load_chat(sys.argv[2])[1]))
+except chat.SeveralPeople:
+    print(1)
+except Exception:
+    print(0)' "$SCRIPT_DIR" "$CASE_DIR" 2>/dev/null)"
+  if [[ "$n" == 0 ]]; then
+    rm -f -- "$dir/chat.$1"; mv -- "$ASIDE" "$old"
+    skipped+=("no messages could be read in the new chat, so the earlier one was kept")
+    return 0
+  fi
+  warn "This case had a chat already. The new one is used now, and the earlier one is kept: $ASIDE"
 }
 
 # What kind of photo a file is: "same" if its name already says so, the right ending if its first bytes do, or nothing.
@@ -751,7 +796,11 @@ cmd_run() {
       --variants) variants=1; shift ;;
       --email) need "$@"; once "$1" "$email"; email="$2"; shift 2 ;;
       --phone) need "$@"; once "$1" "$phone"; phone="$2"; shift 2 ;;
-      --region) need "$@"; region="${2^^}"; shift 2 ;;
+      --region) need "$@"; region="${2^^}"
+        case "$region" in UK) region=GB ;; USA) region=US ;; esac
+        python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from common import COUNTRY, MORE_COUNTRIES; sys.exit(sys.argv[2] not in COUNTRY and sys.argv[2] not in MORE_COUNTRIES)' "$SCRIPT_DIR" "$region" \
+          || die "\"$2\" isn't a country code. Use two letters, like US, GB, DE or NG"
+        shift 2 ;;
       --name) need "$@"; name="$2"; shift 2 ;;
       --location) need "$@"; location="$2"; shift 2 ;;
       --platform) need "$@"; platform="$2"; shift 2 ;;
@@ -802,6 +851,7 @@ cmd_run() {
   fi
 
   # Catch typos before any long step starts.
+  if [[ -n "$chat_file" ]] && (( ${#chat_images[@]} )); then die "give either an exported chat (--chat) or screenshots of it (--chat-image), not both. The export is better"; fi
   if [[ -n "$email" ]] && ! valid_email "$email"; then
     die "\"$email\" doesn't look like an email address"
   fi
@@ -832,6 +882,7 @@ cmd_run() {
   mkdir -p "$CASE_DIR"/{images,results,evidence,documents,input} || die "couldn't create the case folder $CASE_DIR. Check that the disk isn't full and that you can write there"
   chmod 700 "$CASES_HOME" "$CASE_DIR" 2>/dev/null || true
   if have flock; then
+    { : >>"$CASE_DIR/.lock"; } 2>/dev/null || die "can't write in $CASE_DIR. Check who owns that folder, and that the disk isn't read-only"
     exec 9>"$CASE_DIR/.lock"
     flock -n 9 || die "this case is already being checked in another window. Wait for that to finish"
   fi
@@ -899,6 +950,7 @@ cmd_run() {
         "$CASE_DIR/case.json" >"$CASE_DIR/case.json.tmp" && mv "$CASE_DIR/case.json.tmp" "$CASE_DIR/case.json"
       for z in sherlock whatsmyname maigret; do
         [[ -n "$handle" ]] || continue
+        jq -e --arg h "$handle" '[(.usernames // [])[], (.variants // [])[]] | index($h) != null' "$CASE_DIR/case.json" >/dev/null && continue   # only a link with that name was removed
         rm -f -- "$R/$z/$handle.csv" "$R/$z/$handle.log" "$R/$z/report_${handle}_simple.json"
         [[ -f "$R/$z/.handles" ]] && { grep -vxF -- "$handle" "$R/$z/.handles" >"$R/$z/.h"; mv "$R/$z/.h" "$R/$z/.handles"; }
       done
@@ -945,12 +997,17 @@ cmd_run() {
 
   for src in "${documents[@]+"${documents[@]}"}"; do
     p="$(to_linux_path "$src")"
-    if [[ -f "$p" ]]; then keep_file "$p" "$CASE_DIR/documents"; done_steps+=("document $(basename "$p")"); else skipped+=("document not found: $src"); fi
+    if [[ -f "$p" ]]; then
+      n=0; keep_file "$p" "$CASE_DIR/documents" || n=$?
+      (( n == 2 )) || done_steps+=("document $(basename "$p")")
+    else skipped+=("document not found: $src"); fi
   done
   if [[ -n "$headers_file" ]]; then
     p="$(to_linux_path "$headers_file")"
     if [[ "$p" -ef "$CASE_DIR/input/headers.eml" ]]; then :
-    elif [[ -f "$p" ]]; then cp -- "$p" "$CASE_DIR/input/headers.eml"; done_steps+=("email headers"); else skipped+=("email headers file not found: $headers_file"); fi
+    elif [[ -f "$p" ]]; then
+      cmp -s -- "$p" "$CASE_DIR/input/headers.eml" || { [[ -f "$CASE_DIR/input/headers.eml" ]] && set_aside "$CASE_DIR/input/headers.eml"; cp -- "$p" "$CASE_DIR/input/headers.eml"; }
+      done_steps+=("email headers"); else skipped+=("email headers file not found: $headers_file"); fi
   fi
   if [[ -n "$chat_file" ]]; then
     p="$(to_linux_path "$chat_file")"
@@ -959,15 +1016,13 @@ cmd_run() {
       case "$p" in *.[jJ][sS][oO][nN]) kind=json ;; *.[zZ][iI][pP]) kind=zip ;; esac
       # Copy first, then drop the old one: the file given can be the copy already in this case.
       if cp -- "$p" "$CASE_DIR/input/.new-chat"; then
-        rm -f "$CASE_DIR"/input/chat.*
-        mv "$CASE_DIR/input/.new-chat" "$CASE_DIR/input/chat.$kind"
+        new_chat "$kind"
       else
         rm -f "$CASE_DIR/input/.new-chat"; skipped+=("chat file couldn't be copied, so the earlier one was kept: $chat_file")
       fi
     elif [[ -d "$p" ]]; then   # a folder made by Telegram for the computer, or an unpacked export
       if "$PY" "$SCRIPT_DIR/voices.py" --pack "$p" "$CASE_DIR/input/.new-chat"; then
-        rm -f "$CASE_DIR"/input/chat.*
-        mv "$CASE_DIR/input/.new-chat" "$CASE_DIR/input/chat.zip"
+        new_chat zip
       else
         rm -f "$CASE_DIR/input/.new-chat"; skipped+=("no exported chat in that folder: $chat_file")
       fi
@@ -994,8 +1049,7 @@ cmd_run() {
     elif compgen -G "$screens/*" >/dev/null; then
       info "Reading the chat screenshots"
       if "$PY" "$SCRIPT_DIR/screens.py" "$CASE_DIR/input/.new-chat" "$(jq -r '.name // "" | if . == "" then "Them" else . end' "$CASE_DIR/case.json")" "$screens"/*; then
-        rm -f "$CASE_DIR"/input/chat.*
-        mv "$CASE_DIR/input/.new-chat" "$CASE_DIR/input/chat.txt"
+        new_chat txt
         echo "  Check what was read, and correct it if needed: $CASE_DIR/input/chat.txt"
       else
         rm -f "$CASE_DIR/input/.new-chat"; skipped+=("no messages could be read from the chat screenshots")
@@ -1012,11 +1066,17 @@ cmd_run() {
     # The tag keeps two different videos called clip.mp4 apart.
     stem="$(basename "${p%.*}" | tr -d '\n' | tr -c 'A-Za-z0-9._-' '_')"
     stem="video-${stem:0:80}-$(sha256sum <"$p" | cut -c1-6)"
-    dur="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$p" 2>/dev/null | cut -d. -f1)"
+    dur="$(timeout 30 ffprobe -protocol_whitelist file -v error -show_entries format=duration -of csv=p=0 "$p" 2>/dev/null | cut -d. -f1)"
     [[ "$dur" =~ ^[0-9]+$ ]] || dur=6   # some recordings don't say how long they are ("N/A")
     step=$(( 10#$dur / 6 )); (( step < 1 )) && step=1
-    if ffmpeg -loglevel error -y -i "$p" -vf "fps=1/$step" -frames:v 6 -q:v 2 "$CASE_DIR/images/${stem}-frame%02d.jpg" 2>>"$R/ffmpeg.log" \
-        && compgen -G "$CASE_DIR/images/${stem}-frame*.jpg" >/dev/null; then
+    # Six jumps into the film, not one pass over all of it: an hour of 8K would take many minutes.
+    for ((n = 0; n < 6 && n * step + step / 2 < 10#$dur + (10#$dur == 0); n++)); do
+      timeout 60 ffmpeg -nostdin -protocol_whitelist file -loglevel error -y -ss "$((n * step + step / 2))" -i "$p" -frames:v 1 -q:v 2 "$CASE_DIR/images/${stem}-frame0$((n + 1)).jpg" 2>>"$R/ffmpeg.log" || break
+    done
+    if ! compgen -G "$CASE_DIR/images/${stem}-frame*.jpg" >/dev/null; then   # a raw recording has nothing to jump by
+      timeout 90 ffmpeg -nostdin -protocol_whitelist file -loglevel error -y -i "$p" -vf "fps=1/$step" -frames:v 6 -q:v 2 "$CASE_DIR/images/${stem}-frame%02d.jpg" 2>>"$R/ffmpeg.log"
+    fi
+    if compgen -G "$CASE_DIR/images/${stem}-frame*.jpg" >/dev/null; then
       ok "took frames from $(basename "$p")"; log_run ffmpeg ok 0 "$(basename "$p")"; done_steps+=("video frames")
     else
       skipped+=("video could not be read: $(basename "$p")"); log_run ffmpeg error 0 "$(basename "$p")"
@@ -1287,6 +1347,7 @@ cmd_open() {
   case "${1:-}" in ""|-h|--help) echo "$SELF open NAME   open a case's dashboard. See names with: $SELF list"; return ;; esac
   local slug; slug="$(slugify "$1")" || exit 1
   local f="$CASES_HOME/$slug/dashboard.html"
+  [[ -f "$f" || ! -f "$CASES_HOME/$slug/case.json" ]] || die "this case has no page yet, because its check was stopped. Make one with: $SELF report \"$1\""
   [[ -f "$f" ]] || die "there is no case called \"$1\". See your cases with: $SELF list"
   open_file "$f"
 }

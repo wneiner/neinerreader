@@ -190,7 +190,7 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
   function drawFiles(kind) {
     $("list-" + kind).replaceChildren(...files[kind].map((f) => el("li", { class: f.url ? null : "doc", title: f.name },
       f.url ? el("img", { src: f.url, alt: f.name, onerror: (e) => { e.target.replaceWith(document.createTextNode(f.name)); } }) : f.name + (f.busy ? " …" : ""),
-      el("button", { type: "button", "aria-label": "Remove " + f.name, text: "×", onclick: () => { files[kind].splice(files[kind].indexOf(f), 1); if (f.url) URL.revokeObjectURL(f.url); drawFiles(kind); plan(); } }))));
+      el("button", { type: "button", "aria-label": "Remove " + f.name, text: "×", onclick: () => { files[kind].splice(files[kind].indexOf(f), 1); if (f.url) URL.revokeObjectURL(f.url); drawFiles(kind); plan(); ($("list-" + kind).querySelector("button") || $("f-" + kind) || $(kind === "screens" ? "f-chat" : "f-images")).focus(); } }))));
   }
   const MAX_FILE = 200 * 1024 * 1024;
   async function add(where, list) {
@@ -260,7 +260,7 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
   // ---------- progress
   const clock = (s) => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
   let from = 0, step = null, tail = false, sentHere = false;
-  const PLAIN = [[/^==> (Sherlock|WhatsMyName|Maigret \(deep scan\)): checking (\d+) handle\(s\)\. About (\d+) minutes?\.$/, (m, t, n, min) => "==> " + (t === "Sherlock" ? "Searching about 550 sites for " : t === "WhatsMyName" ? "Searching 600 sites another way for " : "Searching deeper for ") + plural(+n, "username") + " (about " + min + " min)"],
+  const PLAIN = [[/(Sherlock|WhatsMyName|Maigret[^']*|socialscan) isn't installed; run setup/i, "One of the username searches isn't set up. Close the app and run: ./catfish-check.sh setup"], [/isn't installed; run setup/, "isn't set up yet. Close the app and run: ./catfish-check.sh setup"], [/^==> (Sherlock|WhatsMyName|Maigret \(deep scan\)): checking (\d+) handle\(s\)\. About (\d+) minutes?\.$/, (m, t, n, min) => "==> " + (t === "Sherlock" ? "Searching about 550 sites for " : t === "WhatsMyName" ? "Searching 600 sites another way for " : "Searching deeper for ") + plural(+n, "username") + " (about " + min + " min)"],
     [/^==> New case: .*/, "==> Saving what you gave us"], [/^==> Adding to case: .*/, "==> Adding to your earlier check"], [/^==> Extra checks.*/, "==> Looking up the rest: email, profiles, job, links, money, documents"], [/^==> Building the dashboard/, "==> Putting your results together"],
     [/(\d+) photo\(s\)/, (m, n) => plural(+n, "photo")], [/for (\d+) handle\(s\)/, (m, n) => "for " + plural(+n, "username")], [/^(\s+[✓!] )(Sherlock|WhatsMyName|Maigret \(deep scan\)) \d+\/\d+ (@\S+)/, "$1$3"], [/Big-platform check \(socialscan\)/, "Big platforms"]];
   function line(raw) {
@@ -279,7 +279,7 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
   }
   async function watch() {
     $("start").hidden = true; $("progress").hidden = false; $("h1").textContent = "Checking"; $("lead").textContent = "You can leave this open and do something else. It keeps going.";
-    scrollTo(0, 0);
+    scrollTo(0, 0); $("h1").tabIndex = -1; $("h1").focus();
     let lost = 0;
     for (;;) {
       let s;
@@ -302,6 +302,7 @@ aside { position: sticky; top: var(--s5); display: grid; gap: var(--s6); }
     $("h1").textContent = s.stopped ? "Check stopped" : ok ? "Your results are ready" : "Something went wrong"; $("lead").textContent = ok ? "" : s.stopped ? "Anything finished before you stopped it has been kept." : "The message below says why. Nothing you added before is lost.";
     $("p-stop").hidden = true; $("p-again").hidden = false;
     $("p-fix").hidden = ok || s.stopped || !sentHere;   // after a reload the form is empty, so there is nothing to go back to
+    if (!s.dashboard && !$("p-fix").hidden) $("p-fix").focus();
     if (s.stopped && s.dashboard) $("p-open").textContent = "See what was finished →";
     if (s.dashboard) fetch("/api/problem?case=" + encodeURIComponent(s.dashboard)).then((r) => r.json()).then((r) => { if (r.text) { $("p-report").textContent = r.text; $("p-help").hidden = false; } }).catch(() => {});
     if (s.dashboard) { $("p-open").hidden = false; $("p-open").href = "/cases/" + encodeURIComponent(s.dashboard) + "/dashboard.html"; $("p-open").focus(); }

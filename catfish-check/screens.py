@@ -17,6 +17,7 @@ import sys
 import tempfile
 
 from PIL import Image, ImageChops, ImageFilter, ImageOps
+Image.MAX_IMAGE_PIXELS = 40_000_000   # twice that is refused. A small file can hold a picture that fills all memory
 
 CLOCK = r"\d{1,2}[:.]\d{2}\s?(?:[AaPp]\.?[Mm]\.?)?"
 DAY = r"(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?|today|yesterday|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}|\d{1,2} (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*"
@@ -124,7 +125,7 @@ def main():
     for p in paths:
         try:
             found = bubbles(lines(p))
-        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, Image.DecompressionBombError) as exc:
+        except Exception as exc:   # a damaged picture mustn't stop the others
             print(f"  ! {os.path.basename(p)} couldn't be read: {type(exc).__name__}")
             continue
         print(f"  {os.path.basename(p)}: {len(found)} messages")
