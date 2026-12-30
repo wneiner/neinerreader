@@ -154,9 +154,49 @@ def name_tokens(s):
     return toks | {re.sub(r"(?<=[aou])e", "", t) for t in toks if re.search(r"[aou]e", t)}
 
 
+_NO_CALLER = re.compile(r"\b(?:unknown|unavailable|caller|private|anonymous|restricted|out of area|no name|prepaid|toll free|not provided|withheld|blocked)\b")
+_SPAM_CALLER = re.compile(r"\b(?:spam|scam|fraud|telemarket\w*|robocall\w*)\b")
+_COMPANY = re.compile(r"\b(?:wireless|cellular|cell phone|mobile phone|verizon|t[ -]mobile|at&t|sprint|google|bandwidth|twilio|textnow|onvoy|vonage|comcast|voip|telecom\w*|communications?|llc|inc|corp|ltd|gmbh|company|"
+                      r"plumbing|auto|automotive|construction|restaurant|realty|insurance|dental|clinic|hospital|university|college|services|solutions|systems|hotel|salon|foundation|department|dept|office|enterprises?|associates)\b"
+                      r"|\b(?:church|bank|school|store|shop|market|center|centre|group|service|county|city|usa|com|co)\W*$")   # these are surnames too, so only at the end
+
+
+def caller_kind(caller, listed="", place=""):
+    """What a phone company's caller name is: "person", or "none", "spam", "place" or "company", which say nothing about who somebody is.
+    listed is how the company files it, place where the number is from. "LAST,FIRST" is always a person."""
+    low = " ".join(fold(caller).split())
+    if not low or low.strip(" .") in GENERIC_CALLER - {"spam", "scam likely", "telemarketer"} or _NO_CALLER.search(low):
+        return "none"
+    if _SPAM_CALLER.search(low):
+        return "spam"
+    if re.fullmatch(r"[a-z' -]{2,},\s*[a-z][a-z' .-]*", low) and not re.search(r"\b(?:llc|inc|corp|ltd)\b", low):
+        return "person"
+    town = fold(place).partition(",")[0].strip()
+    if low in US_STATE_NAMES or re.fullmatch(r"(?:los|las|san|santa|fort|mount|new|north|south|saint) [a-z]{3,}", low) or town and low in (town, fold(place)) or re.fullmatch(r"\S.*\s[a-z]{2}", low) and caller == caller.upper() and low[-2:].upper() in US_STATES:
+        return "place"
+    if fold(listed) == "business" or _COMPANY.search(low):
+        return "company"
+    return "person" if looks_like_name(caller) else "none"
+
+
+def phone_text(raw):
+    """A phone number as somebody typed it, ready to be read: 0044 becomes +44, and a note behind it goes, because letters count as digits: (cell), home."""
+    raw = re.sub(r"[\s,;:-]*\(?\b(?:cell(?:ular| ?phone)?|mobile|home|work|office|whats ?app|telegram|text only|main|old|new)\b\)?[\s.]*$", "", str(raw or "").strip(), flags=re.I)
+    return "+" + raw[2:] if raw.startswith("00") else raw
+
+
+# What a site or a program writes where a name would be.
+_PLACEHOLDER = re.compile(r"(?:(?:private|deleted|suspended|deactivated|banned|removed|new|guest|default|registered|test|unknown|anonymous|unnamed|instagram|facebook|telegram|whatsapp|tiktok|snapchat|tinder|discord|reddit|twitter|youtube|windows|lenovo|preferred|valued|your) "
+                          r"(?:user|account|profile|member|owner|customer|name|channel)s?|(?:page|user|account|profile|name) (?:not found|unavailable|deleted|suspended|removed)|(?:first|last|full|your|user|my) ?name|name surname|(?:first|full) name last name|"
+                          r"account|user|username|author|student|pc|laptop|guest|python-docx|openpyxl|docusign|google docs|google sheets|libreoffice|openoffice\S*|apache (?:poi|fop)|wkhtmltopdf|tcpdf|itext\S*|reportlab|"
+                          r"(?:my )?(?:i?phone|ipad|imac|macbook(?: pro| air)?|galaxy|desktop)|just me|its me|it's me|n/a|undefined|null|none|nan)")
+
+
 def looks_like_name(s):
-    """False for handles, carrier placeholders and "CITY ST" caller IDs."""
+    """False for handles, placeholders of sites, programs and phone companies, and "CITY ST" caller IDs."""
     s = (s or "").strip()
+    if _PLACEHOLDER.fullmatch(" ".join(fold(s).split())):
+        return False
     if not s or re.search(r"[\d_@/#]", s) or fold(s).strip(" .") in GENERIC_CALLER:
         return False
     words = re.findall(r"[A-Za-z]+", fold(s))

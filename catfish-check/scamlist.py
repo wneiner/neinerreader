@@ -18,7 +18,7 @@ import struct
 from collections import Counter
 from datetime import datetime
 
-from common import _same_word, _words
+from common import _same_word, _words, phone_text
 
 FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scamlist.gz")
 SITE = "https://www.scamhatersunited.com"
@@ -103,7 +103,7 @@ def contact_key(value, region="US"):
         return "mail", plain_mail(value)
     try:
         import phonenumbers
-        n = phonenumbers.parse(value, region or "US")
+        n = phonenumbers.parse(phone_text(value), region or "US")
         return ("tel", phonenumbers.format_number(n, phonenumbers.PhoneNumberFormat.E164)) if phonenumbers.is_valid_number(n) else None
     except Exception:   # not a number, or the program was set up without that library
         return ("tel", re.sub(r"[^\d+]", "", value)) if value.startswith("+") else None

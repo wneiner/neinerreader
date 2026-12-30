@@ -20,7 +20,7 @@ import urllib.request
 from datetime import datetime, timezone
 
 import aliases
-from common import country_name, country_of, fold, forms, looks_like_name, names_match, plural, registry_spelling, us_state, US_STATE_NAMES
+from common import country_name, country_of, fold, forms, looks_like_name, names_match, phone_text, plural, registry_spelling, us_state, US_STATE_NAMES
 
 E = None   # enrich.py puts itself here, so both share one connection check, one cache and one run list
 
@@ -615,8 +615,7 @@ VOIP_COMPANY = re.compile(r"bandwidth|onvoy|inteliquent|sinch|peerless|twilio|te
 
 
 def e164(case):
-    raw = str(case.get("phone") or "").strip()
-    raw = "+" + raw[2:] if raw.startswith("00") else raw
+    raw = phone_text(case.get("phone"))
     try:
         import phonenumbers
         return phonenumbers.format_number(phonenumbers.parse(raw, case.get("region") or "US"), phonenumbers.PhoneNumberFormat.E164)

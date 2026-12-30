@@ -48,6 +48,13 @@ def safe_name(name):
     return (root.encode()[:120].decode(errors="ignore") or "file") + ext.encode()[:12].decode(errors="ignore")   # a name can be 255 bytes at most
 
 
+def whole(value):
+    """The form without halves of emoji, which a cut-off message ends in and no file or program accepts."""
+    if isinstance(value, str):
+        return re.sub(r"[\ud800-\udfff]", "", value)
+    return {k: whole(v) for k, v in value.items()} if isinstance(value, dict) else [whole(v) for v in value] if isinstance(value, list) else value
+
+
 def build_args(form, folder):
     """The run command for a filled-in form. Raises ValueError with something the person can act on."""
     title = str(form.get("title") or form.get("name") or "").strip()
@@ -303,7 +310,7 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body, dict):
                 raise ValueError("That form isn't valid")
             if url.path == "/api/run":
-                return self.start(body)
+                return self.start(whole(body))
             if url.path == "/api/stop":
                 if self.app.job and self.app.job.ended is None:
                     self.app.job.stop()
@@ -328,9 +335,13 @@ class Handler(BaseHTTPRequestHandler):
                 os.remove(os.path.join(folder, old))
         root, ext = os.path.splitext(name)
         path, n = os.path.join(folder, name), 1
-        while os.path.exists(path):
-            n += 1
-            path = os.path.join(folder, f"{root}-{n}{ext}")
+        while True:   # two photos called image.jpg can arrive at the same moment
+            try:
+                open(path, "xb").close()
+                break
+            except FileExistsError:
+                n += 1
+                path = os.path.join(folder, f"{root}-{n}{ext}")
         left = length
         try:
             with open(path, "wb") as f:

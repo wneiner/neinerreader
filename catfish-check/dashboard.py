@@ -34,7 +34,7 @@ import kit
 import money
 import photolist
 import scamlist
-from common import (MAJOR_SITES, SHARED_SITES, SHORTENERS, country_name, country_of, home_zone, host_of, is_stock, km_outside, load_case, looks_like_name, mail_country, names_match, only_surname_differs, parse_gps, plural, sha256,
+from common import (MAJOR_SITES, SHARED_SITES, SHORTENERS, caller_kind, country_name, country_of, home_zone, host_of, is_stock, km_outside, load_case, mail_country, name_relation, names_match, only_surname_differs, parse_gps, phone_text, plural, sha256,
                     the_country, us_state, write_atomic)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -731,7 +731,9 @@ def apply_twilio(out, case, results):
         out["type"] = TWILIO_TYPES.get(t, t)
     if lti.get("carrier_name"):
         out["carrier"] = lti["carrier_name"]
-    out["flags"] = [f for f in out["flags"] if f.get("tag") not in ("needs-twilio", "no-carrier", "voip-range")]
+    answered = {"needs-twilio", "voip-range"} if t and t != "unknown" else set()   # an empty answer settles nothing
+    answered |= {"no-carrier"} if lti.get("carrier_name") else set()
+    out["flags"] = [f for f in out["flags"] if f.get("tag") not in answered]
     if t == "nonFixedVoip":
         out["voip"] = True
         out["flags"].append({"level": "warn", "tag": "voip", "text": "Internet phone number from an app (the Google Voice or TextNow kind). "
@@ -743,20 +745,28 @@ def apply_twilio(out, case, results):
         out["voip"] = False
         out["flags"].append({"level": "info", "text": "Mobile line registered with a carrier"})
 
-    caller = out["twilio"]["caller_name"]
-    claimed = case.get("name", "")
-    match = names_match(caller.replace(",", " "), claimed) if caller and claimed else None
+    caller, claimed = out["twilio"]["caller_name"], case.get("name", "")
+    kind = out["twilio"]["caller_kind"] = caller_kind(caller, cn.get("caller_type") or "", out.get("location", ""))
+    match, how = name_relation(caller.replace(",", " "), claimed) if caller and claimed and kind in ("person", "company") else (None, "")
+    say = lambda level, text, **more: out["flags"].append({"level": level, "text": text, **more})   # noqa: E731
     if match is True:
-        out["flags"].append({"level": "info", "text": f"The caller name on file (\"{caller}\") matches the name they gave"})
-    elif match is False:
-        out["twilio"]["person_name"] = caller
-        out["flags"].append({"level": "warn", "tag": "name", "text": f"The caller name on file is \"{caller}\", not {claimed}. "
-                             f"{GENERIC_NOTE}. {THIRD_PARTY}"})
-    elif caller:
-        out["flags"].append({"level": "info", "text": f"The caller name on file is \"{caller}\", which isn't a personal name"})
-    elif out.get("region") in ("US", "CA", "", None):
-        out["flags"].append({"level": "info", "text": "No caller name on file. Common for prepaid and internet numbers"})
-
+        say("info", f"The caller name on file (\"{caller}\") matches the name they gave")
+    elif kind == "spam":
+        say("warn", f"The caller name on file is \"{caller}\". Phone companies show that for numbers with many complaints. Callers can fake the number shown, so the owner isn't always to blame", tag="reports")
+    elif kind == "company":
+        say("info", f"The caller name on file is \"{caller}\", which looks like a company and not a person")
+    elif kind == "place":
+        say("info", f"The caller name on file is only a place, \"{caller}\"")
+    elif kind == "person" and not claimed:
+        say("info", f"The caller name on file is \"{caller}\". {GENERIC_NOTE}. {THIRD_PARTY}")
+    elif kind == "person" and match is False:
+        say("warn", f"The caller name on file is \"{caller}\", not {claimed}. {GENERIC_NOTE}. {THIRD_PARTY}", tag="name")
+    elif kind == "person":
+        say("info", f"The caller name on file is \"{caller}\". That is close to the name they gave, but not the same" + (". The surname fits, so it can be a relative who pays for the phone" if how == "family" else "") + f". {THIRD_PARTY}")
+    elif cn.get("error_code"):
+        say("info", "The caller name couldn't be looked up this time")
+    elif cn and out.get("region") in ("US", "CA", "", None):
+        say("info", f"No real caller name on file, only \"{caller}\"" if caller else "No caller name on file. Common for prepaid and internet numbers")
 
 
 VIRTUAL = re.compile(r"\b(?:onoff\w*|twilio|message ?bird|voxbone|tismi|mobiweb|cardboardfish|core telecom|magrathea|simwood|aql|legos|lleida|telecoms cloud|infovoip|voip analysis|swiftnet|stour marine|wavecrest|monty uk|nexmo|vonage|sinch|telnyx|didww|plivo)\b", re.I)
@@ -775,7 +785,7 @@ def build_phone(case, results):
         apply_twilio(out, case, results)
         return out
     region = case.get("region", "US") or "US"
-    text = "+" + raw[2:] if raw.startswith("00") else raw   # 0044... is how +44 is dialled from abroad
+    text = phone_text(raw)
     digits = re.sub(r"\D", "", text)
     if text.startswith("+") and digits.startswith("888") and len(digits) in (7, 11):   # sold by Telegram, not by a phone company. enrich.py says more
         out.update(parsed=False, type="Anonymous Telegram number", international="+" + digits)
@@ -1048,7 +1058,7 @@ def collect_names(case, enrich, phone, chat=None):
     caller = ((phone or {}).get("twilio") or {}).get("caller_name", "")
     last, comma, first = caller.partition(",")   # phone companies file names as LAST,FIRST
     caller = f"{first.strip()} {last.strip()}" if comma else caller
-    if looks_like_name(caller):
+    if caller_kind(((phone or {}).get("twilio") or {}).get("caller_name", ""), ((phone or {}).get("twilio") or {}).get("caller_type", ""), (phone or {}).get("location", "")) == "person":
         out.append({"source": "Phone caller name", "name": caller.title()})
     return out
 

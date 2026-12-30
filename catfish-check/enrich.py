@@ -1710,7 +1710,7 @@ def document_checks(case_dir):
                 d["signals"].append(sig("warn" if gap >= 86400 else "info",
                                         f"Saved again {when}. Scanning or re-saving does this, and so does editing"))
         author = next((str(m[k]) for k in ("Author", "Artist") if m.get(k)), "")
-        if looks_like_name(author) and not re.search(r"\b(?:user|admin\w*|department|dept|office|scanner|owner|guest|default|system|service|support|team|author|unknown|microsoft|windows|adobe|canva|apple|hp|dell|lenovo|acer|asus|canon|epson|xerox|ricoh|payroll|accounting|human resources)\b", author, re.I):
+        if looks_like_name(author) and not aliases.no_person(author) and not re.search(r"\b(?:user|admin\w*|department|dept|office|scanner|owner|guest|default|system|service|support|team|author|unknown|microsoft|windows|adobe|canva|apple|hp|dell|lenovo|acer|asus|canon|epson|xerox|ricoh|payroll|accounting|human resources)\b", author, re.I):
             d["author"] = author
             if claimed and names_match(author, claimed) is False:
                 d["signals"].append(sig("info", f"The file's author field says \"{author}\". That is whoever's software saved it", "name"))

@@ -33,7 +33,7 @@ import tempo
 import tongues
 import tricks
 import wording
-from common import COUNTRY, fold, home_zone, load_case, name_relation, name_tokens, plural, true_iban, write_atomic
+from common import COUNTRY, fold, home_zone, load_case, name_relation, name_tokens, phone_text, plural, true_iban, write_atomic
 
 try:
     from zoneinfo import ZoneInfo
@@ -1327,7 +1327,7 @@ def main():
     try:
         import phonenumbers
         from phonenumbers import timezone as ptz
-        zones = ptz.time_zones_for_number(phonenumbers.parse(case.get("phone", ""), case.get("region", "US") or "US"))
+        zones = ptz.time_zones_for_number(phonenumbers.parse(phone_text(case.get("phone")), case.get("region", "US") or "US"))
         phone_tz = zones[0] if len(zones) == 1 and zones[0] != "Etc/Unknown" else ""
     except Exception:
         pass

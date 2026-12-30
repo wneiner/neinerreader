@@ -1284,7 +1284,8 @@ const DATA = /*__CATFISH_DATA__*/null;
     $("phone-src").textContent = phone.twilio ? "Number analysis + paid lookup" : "Number analysis";
     if (phone.parsed) {
       const rows = [["Number", phone.international], ["Type", phone.type], ["Registered in", [phone.location, phone.region].filter(Boolean).join(" · ")],
-        ["Carrier", phone.carrier || "Unknown"], ["Time zone", (phone.timezones || []).join(", ")]];
+        ["Carrier", phone.carrier || "Unknown"], ["Time zone", (phone.timezones || []).join(", ")],
+        ...(phone.twilio ? [] : [["Whose it is", "Not known. Free sources don't say who owns a number. Try the searches under Quick searches, or the paid lookup, which shows the name the phone company has"]])];
       box.append(el("dl", { class: "kv" }, rows.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", null, v || "–", k === "Number" ? [" ", copyBtn(phone.e164, "phone number")] : null)])));
     } else {
       box.append(el("dl", { class: "kv" }, el("dt", { text: "You entered" }), el("dd", { text: phone.input })));
@@ -1368,7 +1369,7 @@ const DATA = /*__CATFISH_DATA__*/null;
       b.addEventListener("click", () => setFold(card, !card.classList.contains("folded")));
       head.append(b);
       card.classList.add("foldable");
-      setFold(card, true);
+      setFold(card, !((phone && card.contains($("phone")) || email && card.contains($("email"))) && !images.length && !handles.length && !D.chat));   // when a number is all there is, its answer is what they came for
     }
     const at = (hash) => {   // ids of photos are encoded, others are plain; a stray % must not break the page
       const id = hash.slice(1);
