@@ -179,10 +179,45 @@ def caller_kind(caller, listed="", place=""):
     return "person" if looks_like_name(caller) else "none"
 
 
-def phone_text(raw):
-    """A phone number as somebody typed it, ready to be read: 0044 becomes +44, and a note behind it goes, because letters count as digits: (cell), home."""
-    raw = re.sub(r"[\s,;:-]*\(?\b(?:cell(?:ular| ?phone)?|mobile|home|work|office|whats ?app|telegram|text only|main|old|new)\b\)?[\s.]*$", "", str(raw or "").strip(), flags=re.I)
-    return "+" + raw[2:] if raw.startswith("00") else raw
+_NUMBER = re.compile(r"[+\uff0b]?\s?\(?[+\uff0b]?\d(?:[\s().\-\u2010-\u2015\u2212\u200b\u2060]|/(?=\d)|\d)*\d(?!\d)")
+
+
+def numbers_in(text):
+    """The phone numbers in what somebody typed, as typed. Fewer than 7 digits are an extension or part of a word number like 1-800-FLOWERS."""
+    out = []
+    for m in _NUMBER.finditer(text):
+        runs = [m.group(0)]
+        if len(re.sub(r"\D", "", runs[0])) > 15:   # two with only a space in between
+            runs = next(([runs[0][:gap.start()], runs[0][gap.end():]] for gap in re.finditer(r"\s+", runs[0]) if len(re.sub(r"\D", "", runs[0][:gap.start()])) >= 10), runs)
+        if not re.match(r"[A-Za-z]", text[m.end():m.end() + 1]):
+            out += [run.strip() for run in runs if len(re.sub(r"\D", "", run)) >= 7]
+    return out
+
+
+@functools.lru_cache(maxsize=256)
+def phone_text(raw, region="US"):
+    """A phone number as somebody typed it, ready to be read: only the first when there are more, without the words around it, and with the + that was forgotten."""
+    text = str(raw or "").strip()
+    if (link := re.search(r"(?:wa\.me/|[?&]phone=)\+?(\d{7,15})(?!\d)", text)):
+        return "+" + link.group(1)
+    text = re.sub(r"(?<=\d)[oO](?=\d)", "0", text)
+    text = next(iter(numbers_in(text)), text)
+    if text.startswith("00"):
+        text = "+" + text[2:]
+    digits = re.sub(r"\D", "", text)
+    if re.match(r"\+\D*5\D*2\D*1", text) and len(digits) == 13:   # WhatsApp still shows Mexican numbers with the 1 that was dropped in 2019
+        return "+52" + digits[3:]
+    if not re.match(r"\W*\+", text) and len(digits) >= 10:
+        try:
+            import phonenumbers
+            fits = lambda t, r: phonenumbers.is_valid_number(phonenumbers.parse(t, r))   # noqa: E731
+            if not fits(text, region or "US"):
+                for guess in ("+" + digits, "+52" + digits[3:] if digits.startswith("521") and len(digits) == 13 else ""):
+                    if guess and fits(guess, None):
+                        return guess
+        except Exception:   # not installed, or nothing it can read
+            pass
+    return text
 
 
 # What a site or a program writes where a name would be.

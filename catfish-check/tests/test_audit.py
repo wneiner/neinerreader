@@ -5,6 +5,8 @@ import contextlib
 import io
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -238,6 +240,64 @@ class Papers(unittest.TestCase):
         marks = {"composite": True, "c2pa": True, "generators": ["Adobe Firefly"]}
         self.assertEqual(dashboard.ai_signals(marks, None, [], "", None)[1], "warn")
         self.assertEqual(dashboard.ai_signals({**marks, "composite": False}, None, [], "", None)[1], "bad")
+
+
+class Typed(unittest.TestCase):
+    """Phone numbers and usernames the way people type and paste them."""
+    NUMBERS = (   # what was typed, the country it is taken for, and the number
+        ("505-555-0123", "US", "+15055550123"), ("(505) 555-0123", "US", "+15055550123"), ("5055550123", "US", "+15055550123"), ("1 505 555 0123", "US", "+15055550123"),
+        ("+1 (505) 555-0123", "US", "+15055550123"), ("505.555.0123", "US", "+15055550123"), ("tel:+15055550123", "US", "+15055550123"), ("tel:505-555-0123", "US", "+15055550123"),
+        ("+1-505-555-0123 (mobile)", "US", "+15055550123"), ("Cell: 505-555-0123", "US", "+15055550123"), ("my number is 505-555-0123", "US", "+15055550123"),
+        ("505-555-0123 ext. 4", "US", "+15055550123"), ("505-555-0123 x4", "US", "+15055550123"), ("00 1 505 555 0123", "US", "+15055550123"),
+        ("011 1 505 555 0123", "US", "+15055550123"), ("wa.me/15055550123", "US", "+15055550123"), ("https://wa.me/15055550123", "US", "+15055550123"),
+        ("https://api.whatsapp.com/send?phone=15055550123", "US", "+15055550123"), ("https://wa.me/15055550123?text=hi", "US", "+15055550123"),
+        ("\uff0b\uff11 \uff15\uff10\uff15 \uff15\uff15\uff15 \uff10\uff11\uff12\uff13", "US", "+15055550123"), ("+1 505 555 0123", "US", "+15055550123"),
+        ("\u202a+1 505 555 0123\u202c", "US", "+15055550123"), ("505\u2013555\u20130123", "US", "+15055550123"), ("2348031234567", "US", "+2348031234567"),
+        ("08031234567", "NG", "+2348031234567"), ("+234 803 123 4567 whatsapp", "US", "+2348031234567"), ("whatsapp +234 803 123 4567", "US", "+2348031234567"),
+        ("+234-803-123-4567 or +1 505 555 0123", "US", "+2348031234567"), ("505-555-0123 / 505-555-0199", "US", "+15055550123"), ("+1505555O123", "US", "+15055550123"),
+        ("(+1) 505 555 0123", "US", "+15055550123"), ("+ 1 505 555 0123", "US", "+15055550123"), ("0049 151 23456789", "DE", "+4915123456789"),
+        ("+49 (0) 151 23456789", "US", "+4915123456789"), ("\u0660\u0665\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667", "AE", "+971501234567"),
+        ("505 555 0123 (Verizon)", "US", "+15055550123"), ("505-555-0123 - google voice", "US", "+15055550123"), ("1-505-555-0123.", "US", "+15055550123"),
+        ("#505-555-0123", "US", "+15055550123"), ("505 5550123;", "US", "+15055550123"), ("+15055550123, +15055550199", "US", "+15055550123"), ("33612345678", "US", "+33612345678"),
+        ("5215512345678", "US", "+525512345678"), ("+52 1 55 1234 5678", "US", "+525512345678"), ("+54 9 11 2345-6789", "US", "+5491123456789"),
+        ("+39 02 1234 5678", "US", "+390212345678"), ("+225 07 12 34 56 78", "US", "+2250712345678"),)
+    HANDLES = (   # what was typed or pasted, and the username in it
+        ("@bob", "bob"), (" bob ", "bob"), ("bob.", "bob."), ("@bob,", "bob"), ("https://instagram.com/bob/", "bob"), ("https://www.instagram.com/bob?igsh=abc", "bob"),
+        ("instagram.com/bob", "bob"), ("www.instagram.com/bob", "bob"), ("https://www.facebook.com/profile.php?id=100012345678901", ""),
+        ("https://www.facebook.com/people/Mark-Webb/100012345678901/", ""), ("https://www.facebook.com/mark.webb.5", "mark.webb.5"),
+        ("https://m.facebook.com/mark.webb.5", "mark.webb.5"), ("fb.com/mark.webb.5", "mark.webb.5"), ("https://www.tiktok.com/@bob", "bob"),
+        ("https://www.tiktok.com/@bob/video/123", "bob"), ("https://t.me/bob_x", "bob_x"), ("https://t.me/s/bob_x", "bob_x"), ("https://www.youtube.com/@bobtube", "bobtube"),
+        ("https://www.youtube.com/channel/UCabc", ""), ("https://twitter.com/bob/status/123", "bob"), ("https://x.com/bob", "bob"), ("https://x.com/i/user/123", ""),
+        ("https://www.linkedin.com/in/mark-webb-123/", "mark-webb-123"), ("https://uk.linkedin.com/in/mark-webb-123", "mark-webb-123"), ("https://www.reddit.com/user/bob/", "bob"),
+        ("https://www.reddit.com/u/bob", "bob"), ("https://www.snapchat.com/add/bob", "bob"), ("https://www.snapchat.com/@bob", "bob"), ("https://open.spotify.com/user/bob", "bob"),
+        ("https://bob.tumblr.com", "bob"), ("https://bob.tumblr.com/", "bob"), ("https://www.tumblr.com/bob", "bob"), ("https://bob.wordpress.com/", "bob"),
+        ("https://bob.substack.com", "bob"), ("https://onlyfans.com/bob", "bob"), ("https://linktr.ee/bob", "bob"), ("https://cash.app/$bob", "bob"), ("$bob", "bob"),
+        ("https://www.paypal.me/bob", "bob"), ("https://account.venmo.com/u/bob", "bob"), ("https://steamcommunity.com/id/bob", "bob"), ("https://github.com/bob", "bob"),
+        ("https://www.pinterest.com/bob/", "bob"), ("https://discord.gg/abc", ""), ("https://chat.whatsapp.com/AbC123", ""), ("https://wa.me/15055550123", ""),
+        ("https://t.me/joinchat/abc", ""), ("https://t.me/+abc", ""), ("..", ""), ("$", ""), ("*", ""), ("-rf", ""), ("https://example.com", ""), ("bob: ", ""), ("bob#1234", "bob"),
+        ("bob (instagram)", "bob"), ("IG: bob", "bob"), ("instagram: @bob", "bob"), ("@@bob", "bob"), ("Bob Smith", ""), ("bob@gmail.com", ""), ("_bob_", "_bob_"),
+        ("https://www.instagram.com/stories/bob/123/", "bob"), ("https://www.threads.net/@bob", "bob"), ("https://bsky.app/profile/bob.bsky.social", "bob.bsky.social"),
+        ("https://mastodon.social/@bob", "bob"), ("https://www.threads.com/@bob/post/xyz", "bob"), ("https://vk.com/id12345", "id12345"), ("https://tinder.com/@bob", "bob"),)
+
+    def test_phone_numbers(self):
+        for typed, region, number in self.NUMBERS:
+            self.assertEqual(dashboard.build_phone({"phone": typed, "region": region}, "/nowhere").get("e164"), number, typed)
+        self.assertEqual([len(common.numbers_in(x)) for x in ("5055550123 5055550199", "+1 505 555 0123 x44", "505-555-0123 (after 18:00)", "1-800-FLOWERS")], [2, 1, 1, 0])
+
+    def test_it_says_what_was_done(self):
+        said = lambda x: " ".join(f["text"] for f in dashboard.build_phone({"phone": x}, "/nowhere")["flags"])   # noqa: E731
+        self.assertIn("More than one number", said("+15055550123, +15055550199"))
+        self.assertIn("read as +2348031234567", said("2348031234567"))
+        for plain in ("+15055550123", "505-555-0123", "0044 20 7946 0123", "https://wa.me/15055550123"):
+            self.assertNotIn("typed", said(plain), plain)
+
+    @unittest.skipUnless(shutil.which("bash"), "needs bash")
+    def test_usernames(self):
+        with open(os.path.join(os.path.dirname(HERE), "catfish-check.sh"), encoding="utf-8") as f:
+            script = f.read()
+        part = script[script.index("clean_username() {"):script.index("valid_email() {")]
+        run = subprocess.run(["bash", "-c", part + '\nfor x in "$@"; do clean_username "$x"; echo; done', "_", *(a for a, _ in self.HANDLES)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(list(zip([a for a, _ in self.HANDLES], run.stdout.split("\n"))), list(self.HANDLES))
 
 
 class HonestPeople(unittest.TestCase):

@@ -615,7 +615,7 @@ VOIP_COMPANY = re.compile(r"bandwidth|onvoy|inteliquent|sinch|peerless|twilio|te
 
 
 def e164(case):
-    raw = phone_text(case.get("phone"))
+    raw = phone_text(case.get("phone"), case.get("region") or "US")
     try:
         import phonenumbers
         return phonenumbers.format_number(phonenumbers.parse(raw, case.get("region") or "US"), phonenumbers.PhoneNumberFormat.E164)

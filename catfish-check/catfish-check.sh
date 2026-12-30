@@ -564,22 +564,39 @@ scan_handles() {
 
 # The handle in what someone typed or pasted: "@bob", "bob" or "https://instagram.com/bob/reels". Empty if it can't be one.
 clean_username() {
-  local u="$1" first rest
+  local u="$1" first rest host
+  u="${u#"${u%%[![:space:]]*}"}"; u="${u%"${u##*[![:space:]]}"}"
+  [[ "$u" =~ ^(.*[^[:space:]])[[:space:]]+\([^\)]*\)$ ]] && u="${BASH_REMATCH[1]}"                       # bob (instagram)
+  [[ "$u" =~ ^[A-Za-z][A-Za-z\ ]{0,20}:[[:space:]]*([^/[:space:]].*)$ ]] && u="${BASH_REMATCH[1]}"       # IG: @bob
+  u="${u%%[,;]}"
   if [[ "$u" == *://* || "$u" == www.* || "$u" == */* && "$u" == *.*/* && "$u" != ..* ]]; then
     u="${u#*://}"; u="${u%%\?*}"; u="${u%%#*}"
-    [[ "$u" == */* ]] || return 0            # only a site, no profile
-    rest="${u#*/}"; first="${rest%%/*}"
+    host="${u%%/*}"; host="${host,,}"; host="${host#www.}"; rest=""
+    [[ "$u" == */* ]] && rest="${u#*/}"
+    case "$host" in
+      wa.me|*.whatsapp.com|discord.gg|discord.com|signal.me|signal.group|*.zoom.us|meet.google.com|maps.*|goo.gl|*.goo.gl|bit.ly) return 0 ;;   # a number, an invitation or a short link
+      open.tumblr.com|m.*) ;;
+      *.tumblr.com|*.wordpress.com|*.substack.com|*.blogspot.com|*.livejournal.com|*.deviantart.com|*.bandcamp.com|*.carrd.co)   # bob.tumblr.com
+        printf '%s' "${host%%.*}"; return 0 ;;
+    esac
+    [[ -n "$rest" ]] || return 0            # only a site, no profile
+    first="${rest%%/*}"
     case "${first,,}" in
-      in|user|users|u|profile|profiles|people|add|stories|s|c)   # linkedin.com/in/bob, reddit.com/user/bob, snapchat.com/add/bob
+      people) [[ "$host" == *facebook.com ]] && return 0 ;;&   # facebook.com/people/Mark-Webb/1000: that is a name, and the page has no username
+      in|user|users|u|profile|profiles|people|add|stories|s|c|id)   # linkedin.com/in/bob, reddit.com/user/bob, snapchat.com/add/bob
         [[ "$rest" == */* ]] || return 0
         rest="${rest#*/}"; first="${rest%%/*}" ;;
-      p|reel|reels|explore|posts|post|watch|groups|status|share|photo|photos|video|videos|hashtag|search|login|channel|artist|album|track|playlist|pin|board|marketplace|company|school|jobs|i|t|r|embed|live|shorts|events|pages|home|feed) return 0 ;;   # a post or a page, not a person
+      p|reel|reels|explore|posts|post|watch|groups|status|share|photo|photos|video|videos|hashtag|search|login|channel|artist|album|track|playlist|pin|board|marketplace|company|school|jobs|i|t|r|embed|live|shorts|events|pages|home|feed|joinchat|invite) return 0 ;;   # a post or a page, not a person
     esac
     u="$first"
   fi
-  u="${u#@}"
+  while [[ "$u" == [@$]* ]]; do u="${u:1}"; done
+  [[ "$u" =~ ^(.+)#[0-9]{4}$ ]] && u="${BASH_REMATCH[1]}"   # how Discord names used to end
   [[ "$u" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$ && "$u" != *.php && "$u" != *..* ]] && printf '%s' "$u"
 }
+# Words that people type around a username: "IG:", "(instagram)", "and".
+no_username() { [[ "$1" =~ ^([A-Za-z]+:|\([^\)]*\)|and|or|\&|/|,|;|-|\||@)$ ]]; }
+page_link() { [[ "$1" =~ ^(https?://)?([A-Za-z0-9-]+\.)+[A-Za-z]{2,}/. ]]; }
 valid_email() { [[ "$1" =~ ^[A-Za-z0-9_][^@[:space:]]*@[^@[:space:]/]+\.[^@[:space:]/]+$ ]]; }
 valid_phone() { (( $(printf '%s' "$1" | tr -cd '0-9' | wc -c) >= 7 )); }
 
@@ -657,7 +674,7 @@ ask_checked() {
     (( ++tries >= 5 )) && { printf -v "$__out" ''; return; }
   done
 }
-ok_usernames() { local -a w; local x; read -ra w <<<"$1"; for x in "${w[@]}"; do [[ -n "$(clean_username "$x")" ]] || return 1; done; }
+ok_usernames() { local -a w; local x; read -ra w <<<"$1"; for x in "${w[@]}"; do no_username "$x" || page_link "$x" || [[ -n "$(clean_username "$x")" ]] || return 1; done; }
 ok_path() { [[ -e "$(to_linux_path "$1")" ]]; }
 ok_file() { [[ -f "$(to_linux_path "$1")" ]]; }
 
@@ -720,7 +737,14 @@ cmd_run() {
   while (($#)); do
     case "$1" in
       --case) need "$@"; case_name="$2"; shift 2 ;;
-      --username) need "$@"; u="$2"; u="$(clean_username "$2")"
+      --username) need "$@"
+        if no_username "$2"; then shift 2; continue; fi
+        u="$(clean_username "$2")"
+        if [[ -z "$u" ]] && page_link "$2"; then   # a link to a page without a username, like facebook.com/profile.php?id=1000
+          warn "there is no username in $2, so usernames weren't searched for it. The link itself is kept"
+          if [[ -z "$profile_url" ]]; then profile_url="$2"; else links+=("$2"); fi
+          shift 2; continue
+        fi
         [[ -n "$u" ]] || die "\"$2\" can't be used as a username. Use only the handle, like mark_w99, or paste the profile link"
         usernames+=("$u"); shift 2 ;;
       --remove) need "$@"; removals+=("$2"); shift 2 ;;
@@ -1194,12 +1218,12 @@ twilio_lookup() {
 import sys
 try:
     import phonenumbers
-    raw = sys.argv[1].strip()
-    raw = "+" + raw[2:] if raw.startswith("00") else raw
-    n = phonenumbers.parse(raw, sys.argv[2])
+    sys.path.insert(0, sys.argv[3])
+    from common import phone_text
+    n = phonenumbers.parse(phone_text(sys.argv[1], sys.argv[2]), sys.argv[2])
     print(phonenumbers.format_number(n, phonenumbers.PhoneNumberFormat.E164))
 except Exception:
-    pass' "$phone" "$region")"
+    pass' "$phone" "$region" "$SCRIPT_DIR")"
   if [[ -z "$e164" ]]; then
     local digits="${phone//[^0-9+]/}"
     [[ "$digits" == +* ]] && e164="$digits"

@@ -34,7 +34,7 @@ import kit
 import money
 import photolist
 import scamlist
-from common import (MAJOR_SITES, SHARED_SITES, SHORTENERS, caller_kind, country_name, country_of, home_zone, host_of, is_stock, km_outside, load_case, mail_country, name_relation, names_match, only_surname_differs, parse_gps, phone_text, plural, sha256,
+from common import (MAJOR_SITES, SHARED_SITES, SHORTENERS, caller_kind, country_name, country_of, home_zone, host_of, is_stock, km_outside, load_case, mail_country, name_relation, numbers_in, names_match, only_surname_differs, parse_gps, phone_text, plural, sha256,
                     the_country, us_state, write_atomic)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -792,7 +792,12 @@ def build_phone(case, results):
         apply_twilio(out, case, results)
         return out
     region = case.get("region", "US") or "US"
-    text = phone_text(raw)
+    text = phone_text(raw, region)
+    typed = numbers_in(raw)
+    if len({re.sub(r"\D", "", x)[-9:] for x in typed}) > 1:
+        out["flags"].append({"level": "info", "text": f"More than one number was typed. Only the first, {typed[0]}, was checked. Make a second check for the other"})
+    elif text.startswith("+") and typed and "+" not in raw and not typed[0].startswith("00") and "wa.me" not in raw and "phone=" not in raw:
+        out["flags"].append({"level": "info", "text": f"It was typed without a country code. As a number of {the_country(region)} it can't exist, so it was read as {text}"})
     digits = re.sub(r"\D", "", text)
     if text.startswith("+") and digits.startswith("888") and len(digits) in (7, 11):   # sold by Telegram, not by a phone company. enrich.py says more
         out.update(parsed=False, type="Anonymous Telegram number", international="+" + digits)

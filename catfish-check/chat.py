@@ -833,7 +833,7 @@ class PhoneBackup(HTMLParser):
     def of(self, case):
         """The messages with the person in this case."""
         people = {m["number"] for m in self.out if m["number"] != "group"}
-        phone, names = re.sub(r"\D", "", phone_text(case.get("phone"))), [n for n in (case.get("chat_them"), case.get("name")) if n]
+        phone, names = re.sub(r"\D", "", phone_text(case.get("phone"), case.get("region") or "US")), [n for n in (case.get("chat_them"), case.get("name")) if n]
         fits = {n for n in people if len(phone) >= 7 and len(n) >= 7 and (n.endswith(phone[-10:]) or phone.endswith(n))}
         fits = fits or next((found for name in names if (found := {m["number"] for m in self.out if m["number"] in people and name_relation(m["with"], name)[0] is True})), set())
         if not fits and len(people) > 1:
@@ -1493,7 +1493,7 @@ def main():
     try:
         import phonenumbers
         from phonenumbers import timezone as ptz
-        zones = ptz.time_zones_for_number(phonenumbers.parse(phone_text(case.get("phone")), case.get("region", "US") or "US"))
+        zones = ptz.time_zones_for_number(phonenumbers.parse(phone_text(case.get("phone"), case.get("region") or "US"), case.get("region", "US") or "US"))
         phone_tz = zones[0] if len(zones) == 1 and zones[0] != "Etc/Unknown" else ""
     except Exception:
         pass
