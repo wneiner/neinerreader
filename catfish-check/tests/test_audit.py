@@ -19,6 +19,7 @@ import chat  # noqa: E402
 import claims  # noqa: E402
 import common  # noqa: E402
 import dashboard  # noqa: E402
+import enrich  # noqa: E402
 import scamlist  # noqa: E402
 import sources  # noqa: E402
 
@@ -120,6 +121,46 @@ class ChatFiles(unittest.TestCase):
         self.assertEqual(self.load(BACKUP, name="Mark Webb"), want)
         with self.assertRaises(chat.SeveralPeople):
             self.load(BACKUP)
+
+
+class Emails(unittest.TestCase):
+    TAIL = "From: Mark Webb <mark@{}>\nTo: anna@example.net\nSubject: hello\nDate: Mon, 2 Nov 2026 17:00:00 +0100\n\nhi\n"
+    HOME = "Received: from {0} ({0} [{1}]) by mx.example.net; Mon, 2 Nov 2026 16:00:05 +0000\n"
+    SENT = HOME.format("mout.gmx.net", "212.227.17.21") + "Received: from [102.89.34.17] ([102.89.34.17]) by web-mail.gmx.net (via HTTP); Mon, 2 Nov 2026 17:00:00 +0100\n" + TAIL.format("gmx.de")
+
+    def read(self, raw):
+        with tempfile.TemporaryDirectory() as t:
+            os.mkdir(os.path.join(t, "input"))
+            with open(os.path.join(t, "input", "headers.eml"), "wb") as f:
+                f.write(raw if isinstance(raw, bytes) else raw.encode())
+            return enrich.header_checks({}, t)
+
+    def test_a_mail_companys_server_is_not_where_they_are(self):
+        for host, ip, domain in (("w1.tutanota.de", "81.3.6.162", "tuta.io"), ("fr-int-smtpout1.hostinger.io", "148.222.54.10", "webbdrilling.example"), ("mta-10.privateemail.com", "198.54.127.62", "webbdrilling.example"),
+                                 ("smtpout1.mo528.mail-out.ovh.net", "46.105.34.251", "webbdrilling.example"), ("omta040.useast.a.cloudfilter.net", "44.202.169.39", "cox.net"), ("libero.it", "213.209.10.11", "libero.it")):
+            self.assertNotIn("origin_ip", self.read(self.HOME.format(host, ip) + self.TAIL.format(domain)), host)
+
+    def test_where_they_signed_in_counts(self):
+        self.assertEqual(self.read(self.SENT)["origin_ip"], "102.89.34.17")
+        own = self.HOME.format("server204.web-hosting.com", "162.213.253.70") + "Received: from [102.89.34.17] (port=51234 helo=DESKTOP) by server204.web-hosting.com with esmtpsa (TLS1.2); Mon, 2 Nov 2026 11:00:00 -0500\n"
+        self.assertEqual(self.read(own + self.TAIL.format("webbdrilling.example"))["origin_ip"], "102.89.34.17")
+
+    def test_however_it_was_saved(self):
+        """Notepad, a saved web page, an empty line after each line, broken long lines."""
+        page = "<html><body><pre>" + self.SENT.replace("<", "&lt;").replace(">", "&gt;") + "</pre></body></html>"
+        for raw in (self.SENT.encode("utf-16"), b"\xfe\xff" + self.SENT.encode("utf-16-be"), self.SENT.replace("\n", "\r"), self.SENT.replace("\n", "\r\n"), self.SENT.replace("\n", "\n\n"), self.SENT.replace(": ", ":\u00a0"), page,
+                    self.SENT.replace("Subject: hello", "Subject: hello\nworld")):
+            out = self.read(raw)
+            self.assertEqual((out.get("origin_ip"), out.get("from"), out["name"], out.get("utc_offset")), ("102.89.34.17", "mark@gmx.de", "Mark Webb", 1.0), raw[:40])
+        self.assertEqual(self.read(self.SENT.replace("Mark", "M\u00e1rk").encode("cp1252"))["name"], "M\u00e1rk Webb")
+
+    def test_the_name_of_the_sender(self):
+        said = lambda sender: self.read("From: " + sender + "\nDate: Mon, 2 Nov 2026 17:00:00 +0100\n\nhi")   # noqa: E731
+        self.assertEqual(said("Mark Webb via LinkedIn <x@linkedin.com>")["name"], "Mark Webb")
+        self.assertEqual(said("Mark, Webb <m@example.com>")["from"], "m@example.com")
+        self.assertIn("written as another address", str(said('"mark@army.example" <qq77@gmail.com>')["signals"]))
+        for fine in ('"m.webb@gmail.com" <mwebb@gmail.com>', "\"'mark@example.com' via Team\" <team@googlegroups.com>"):
+            self.assertNotIn("written as another address", str(said(fine)["signals"]), fine)
 
 
 class HonestPeople(unittest.TestCase):

@@ -91,6 +91,25 @@ MAIL_RELAYS = re.compile(r"google\.com|googlemail\.com|outlook\.com|protection\.
                          r"icloud\.com|apple\.com|amazonses\.com|protonmail|proton\.me|sendgrid|mailgun|mailchimp|zoho\.|"
                          r"messagingengine|fastmail|secureserver\.net|gmx\.|\bme\.com|\.me\.com|\[17\.\d+\.\d+\.\d+\]|web\.de|kundenserver|mail\.ru|yandex|qq\.com|163\.com|mimecast|pphosted|"
                          r"\b(?:smtp|asmtp|mail|mailout|mout|mx|mta|omta|resqmta|resomta|relay|outbound)[\w-]*\.(?:[\w-]+\.)*(?:t-online\.de|orange\.fr|wanadoo\.fr|free\.fr|laposte\.net|libero\.it|comcast\.net|btinternet\.com|sky\.com|virginmedia\.com|telenet\.be|ziggo\.nl|kpnmail\.nl|bluewin\.ch|seznam\.cz|wp\.pl|onet\.pl|cox\.net|charter\.net|verizon\.net|att\.net|rogers\.com|bigpond\.com)", re.I)
+# Names that servers have and people's own connections don't, and the words for "this person signed in to send it"
+SERVER_NAME = re.compile(r"smtp|mail|relay|sender|server|filter|gateway|^(?:mx|mta|mout|out|srv|vps|web|mo|post)\d*(?:-|$)", re.I)
+SIGNED_IN = re.compile(r"\bwith (?:e?smtps?a|http\w*|asmtp)\b|via http|authenticated|\bauth=", re.I)
+HOME_LINE = re.compile(r"\d{1,3}[-.]\d{1,3}[-.]\d{1,3}(?!\d)|(?:^|[.-])(?:dsl|adsl|cable|dyn|dynamic|pool|dhcp|broadband|mobile)", re.I)   # c-73-1-2-3.hsd1.tx.comcast.net
+
+
+def server_name(text, own=""):
+    """"server", "home" or "" for the computer that a line of an email's trail names."""
+    kind = ""
+    for host in re.findall(r"[\w.-]{4,255}", text[:1000]):
+        host = host.lower().strip(".")
+        if "." not in host or host == "smtpclient.apple" or not re.search(r"\.[a-z]{2,}$", host):   # what an iPhone calls itself, and bare numbers
+            continue
+        if any(SERVER_NAME.search(x) for x in host.split(".")[:-1]) or own and (host == own or host.endswith("." + own)):
+            return "server"
+        kind = "home" if HOME_LINE.search(host) else kind
+    return kind
+
+
 # Regulator pages listing unregistered or scam "investment" sites.
 WATCHLISTS = [
     ("California DFPI Crypto Scam Tracker", "https://dfpi.ca.gov/consumers/crypto/crypto-scam-tracker/"),
@@ -623,13 +642,35 @@ def email_checks(case, case_dir):
 
 # ---------------------------------------------------------------- email headers
 
+def plain_mail_text(raw):
+    """The source of an email as it was, whatever saving and copying did to it."""
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):   # Notepad calls this "Unicode"
+        raw = raw.decode("utf-16", "replace").encode()
+    try:
+        raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        if exc.end < len(raw) - 4:   # not just a letter cut in half at the end
+            raw = raw.decode("cp1252", "replace").encode()
+    raw = raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    raw = re.sub(rb"^(?:\xef\xbb\xbf|\s*\n)+", b"", raw)   # what copying leaves in front
+    if re.match(rb"\s*<(?:!doctype|html|body|pre|div)\b", raw, re.I):   # the page with the source, saved as a page
+        raw = html_lib.unescape(re.sub(rb"(?i)<(?:/?(?:!doctype|html|head|body|pre|div|span|p|table|tbody|tr|td|th|title|meta|link|a|b|code)\b[^<>]*)>", b"", raw).decode("utf-8", "replace")).lstrip().encode()
+    if re.match(rb"[\w-]+:.*(?:\n[ \t]*\n(?:[\w-]+:|[ \t]).*){3}", raw):   # an empty line after every line
+        raw = re.sub(rb"\n[ \t]*\n", b"\n", raw)
+    top, gap, rest = raw.partition(b"\n\n")
+    lines = top.replace(b"\xc2\xa0", b" ").split(b"\n")
+    if sum(bool(re.match(rb"[\w-]+:", x)) for x in lines) >= 3 and re.match(rb"[\w-]+:", lines[0]):   # long lines that were broken without the space in front
+        lines = lines[:1] + [x if not x.strip() or re.match(rb"[\w-]+:|[ \t]", x) else b" " + x for x in lines[1:]]
+    return b"\n".join(lines) + gap + rest
+
+
 @offline_ok
 def header_checks(case, case_dir):
     path = os.path.join(case_dir, "input", "headers.eml")
     if not os.path.isfile(path):
         return None
     with open(path, "rb") as f:
-        raw = re.sub(rb"^(?:\xef\xbb\xbf|\s*\n)+", b"", f.read(4 << 20))   # what copying leaves in front
+        raw = plain_mail_text(f.read(4 << 20))
     if (edge := re.match(rb"([ \t]+|(?:> ?)+)[\w-]+:", raw)):   # copied with an indent, or quoted in another email
         raw = re.sub(rb"(?m)^" + re.escape(edge.group(1)), b"", raw)
     if (real := re.search(rb"(?m)^(?:Delivered-To|Return-Path|Received|ARC-Seal|DKIM-Signature|X-Received|Authentication-Results|Received-SPF|X-Original-To|MIME-Version|Message-ID): ", raw[:20000])) and real.start() and not re.search(rb"(?m)^(?:From|Date|Subject|To): ?.*\n(?:[\w-]+: |[ \t])", raw[:real.start()]):
@@ -665,9 +706,13 @@ def forwarded(case, out, raw):
 def _read_headers(msg):
     out = {"facts": [], "signals": [], "hops": []}
     frm = email.utils.parseaddr(str(msg.get("From", "")))
+    if not frm[1] and (loose := re.fullmatch(r"\s*(.{0,120}?)\s*<([^<>\s@]+@[^<>\s@]+)>\s*(.{0,120})", str(msg.get("From", "")))):   # Mark, Webb <m@example.com>
+        frm = ((loose.group(1) or loose.group(3)).strip(' "'), loose.group(2))
+    passed_by = re.search(r"\s*\(?\bvia\b.*$", frm[0], re.I)   # "Mark Webb via LinkedIn"
+    shown = frm[0][:passed_by.start()].strip(" '\"") if passed_by else frm[0]
     reply = email.utils.parseaddr(str(msg.get("Reply-To", "")))
     rpath = email.utils.parseaddr(str(msg.get("Return-Path", "")))
-    out["name"] = frm[0] if looks_like_name(frm[0]) else ""
+    out["name"] = shown if looks_like_name(shown) else ""
     if not any(msg.get(k) for k in ("From", "Received", "Date", "Return-Path")):
         out["signals"].append(sig("warn", "No email headers were found in that text, so nothing about the email was checked. Copy everything that \"Show original\" or \"View source\" shows"))
         return out
@@ -677,6 +722,9 @@ def _read_headers(msg):
     def alike(a):
         user, _, host = re.sub(r"\+[^@]*(?=@)", "", a.lower()).replace("@googlemail.com", "@gmail.com").rpartition("@")
         return (user.replace(".", "") if host == "gmail.com" else user) + "@" + host
+    pretend = re.search(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", frm[0])
+    if pretend and frm[1] and not passed_by and alike(pretend.group(0)) != alike(frm[1]):
+        out["signals"].append(sig("warn", f"The sender's name is written as another address, {pretend.group(0)[:80]}, but the email is from {frm[1][:80]}. On a phone you only see the first", "spoof"))
     if reply[1] and alike(reply[1]) != alike(frm[1]):
         out["facts"].append(fact("Reply-To", reply[1]))
         out["reply_to"] = reply[1].lower()
@@ -727,19 +775,23 @@ def _read_headers(msg):
     xo = re.search(r"\[?(\d{1,3}(?:\.\d{1,3}){3})\]?", str(msg.get("X-Originating-IP", "")))
     if xo:
         ips.append(xo.group(1))
-    for rcv in reversed(msg.get_all("Received", [])):  # last header is the first hop
+    trail, own_site = msg.get_all("Received", []), registrable(frm[1].split("@")[-1]) if frm[1] else ""
+    for n, rcv in enumerate(reversed(trail)):  # last header is the first hop
         text = " ".join(str(rcv).split())
         out["hops"].append(text[:220])
         sender_part = text.split(" by ", 1)[0]
         if MAIL_RELAYS.search(sender_part):
             continue  # a provider's relay, not the person's connection
+        kind = server_name(sender_part, own_site)
+        if kind == "server" or n == len(trail) - 1 and not (kind == "home" or SIGNED_IN.search(text) or sender_part.startswith("from [")):
+            continue  # a mail server. The last step is always from one server to yours, unless the person signed in there
         ips += re.findall(r"\[(?:IPv6:)?(\d{1,3}(?:\.\d{1,3}){3}|(?=[0-9a-fA-F:]*:[0-9a-fA-F:]*:)[0-9a-fA-F:]{6,45})\]", sender_part)
     origin = next((ip for ip in ips if public(ip)), None)
     if origin:
         out["facts"].append(fact("First public IP", origin))
         out["origin_ip"] = origin
     else:
-        out["signals"].append(sig("info", "No sender IP in the headers. Gmail, Outlook and Proton hide it") if out["hops"] else sig("info", "These headers have no \"Received\" lines, so where the email came from can't be read. Copy everything that \"Show original\" or \"View source\" shows"))
+        out["signals"].append(sig("info", "No sender IP in the headers. Most mail services, such as Gmail, Outlook and Proton, hide it") if out["hops"] else sig("info", "These headers have no \"Received\" lines, so where the email came from can't be read. Copy everything that \"Show original\" or \"View source\" shows"))
     return out
 
 
