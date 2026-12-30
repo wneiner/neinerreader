@@ -22,6 +22,7 @@ import zipfile
 import zlib
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+from html.parser import HTMLParser
 from urllib.parse import quote_plus
 
 import aliases
@@ -499,14 +500,48 @@ HEADS = (re.compile(rf"^\[{_DATE}{_BETWEEN}{_TIME}\] ([^:]{{1,60}}?) ?: ?(.*)$")
 WEB_HEAD = re.compile(rf"^\[{_TIME}, {_DATE}\] ([^:]{{1,60}}?) ?: ?(.*)$")
 TELEGRAM_HEAD = re.compile(rf"^(\S[^\[\]\n]{{0,59}}), \[{_DATE},?\s{_TIME}\]:?\s?(.*)$")
 WA_SYSTEM = re.compile(rf"^\[?{_DATE}{_BETWEEN}{_TIME}(?:\]| -|,) ")   # date-stamped line with no "Name:"
-GENERIC = re.compile(r"^\[?(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?\]?(?: -)? ([^:]{1,60}): ?(.*)$")
+GENERIC = re.compile(r"^\[?(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?(?: ?([AP]M)\b)?\]?(?: -)? ([^:]{1,60}): ?(.*)$", re.I)
+
+
+# Months written out, in the languages phones are most often set to: "Feb 4, 2024", "4 February 2024", "04-Feb-24", "4 de febrero de 2024", "4. März 2024"
+MONTHS = {m: i for i, group in enumerate(("jan ene gen", "feb fev", "mar maa mrt mae", "apr abr avr", "may mai mag mei maj", "jun giu juin", "jul lug juil", "aug ago aou", "sep set", "oct okt ott out", "nov", "dec dez dic"), 1) for m in group.split()}
+_MONTH = r"([^\W\d_]{3,10})\.?"
+WRITTEN = re.compile(rf"^(\[|[^\[\]\n]{{1,60}}, \[)?(?:[^\W\d_]{{2,10}}\.?,? )?(?:{_MONTH} (\d{{1,2}})(?:st|nd|rd|th)?,? (\d{{4}})|(\d{{1,2}})(?:st|nd|rd|th|\.)?[ -](?:de )?{_MONTH}[ -](?:de )?(\d{{4}}|\d\d)),?(?: at| um| à| a las)? {{1,2}}(?=\d{{1,2}}[:.h]\d\d)", re.I)
+STAMP_ONLY = re.compile(rf"^\d{{4}}-\d\d-\d\d {_TIME}(?: \([^()\n]*\))?$")
+NAME_STAMP = re.compile(rf"^([^\W\d_][^:\n]{{0,40}}?)(\s*[\u2014\u2013-]\s*|\s+){_DATE}{_BETWEEN}{_TIME}$")
+
+
+def written_out(line):
+    """The same line with the date in numbers when it starts a message with the month as a word, otherwise as it was."""
+    m = WRITTEN.match(line)
+    if not m:
+        return line
+    word, day, year = (m.group(2), m.group(3), m.group(4)) if m.group(2) else (m.group(6), m.group(5), m.group(7))
+    word = fold(word)
+    month = MONTHS.get(word[:4]) or MONTHS.get(word[:3])
+    return f"{m.group(1) or ''}{int(year) + (2000 if int(year) < 100 else 0)}-{month:02d}-{int(day):02d} {line[m.end():]}" if month else line
+
+
+def same_shape(lines):
+    """Rewrites the ways of copying a chat that put the head of a message on lines of its own, or in columns, to "[date time] Name: text"."""
+    lines = [re.sub(r"^(\d{4}-\d\d-\d\d[ T]\d\d:\d\d(?::\d\d)?)\t([^\t:\n]{1,60})\t", r"\1 \2: ", line) for line in lines]
+    ahead = [NAME_STAMP.match(line) for line in lines]   # "Mark  2/3/2024 10:58 PM" and the text below it
+    names = Counter(m.group(1) for m in ahead if m)
+    if names and max(names.values()) >= 2 and len(names) <= 6:   # else it is a sentence about an appointment
+        lines = [f"[{line[m.end(2):]}] {m.group(1)}: " if m and (names[m.group(1)] >= 2 or len(m.group(2)) > 1) else line for line, m in zip(lines, ahead)]
+    alone = [i for i, line in enumerate(lines[:-1]) if STAMP_ONLY.match(written_out(line))]   # the date, the name and the text, each on a line: how iMessages are exported on a computer
+    names = Counter(lines[i + 1].strip() for i in alone)
+    if names and max(names.values()) >= 2 and len(names) <= 6 and all(0 < len(n) <= 60 and ":" not in n for n in names):
+        for i in alone:
+            lines[i], lines[i + 1] = "[" + re.sub(r" \([^()]*\)$", "", written_out(lines[i])) + f"] {lines[i + 1].strip()}: ", ""
+    return lines
 
 
 def head(line):
     """(first number, separator, second, third, hour, minute, second, am or pm, sender, text, whether the year is first) of a line that starts a message, or None."""
     m = GENERIC.match(line)
     if m:
-        return m.group(1), "-", m.group(2), m.group(3), m.group(4), m.group(5), m.group(6), "", m.group(7), m.group(8), True
+        return m.group(1), "-", m.group(2), m.group(3), m.group(4), m.group(5), m.group(6), m.group(7) or "", m.group(8), m.group(9), True
     for rx in HEADS:
         if (m := rx.match(line)):
             a, sep, b, c, word, hh, mm, ss, ampm, sender, body = m.groups()
@@ -548,18 +583,18 @@ def parse_text(text):
     text = text.translate({0x0660 + i: str(i) for i in range(10)} | {0x06F0 + i: str(i) for i in range(10)} | {0x060C: ","})
     text = re.sub(r"(\d{1,2}:\d{2}(?::\d{2})?)\s?([صم])(?=[\]\s])", lambda m: m.group(1) + (" AM" if m.group(2) == "ص" else " PM"), text)
     rows, recordings = [], {}  # what head() gives for each message, and the voice messages by the number of the row
-    for raw in text.replace("\u202f", " ").replace("\xa0", " ").splitlines():
+    for raw in same_shape(text.replace("\u202f", " ").replace("\xa0", " ").splitlines()):
         line = raw.replace("\u200e", "").replace("\u200f", "").replace("\u202a", "").replace("\u202c", "")
         if (after := re.match(r"([^\W\d_][^:\n(]{0,40}?) \((\d{1,4}[./-]\d{1,2}[./-]\d{1,4})[, ]+(\d{1,2}:\d{2}(?::\d{2})?(?: ?[AP]M)?)\): ?(.*)$", line, re.I)):   # "Mark (12.03.2025 21:05): hi"
             line = "[{1}, {2}] {0}: {3}".format(*after.groups())
-        found = head(line)
+        found = head(line) or head(written_out(line))
         if found:
             if spoken := VOICE_LINE.match(found[9].strip()):
                 recordings[len(rows)] = spoken.group(1)
             if re.search(r"\]\s[^:]{1,60}:\s\u200e", raw) and not re.search(r"https?://", raw):   # an iPhone marks its own lines: image omitted, missed call, messages are encrypted
                 found = found[:9] + ("", found[10])
             rows.append(found)
-        elif WA_SYSTEM.match(line):
+        elif WA_SYSTEM.match(line) or WA_SYSTEM.match(written_out(line)):
             continue  # "Messages are end-to-end encrypted", "X changed the subject", ...
         elif rows:    # continuation of a multi-line message
             r = rows[-1]
@@ -662,6 +697,15 @@ def read_export(path):
     if zipfile.is_zipfile(path):
         with zipfile.ZipFile(path) as z:
             names = [i for i in z.infolist() if i.filename.lower().endswith((".txt", ".json")) and i.file_size <= MAX_EXPORT]
+            pages = sorted((int(m.group(2) or 1), i.filename, i) for i in z.infolist() if (m := re.search(r"(^|/)messages(\d*)\.html$", i.filename)) and i.file_size <= MAX_EXPORT)
+            if not names and pages:   # Telegram makes a new page for every thousand messages
+                home, out, room = os.path.dirname(pages[0][1]), [], MAX_EXPORT
+                for _, name, i in pages:
+                    if os.path.dirname(name) == home and room > 0:
+                        out.append(z.open(i).read(room))
+                        room -= len(out[-1])
+                return b"\n".join(out).decode("utf-8-sig", "replace")
+            names = names or [i for i in z.infolist() if i.filename.lower().endswith(".xml") and i.file_size <= MAX_EXPORT]
             if not names:
                 return ""
             data = z.open(max(names, key=lambda i: ("chat" in i.filename.lower(), i.file_size))).read(MAX_EXPORT)
@@ -695,6 +739,123 @@ def parse_meta(data):
     return sorted(out, key=lambda m: m["at"])
 
 
+class TelegramPage(HTMLParser):
+    """messages.html, which Telegram for the computer makes unless you ask for JSON."""
+    def __init__(self):
+        super().__init__()
+        self.out, self.sender, self.row, self.into, self.depth, self.passed, self.link, self.name = [], "", None, "", 0, False, None, ""
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        kinds = set((a.get("class") or "").split())
+        if tag == "br" and self.into == "text":
+            self.row["text"] += "\n"
+        if self.into and tag not in ("br", "img"):
+            self.depth += 1
+            if tag == "a" and self.into == "text" and re.match(r"https?://", a.get("href") or ""):
+                self.link = a["href"], len(self.row["text"])
+            return
+        if tag == "div" and "message" in kinds:
+            self.row, self.passed = None, False
+            if "default" in kinds:
+                self.row = {"at": None, "sender": self.sender, "text": ""}
+                self.out.append(self.row)
+        elif self.row is None:
+            return
+        elif "date" in kinds and not self.row["at"]:
+            m = re.match(r"(\d\d)\.(\d\d)\.(\d{4}) (\d\d):(\d\d):(\d\d)", a.get("title") or "")
+            try:
+                self.row["at"] = datetime(*(int(m.group(i)) for i in (3, 2, 1, 4, 5, 6))) if m else None
+            except ValueError:
+                pass
+        elif "forwarded" in kinds:
+            self.passed = True
+        elif tag == "div" and "from_name" in kinds:
+            self.into, self.depth, self.name = "name", 1, ""
+        elif tag == "div" and "text" in kinds:
+            self.into, self.depth = "text", 1
+        elif "media_voice_message" in kinds and a.get("href"):
+            self.row["voice"] = os.path.basename(a["href"])
+
+    def handle_endtag(self, tag):
+        if not self.into or tag in ("br", "img"):
+            return
+        self.depth -= 1
+        if tag == "a" and self.link:   # "click here" can hide any address
+            href, at = self.link
+            seen, self.link = self.row["text"][at:], None
+            if re.sub(r"^https?://|/$", "", href) not in seen and "\u2026" not in seen:
+                self.row["text"] += f" ({href})"
+        if self.depth:
+            return
+        if self.into == "name" and self.passed:
+            self.row["passed"] = self.name.strip() or "somebody"
+        elif self.into == "name":
+            self.sender = self.row["sender"] = self.name.strip()
+        self.into = ""
+
+    def handle_data(self, data):
+        if self.into == "text":
+            self.row["text"] += re.sub(r"\s*\n\s*", "", data)
+        elif self.into == "name" and self.depth == 1:   # the date of a forwarded message is in there too
+            self.name += data
+
+
+class SeveralPeople(RuntimeError):
+    pass
+
+
+class PhoneBackup(HTMLParser):
+    """The .xml that "SMS Backup & Restore" makes on Android: the text messages with everybody."""
+    def __init__(self):
+        super().__init__()
+        self.out, self.mms = [], None
+
+    def add(self, a, mine, text):
+        try:
+            at = datetime.fromtimestamp(int(a["date"]) / 1000, timezone.utc).astimezone(system_zone()[0]).replace(tzinfo=None)
+        except (KeyError, TypeError, ValueError, OverflowError, OSError):
+            return
+        name = a.get("contact_name") or ""
+        name = a.get("address") or "" if name in ("", "null", "(Unknown)") else name
+        self.out.append({"at": at, "sender": "Me" if mine else name, "text": text, "with": name, "number": re.sub(r"\D", "", a.get("address") or "")[-10:] if "~" not in (a.get("address") or "") else "group"})
+
+    def handle_starttag(self, tag, attrs):
+        a = {k: v or "" for k, v in attrs}
+        if tag == "sms":
+            self.add(a, a.get("type") not in ("1", None), a.get("body") or "")
+        elif tag == "mms":
+            self.mms = a
+        elif tag == "part" and self.mms and a.get("ct") == "text/plain":
+            self.add(self.mms, self.mms.get("msg_box") != "1", a.get("text") or "")
+
+    def of(self, case):
+        """The messages with the person in this case."""
+        people = {m["number"] for m in self.out if m["number"] != "group"}
+        phone, names = re.sub(r"\D", "", phone_text(case.get("phone"))), [n for n in (case.get("chat_them"), case.get("name")) if n]
+        fits = {n for n in people if len(phone) >= 7 and len(n) >= 7 and (n.endswith(phone[-10:]) or phone.endswith(n))}
+        fits = fits or next((found for name in names if (found := {m["number"] for m in self.out if m["number"] in people and name_relation(m["with"], name)[0] is True})), set())
+        if not fits and len(people) > 1:
+            raise SeveralPeople
+        return [{k: m[k] for k in ("at", "sender", "text")} for m in self.out if m["number"] in (fits or people)]
+
+
+def parse_markup(raw, case):
+    """Messages in a Telegram page or an Android backup, or None when it's neither."""
+    start = raw[:5000]
+    if re.search(r"<smses\b", start):
+        # The app writes an emoji as two halves, which no reader puts together again
+        raw = re.sub(r"&#(5[5-6]\d{3});&#(5[6-7]\d{3});", lambda m: chr(0x10000 + ((int(m.group(1)) - 0xD800) << 10) + int(m.group(2)) - 0xDC00) if 0xD800 <= int(m.group(1)) < 0xDC00 <= int(m.group(2)) < 0xE000 else "", raw)
+        page = PhoneBackup()
+        page.feed(raw)
+        return page.of(case)
+    if re.search(r"<!DOCTYPE html|<html", start, re.I) and re.search(r'class="message (?:default|service)', raw):
+        page = TelegramPage()
+        page.feed(raw)
+        return [{**m, "sender": m["sender"] or "Deleted Account", "text": m["text"].strip()} for m in page.out if m["at"]]
+    return None
+
+
 def load_chat(case_dir):
     folder = os.path.join(case_dir, "input")
     path = next((os.path.join(folder, f) for f in sorted(os.listdir(folder)) if f.startswith("chat.")), None) if os.path.isdir(folder) else None
@@ -708,7 +869,8 @@ def load_chat(case_dir):
             return path, []
         messages = parse_meta(data) if "participants" in data else parse_telegram(data, load_case(os.path.join(case_dir, "case.json")))
     else:
-        messages = parse_text(raw)
+        messages = parse_markup(raw, load_case(os.path.join(case_dir, "case.json")) or {}) if raw.lstrip()[:1] == "<" else None
+        messages = parse_text(raw) if messages is None else messages
     try:   # what voices.py wrote down
         with open(os.path.join(case_dir, "results", "voices.json"), encoding="utf-8") as f:
             recorded = json.load(f)["files"]
@@ -1308,13 +1470,13 @@ def main():
     except (OSError, zipfile.BadZipFile, zipfile.LargeZipFile, zlib.error, NotImplementedError, RuntimeError) as exc:
         # Say so instead of leaving the last chat's results on the page as if they were about this one.
         path, messages = "chat", []
-        problem = "The chat file is a zip with a password. Unpack it first and add the .txt file. " if "encrypted" in str(exc) else "The chat file is damaged. Export it again. "
+        problem = "The chat file is a zip with a password. Unpack it first and add the .txt file. " if "encrypted" in str(exc) else "The backup has text messages with several people. Fill in their phone number, or their name as it is in your contacts. " if isinstance(exc, SeveralPeople) else "The chat file is damaged. Export it again. "
     if not path:
         return
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     if not messages:
         write_atomic(out_path, json.dumps({"error": problem + "Supported: WhatsApp \"Export chat\" .txt, "
-                     "Telegram result.json, Instagram or Facebook message_1.json, or a chat copied into a text file with a name at the start of each message, like \"Mark: hello\"."}))
+                     "a Telegram export (result.json or messages.html), text messages from the Android app SMS Backup & Restore (.xml), Instagram or Facebook message_1.json, or a chat copied into a text file with a name at the start of each message, like \"Mark: hello\"."}))
         print("  ! " + problem.strip())
         return
     for m in messages:   # half an emoji, or codes that would change the terminal's colours

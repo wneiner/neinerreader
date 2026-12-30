@@ -195,7 +195,7 @@ Things they told you or sent you:
 ```
 
 - `--chat` takes a WhatsApp "Export chat" .txt or .zip from a phone in any of the usual date styles, messages copied from WhatsApp Web or
-  Telegram, a Telegram `result.json` (of one chat or of everything), an Instagram or
+  Telegram, a Telegram `result.json` (of one chat or of everything) or `messages.html`, text messages from Android's SMS Backup & Restore (.xml) or iMessages exported on a computer, an Instagram or
   Facebook `message_1.json` (from "Download your information"), or plain
   `2026-01-31 21:04 Name: text` lines. Hinge, Tinder and Bumble have no export, so copy or type the
   chat into a text file with each message starting with `Me:` or their name and a colon, or use `--chat-image`. Without
@@ -481,7 +481,7 @@ A wrong result here can hurt an innocent person, so the tool is built to under-c
 python3 -m unittest discover -s tests
 ```
 
-773 tests cover the offline logic directly, every online service through canned responses in
+777 tests cover the offline logic directly, every online service through canned responses in
 `tests/mock_services.py`, how accounts are joined, and regression cases for false positives (innocent chat messages,
 accented names, foreign phone numbers, common job titles). `tests/test_whole.py` runs the whole program on a made-up scammer
 with 44 planted clues, which all have to reach the page, and on six honest people, who have to come out clean. They don't prove the live services still answer in that format.

@@ -98,8 +98,9 @@ What they sent you
   --images PATH        photo or folder of photos (repeatable; Windows paths work)
   --image-url URL      public image URL (repeatable)
   --video FILE         video; frames are extracted and treated as photos (repeatable)
-  --chat FILE          exported chat (WhatsApp .txt or .zip, Telegram result.json or its folder,
-                       Instagram or Facebook message_1.json), or a text file you typed or
+  --chat FILE          exported chat (WhatsApp .txt or .zip, Telegram result.json, messages.html or
+                       the folder, Instagram or Facebook message_1.json, Android SMS Backup & Restore
+                       .xml), or a text file you typed or
                        pasted, with each message starting with "Me:" or their name and a colon
   --chat-image PATH    screenshot of the chat, or a folder of them, for apps with no export
                        (repeatable; read on this computer, oldest first)

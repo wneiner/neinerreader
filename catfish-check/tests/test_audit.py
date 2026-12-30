@@ -15,6 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(HERE), HERE]
 
 import app  # noqa: E402
+import chat  # noqa: E402
 import claims  # noqa: E402
 import common  # noqa: E402
 import dashboard  # noqa: E402
@@ -46,6 +47,75 @@ WHERE = {   # what people write, and the country that means ("" is: can't tell)
     "Bosnia and Herzegovina": "BA", "New Mexico": "US", "Mexico": "MX", "Dallas/Fort Worth, TX": "US", "from Colombia": "CO", "From Spain": "ES", "originally from Peru": "PE",
     "Germany, from work": "DE", "Seattle by the sea, WA": "US", "Texas": "US", "Moved to Italy": "IT", "Netherlands / Holland": "NL", "Kingston, Jamaica": "JM",
     "Staten Island and Brooklyn, NY": "US", "Based in Dubai": "AE", "Los Angeles, CA": "US", "Red Sea, Egypt": "EG", "Chelsea, London, UK": "GB", "Winter Haven, Florida": "US",}
+
+
+TELEGRAM = """<!DOCTYPE html>
+<html><head><title>Exported Data</title></head><body>
+<div class="message service" id="message-1"><div class="body details">3 February 2024</div></div>
+<div class="message default clearfix" id="message1"><div class="pull_left userpic_wrap"><div class="userpic userpic1"><div class="initials">M</div></div></div>
+<div class="body"><div class="pull_right date details" title="03.02.2024 22:58:07 UTC+01:00">22:58</div>
+<div class="from_name">
+Mark &amp; Co
+       </div>
+<div class="text">
+hi <strong>beautiful</strong><br>see <a href="https://x.com/a">x.com/a</a> or <a href="https://evil.example/pay">here</a>
+       </div></div></div>
+<div class="message default clearfix joined" id="message2"><div class="body"><div class="pull_right date details" title="03.02.2024 22:59:07 UTC+01:00">22:59</div>
+<div class="media_wrap clearfix"><a class="media clearfix pull_left block_link media_voice_message" href="voice_messages/audio_1@03-02-2024_22-59-07.ogg"><div class="fill pull_left"></div><div class="body"><div class="title bold">Voice message</div><div class="status details">00:05</div></div></a></div></div></div>
+<div class="message default clearfix" id="message3"><div class="body"><div class="pull_right date details" title="04.02.2024 08:00:00 UTC+01:00">08:00</div>
+<div class="from_name">Anna</div><div class="reply_to details">In reply to <a href="#go_to_message1">this message</a></div><div class="text">who is this?</div></div></div>
+<div class="message default clearfix" id="message4"><div class="body"><div class="pull_right date details" title="04.02.2024 08:01:00 UTC+01:00">08:01</div>
+<div class="from_name">Mark &amp; Co</div><div class="pull_left forwarded userpic_wrap"><div class="userpic"></div></div><div class="forwarded body"><div class="from_name">Agent Lee <span class="date details" title="01.02.2024 10:00:00"> 01.02.2024 10:00:00</span></div><div class="text">pay the fee</div></div></div></div>
+</body></html>"""
+BACKUP = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<!--File Created By SMS Backup & Restore-->
+<smses count="4"><sms protocol="0" address="+15055550123" date="1707000000000" type="1" subject="null" body="hi &quot;dear&quot; &#55357;&#56832;&#10;line two &amp; more" read="1" contact_name="Mark Webb" />
+<sms address="5055550123" date="1707000100000" type="2" body="who is this" contact_name="Mark Webb" />
+<sms address="+12125550199" date="1707000200000" type="1" body="your parcel" contact_name="(Unknown)" />
+<mms address="+15055550123" date="1707000300000" msg_box="1" contact_name="Mark Webb"><parts><part ct="image/jpeg" text="null" data="AAAA"/><part ct="text/plain" text="look at this"/></parts></mms></smses>"""
+
+
+class ChatFiles(unittest.TestCase):
+    """The same few messages in every way that people get a chat out of an app."""
+    TALK = (("Mark", "hi beautiful"), ("Me", "who is this?"), ("Mark", "line one\nline two: with a colon\n12 noon ok"), ("Me", "ok 5/5/2024 works"), ("Mark", "https://x.com/a:b"), ("Mark", "[laughs] fine"))
+
+    def test_every_way_of_writing_the_head(self):
+        half = lambda t: f"{t.hour % 12 or 12}:{t:%M} {'PM' if t.hour >= 12 else 'AM'}"   # noqa: E731
+        ways = {
+            "month first": lambda t, w, x: f"{t:%b} {t.day}, {t.year} {half(t)} - {w}: {x}", "day first": lambda t, w, x: f"{t.day} {t:%B %Y %H:%M} - {w}: {x}",
+            "weekday": lambda t, w, x: f"{t:%a, %b} {t.day}, {t.year}, {half(t)} - {w}: {x}", "Telegram": lambda t, w, x: f"{w}, [{t:%b} {t.day}, {t.year} at {half(t)}]:\n{x}",
+            "dashes": lambda t, w, x: f"[{t:%d-%b-%y} {half(t)}] {w}: {x}", "columns": lambda t, w, x: f"{t:%Y-%m-%d %H:%M:%S}\t{w}\t{x}", "year first": lambda t, w, x: f"{t:%Y-%m-%d} {half(t)} - {w}: {x}",
+            "year first in brackets": lambda t, w, x: f"[{t:%Y-%m-%d} {half(t)}] {w}: {x}", "on its own line": lambda t, w, x: f"{w}  {t.month}/{t.day}/{t.year} {half(t)}\n{x}", "Discord": lambda t, w, x: f"{w} \u2014 {t:%m/%d/%Y} {half(t)}\n{x}",
+            "iMessage": lambda t, w, x: f"{t:%b %d, %Y} {t.hour % 12 or 12:2d}:{t:%M:%S %p} (Read by them after 3 seconds)\n{w}\n{x}\n", "Spanish": lambda t, w, x: f"{t.day} de febrero de {t.year}, {t:%H:%M} - {w}: {x}",
+            "German": lambda t, w, x: f"{t.day}. Februar {t.year} um {t:%H:%M} - {w}: {x}", "Android": lambda t, w, x: f"{t.month}/{t.day}/{t:%y}, {half(t)} - {w}: {x}"}
+        want = [(datetime(2024, 2, 3, 22, 58) + i * timedelta(hours=7, minutes=13), w, x) for i, (w, x) in enumerate(self.TALK)]
+        for way, line in ways.items():
+            for end in ("\n", "\r\n"):
+                got = chat.parse_text(end.join(line(*m).replace("\n", end) for m in want))
+                self.assertEqual([(m["at"].replace(second=0), m["sender"], m["text"].strip()) for m in got], want, way)
+
+    def test_a_date_in_a_sentence_starts_no_message(self):
+        got = chat.parse_text("Mark: see you\nMark 2/3/2024 10:58 PM\nMe: ok\nFeb 4, 2024 is my birthday: come\nMark: fine")
+        self.assertEqual([m["sender"] for m in got], ["Mark", "Me", "Mark"])
+
+    def load(self, text, **case):
+        with tempfile.TemporaryDirectory() as t:
+            os.mkdir(os.path.join(t, "input"))
+            for name, data in (("input/chat.txt", text), ("case.json", json.dumps({"id": "x", **case}))):
+                with open(os.path.join(t, name), "w", encoding="utf-8") as f:
+                    f.write(data)
+            return [(m["sender"], m["text"], m.get("passed"), m.get("voice")) for m in chat.load_chat(t)[1]]
+
+    def test_telegram_page(self):
+        self.assertEqual(self.load(TELEGRAM), [("Mark & Co", "hi beautiful\nsee x.com/a or here (https://evil.example/pay)", None, None), ("Mark & Co", "", None, "audio_1@03-02-2024_22-59-07.ogg"),
+                                               ("Anna", "who is this?", None, None), ("Mark & Co", "pay the fee", "Agent Lee", None)])
+
+    def test_android_backup_only_has_this_person(self):
+        want = [("Mark Webb", 'hi "dear" \U0001f600\nline two & more', None, None), ("Me", "who is this", None, None), ("Mark Webb", "look at this", None, None)]
+        self.assertEqual(self.load(BACKUP, phone="(505) 555-0123"), want)
+        self.assertEqual(self.load(BACKUP, name="Mark Webb"), want)
+        with self.assertRaises(chat.SeveralPeople):
+            self.load(BACKUP)
 
 
 class HonestPeople(unittest.TestCase):

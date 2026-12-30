@@ -39,7 +39,7 @@ def is_voice(name):
 
 def pack(folder, target):
     """Telegram for the computer and unpacked exports are folders. Only the chat and its voice messages go in, not the photos."""
-    picked, chat = [], None
+    picked, pages, chat = [], [], None
     for root, dirs, files in os.walk(folder):
         dirs[:] = sorted(d for d in dirs if not d.startswith("."))[:200]
         for f in sorted(files):
@@ -47,18 +47,23 @@ def pack(folder, target):
             if os.path.islink(path) or not os.path.isfile(path):
                 continue
             size, inside = os.path.getsize(path), os.path.relpath(path, folder)
-            if f.lower().endswith((".txt", ".json")) and size <= MOST_CHAT:
+            if re.fullmatch(r"messages\d*\.html", f) and size <= MOST_CHAT:
+                pages.append((path, inside))
+            elif f.lower().endswith((".txt", ".json")) and size <= MOST_CHAT:
                 rank = (f.lower() in ("result.json", "_chat.txt", "message_1.json"), "chat" in f.lower(), size)
                 chat = max(chat or (rank, path, inside), (rank, path, inside))
             elif is_voice(inside) and size <= MOST_BYTES and len(picked) < MOST_FILES:
                 picked.append((path, inside))
+    if pages and not chat:   # Telegram makes a new page for every thousand messages
+        pages = [p for p in pages if os.path.dirname(p[1]) == os.path.dirname(pages[0][1])]
+        chat, picked = (0, *pages[0]), pages[1:] + picked
     if not chat:
-        sys.exit("There is no exported chat (a .txt or .json file) in that folder.")
+        sys.exit("There is no exported chat (a .txt, .json or messages.html file) in that folder.")
     with zipfile.ZipFile(target, "w", zipfile.ZIP_STORED) as z:
         z.write(chat[1], chat[2])
         for path, inside in picked:
             z.write(path, inside)
-    print(f"  {chat[2]} and {plural(len(picked), 'voice message')}")
+    print(f"  {chat[2]} and {plural(sum(is_voice(i) for _, i in picked), 'voice message')}")
 
 
 def marks(data):
